@@ -60,6 +60,54 @@ pub struct SkinProvider {
     pub interval_ms: Option<u64>,
     /// `Enabled` (Timer; Vorgabe an).
     pub enabled: bool,
+    /// Einträge `<items><item>` (`CustomContextMenu`, Antwort 548).
+    pub items: Vec<ProviderItem>,
+}
+
+/// Eintrag eines `CustomContextMenu` (`skin-library.md` §3d, Antwort 548).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderItem {
+    /// `name`
+    pub name: String,
+    /// `Caption` (roh, `@Lng:N;` noch nicht ersetzt)
+    pub caption: String,
+    /// `RadioItem` = True
+    pub radio: bool,
+    /// `RadioGroupIndex` (Vorgabe 0)
+    pub group: i64,
+    /// `Glyph` (Bildname), falls gesetzt
+    pub glyph: Option<String>,
+    /// `Bindings` (`Action`, `State`, `Accessibility`)
+    pub bindings: Vec<Binding>,
+}
+
+impl ProviderItem {
+    /// Liest die Einträge `items/item` des Providers `p`.
+    fn parse_all(p: &Element, label: &str, warnings: &mut Vec<String>) -> Vec<ProviderItem> {
+        p.children_named("items")
+            .flat_map(|x| x.children_named("item"))
+            .map(|it| {
+                let ps = props::properties(it);
+                let name = it.get_attr("name").unwrap_or_default().to_owned();
+                let text = |n: &str| props::value(&ps, n).unwrap_or_default().to_owned();
+                let radio = matches!(
+                    text("RadioItem").trim().to_ascii_lowercase().as_str(),
+                    "true" | "1"
+                );
+                let glyph = Some(text("Glyph").trim().to_owned()).filter(|g| !g.is_empty());
+                ProviderItem {
+                    caption: text("Caption"),
+                    radio,
+                    group: props::value(&ps, "RadioGroupIndex")
+                        .and_then(props::parse_int)
+                        .map_or(0, i64::from),
+                    glyph,
+                    bindings: Binding::parse_all(&ps, &format!("{label}.{name}"), warnings),
+                    name,
+                }
+            })
+            .collect()
+    }
 }
 
 impl SkinProvider {
@@ -140,7 +188,9 @@ impl SkinProviders {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
+            let items = ProviderItem::parse_all(p, name, warnings);
             list.push(SkinProvider {
+                items,
                 name: name.to_owned(),
                 class: class.to_owned(),
                 state,

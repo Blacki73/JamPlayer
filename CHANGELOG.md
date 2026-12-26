@@ -14,8 +14,9 @@ Bibliothek (`text`, `ranges`); ältere Versionen übergehen die Felder.
 - **Farbschemata der Skins (BUG-112):** Hell/Dunkel/Auto von Skins wie M5 und Messa wirken in
   allen Fenstern des Skins (Hauptfenster, eingebettete Formulare, Bibliothek …), die Wahl wird
   je Skin gespeichert. „Auto“ folgt dem Desktop: Bevorzugt er dunkles Aussehen (XDG-Portal
-  `color-scheme`), gilt `NightMode` = 1; Wechsel werden zur Laufzeit übernommen. Das Menü
-  `ThemeSwitcherMenu` des Skins zeigt noch das Hauptmenü (Rückfrage 548).
+  `color-scheme`), gilt `NightMode` = 1; Wechsel werden zur Laufzeit übernommen. Der
+  Farbschema-Knopf des Skins (M5) öffnet per Rechtsklick das Menü des Skins mit „(Auto)“,
+  „Light“, „Dark“ (gewählter Eintrag mit Punkt); der Linksklick behält seine eigene Aktion.
 - **Hervorhebung in der Bibliothek (BUG-107, BUG-108):** Die Zeile unter der Maus war in M5
   weiß auf weiß, in Messa dunkelgrau auf dunkelgrau. Sie folgt jetzt den Farben des Skins für
   Hintergrund und Text unter der Maus; durchsichtige Farben gelten als nicht gesetzt (in M5 und
@@ -37,7 +38,9 @@ Bibliothek (`text`, `ranges`); ältere Versionen übergehen die Felder.
   gilt als „enthält“); Jahr und Zuletzt gespielt über einen Bereich von – bis (Jahr mit ↑/↓ und
   Mausrad, Datum mit kleinem Kalender). Die Auswahlliste bleibt für Genre, Labels und
   Bewertungen; „#“, Dateiname und Dauer haben keinen Filterknopf mehr. Der Zustand gilt je
-  Ansicht und wird gespeichert.
+  Ansicht und wird gespeichert. „Zuletzt gespielt“ zeigt und filtert in Ortszeit. Die Listen
+  und Felder des Filterdialogs übernehmen die Farben der Filterliste des Skins (Hintergrund,
+  Zeilen, Hervorhebung beim Überfahren, Auswahl, Schrift), sonst die bisherigen.
 
 ## 0.14.2 – Testversion (2026-12-25)
 

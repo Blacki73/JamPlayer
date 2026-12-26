@@ -506,9 +506,18 @@ impl Form {
                         }
                     }
                     let n = &f.nodes[t.node];
-                    if is_button(n) && n.available && f.has_action_binding(t.node) {
+                    // Antwort 548: Knopf an `<CustomContextMenu>.ContextMenu` – dessen Menü
+                    // ist das Kontextmenü des Knopfs (auch mit eigener `Action`)
+                    let custom = f.custom_menu_of(t.node);
+                    if is_button(n)
+                        && n.available
+                        && (custom.is_some() || f.has_action_binding(t.node))
+                    {
                         if let Some(req) = f.button_menu(t.node) {
                             r.menu = Some(req);
+                            if let Some(name) = custom {
+                                self.note_custom_menu(&t.forms, name);
+                            }
                             return r;
                         }
                     }
@@ -712,14 +721,20 @@ impl Form {
                 if over {
                     self.set_look(&t, MouseLook::Hover);
                     let mut cancel = false;
+                    let mut custom = None;
                     if let Some(f) = self.target_form_mut(&t.forms) {
                         cancel = f.nodes[t.node].available && f.has_search_cancel_action(t.node);
                         // Knopf mit `PopupMenu` ohne Aktion: Menü unter dem Knopf (U3)
                         // F6a: an `<Provider>.ContextMenu` gebunden (Lesezeichen) ebenso
-                        let ctx = f.context_menu_of(t.node).is_some();
+                        // Antwort 548: das Menü eines `CustomContextMenu` öffnet der
+                        // Linksklick nur, wenn der Knopf keine eigene `Action` hat
+                        let own = f.custom_menu_of(t.node);
+                        let action = f.has_action_binding(t.node);
+                        let ctx = f.context_menu_of(t.node).is_some() && !(own.is_some() && action);
                         match f.button_menu(t.node) {
-                            Some(req) if ctx || !f.has_action_binding(t.node) => {
+                            Some(req) if ctx || !action => {
                                 r.menu = Some(req);
+                                custom = own;
                                 if let Some(name) = f.nodes[t.node].name.clone() {
                                     if let Err(e) = f.run_element_event(&name, "Click", Vec::new())
                                     {
@@ -753,6 +768,9 @@ impl Form {
                     if cancel {
                         // `<SearchEdit>.Cancel`: Feld leeren (V4)
                         self.set_search_text("", 0);
+                    }
+                    if let Some(name) = custom {
+                        self.note_custom_menu(&t.forms, name);
                     }
                 } else {
                     self.set_look(&t, MouseLook::Normal);

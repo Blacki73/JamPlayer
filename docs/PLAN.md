@@ -566,6 +566,9 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 Rückmeldungen nach 0.14.2: BUG-106 bis BUG-111, W-6 (Auftrag 0.14.3/N1).
 Rückmeldungen Prüfliste 0.14.3: BUG-112 (Farbschemata, NightMode aus dem XDG-Portal), Nachtrag
 BUG-106 („Interpret – Album“), W-7 (Bibliotheksfilter je Spaltenart) (Auftrag 0.14.3/N3, t143-n3).
+Antworten 548/549: Farbschema-Menü (`CustomContextMenu` als Kontextmenü eines Knopfs), Farben
+der Filterliste (`StyleFilterBox`) im Filterdialog, „Zuletzt gespielt“ in Ortszeit (Auftrag
+0.14.3/N4, t143-n4).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

@@ -6398,3 +6398,24 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             text_and_range_filters und text_filter_fluid_with_10000_titles.
 
 2026-12-26 Spec-Team: t143-n3 übernommen (Farbschemata, Album-Überschriften, Filter je Spaltenart). Rückfragen 548 (CustomContextMenu: Aufbau, Action/State, Kontextmenü eines Knopfs) und 549 (Ortszeit) beantwortet. Referenz mit Messa geprüft: Hover-Farbe nur im Spaltenfilter (StyleFilterBox), Tabelle/Baum ohne Hervorhebung. skin-library.md §3d ergänzt.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N4 (t143-n4, Antworten 548/549, skin-library.md
+            §3d ergänzt). Farbschema-Menü: CustomContextMenu-Provider lesen <items><item>
+            (Caption, RadioItem, RadioGroupIndex, Glyph, Bindungen Action/State/Accessibility,
+            providers.rs ProviderItem); neues Modul form/custom_menu.rs (custom_menu_entries,
+            custom_menu_choose; Action schreibt den Ausdruckswert in den Quell-Pin, State hakt
+            an). Knopf an <Menü>.ContextMenu öffnet es beim Rechtsklick, Linksklick behält die
+            eigene Action (ohne Action öffnet auch er das Menü); im Player Einträge custom:<Nr>
+            aus dem Formular des auslösenden Fensters (extractl.rs), Zähler über die geteilten
+            Änderungen in allen Formularen und je Skin gespeichert. Glyph wird nicht gezeichnet.
+            Hover-Farben: Tabelle/Baum unverändert (Antwort 545); Filterdialog nutzt die Farben
+            aus MLTable › StyleFilterBox › StyleTreeList (form/filter_box.rs FilterBoxColors,
+            FilterPane::set_skin_colors; Auswahl = Schriftfarbe mit Deckkraft 0x50 wie in der
+            Tabelle), nach Farbschema-Wechsel neu gelesen; ohne Werte die bisherigen Farben.
+            „Zuletzt gespielt“ (Spalte, Bereichsfilter, „heute“ im Kalender) in Ortszeit,
+            gespeichert bleibt UTC. Keine neuen Rückfragen, Version bleibt 0.14.3, keine neuen
+            Systempakete.
+            Angepasste Tests: mlwin.rs texts (date_text_at mit festem Abstand statt UTC,
+            Bereichswert in Ortszeit); neu: pins_h5c.rs custom_context_menu_items, themectl.rs
+            theme_menu_from_button_context, theme_b112.rs filter_box_colors_follow_theme,
+            filterwin.rs skin_filter_box_colors.

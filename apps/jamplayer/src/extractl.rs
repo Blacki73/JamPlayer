@@ -20,6 +20,9 @@ use jam_skin_engine::menu::{Mark, MenuItem};
 use jam_skin_engine::{MenuRequest, PopupMenu, VisualMode};
 
 use super::FormWindow;
+
+/// Befehlskennung eines Eintrags eines `CustomContextMenu` (`custom:<Nr>`, Antwort 548).
+const CUSTOM_PREFIX: &str = "custom:";
 use crate::i18n::tr;
 
 /// Stand der A-B-Wiederholung: Titel, Punkt A, Punkt B (falls gesetzt).
@@ -237,9 +240,27 @@ impl FormWindow {
                 .enabled(has),
             ]
         } else if is("CustomContextMenu") {
-            // Menü eines `CustomContextMenu`-Providers des Skins: Inhalt nicht beschrieben,
-            // bis dahin das Hauptmenü [UNBESTÄTIGT, Rückfrage 489]
-            self.main_menu()
+            // Antwort 548: Einträge `<items><item>` des geöffneten `CustomContextMenu`
+            // (Radio bzw. Haken nach `State`, bedienbar nach `Accessibility`); ohne Einträge
+            // das Hauptmenü (Antwort 489)
+            let entries = self
+                .custom_menu_form()
+                .map(|f| f.custom_menu_entries())
+                .unwrap_or_default();
+            if entries.is_empty() {
+                self.main_menu()
+            } else {
+                entries
+                    .iter()
+                    .enumerate()
+                    .map(|(k, e)| {
+                        let mark = if e.radio { Mark::Radio } else { Mark::Check };
+                        MenuItem::new(&format!("{CUSTOM_PREFIX}{k}"), &e.caption)
+                            .mark(mark, e.checked)
+                            .enabled(e.enabled)
+                    })
+                    .collect()
+            }
         } else if is("LyricsBoxFontScalingContextMenu") {
             let has = self.forms.lyrics.is_some();
             vec![
@@ -253,10 +274,54 @@ impl FormWindow {
         })
     }
 
+    /// Formular des Fensters, aus dem das Menü kam (Antwort 548: geöffnetes
+    /// `CustomContextMenu`).
+    fn custom_menu_form(&self) -> Option<&jam_skin_engine::Form> {
+        match self.menu_parent {
+            None => Some(&self.form),
+            Some(super::eqwin::EQ_KEY) => self.eq.as_ref().map(|e| &e.form),
+            Some(super::mlwin::ML_KEY) => self.forms.library.as_ref().map(|p| &p.form),
+            Some(super::winlayout::PL_KEY) => {
+                let name = &self.pl.as_ref()?.name;
+                self.form.undocked_form(name)
+            }
+            Some(_) => None,
+        }
+    }
+
+    fn custom_menu_form_mut(&mut self) -> Option<&mut jam_skin_engine::Form> {
+        match self.menu_parent {
+            None => Some(&mut self.form),
+            Some(super::eqwin::EQ_KEY) => self.eq.as_mut().map(|e| &mut e.form),
+            Some(super::mlwin::ML_KEY) => self.forms.library.as_mut().map(|p| &mut p.form),
+            Some(super::winlayout::PL_KEY) => {
+                let name = self.pl.as_ref()?.name.clone();
+                self.form.undocked_form_mut(&name)
+            }
+            Some(_) => None,
+        }
+    }
+
     /// Menübefehle der eigenen Menüinhalte (`vis:…`, `ab.press`, `lyrics.copy`); `None`:
     /// keiner davon.
     pub(super) fn extra_menu_command(&mut self, id: &str) -> Option<Reaction> {
         let mut r = Reaction::default();
+        if let Some(k) = id
+            .strip_prefix(CUSTOM_PREFIX)
+            .and_then(|k| k.parse::<usize>().ok())
+        {
+            // Antwort 548: Eintrag des `CustomContextMenu` schreibt seinen Wert (z. B. in
+            // `ThemeController.Position`); geteilte Zähler gehen an alle Formulare
+            let done = self
+                .custom_menu_form_mut()
+                .is_some_and(|f| f.custom_menu_choose(k));
+            if done {
+                self.run_commands(&mut r);
+                self.update();
+                r.redraw = true;
+            }
+            return Some(r);
+        }
         match id {
             "vis:off" | "vis:spectrum" | "vis:scope" => {
                 let m = match id {

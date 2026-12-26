@@ -95,8 +95,8 @@ pub const EXTRA_MENUS: &[&str] = &[
 ];
 
 /// Name für [`PopupMenu::Extra`] bei einem Knopf an `<CustomContextMenu>.ContextMenu` (R2);
-/// der Inhalt (`items` des Providers) ist nicht beschrieben, der Player zeigt eigene
-/// Einträge [UNBESTÄTIGT, Rückfrage 489].
+/// Antwort 548: die Einträge (`items` des Providers) liefert
+/// [`Form::custom_menu_entries`], gewählt wird mit [`Form::custom_menu_choose`].
 pub const CUSTOM_CONTEXT_MENU: &str = "CustomContextMenu";
 
 impl PopupMenu {

@@ -38,7 +38,6 @@ pub mod visual;
 pub use expr::{ExprContext, ExprError, ExprValue, Expression};
 pub use form::target_dpi;
 pub use form::LineMark;
-pub use form::SharedChanges;
 pub use form::{
     digit_frame, fit_cells, running_offset, slider_masked_frame, time_text, RUNNING_LINE_TEMPLATE,
     RUNNING_REST_X,
@@ -59,6 +58,7 @@ pub use form::{
     PlRowKind, PlaylistUi, FORMAT_MAIN_LINE, FORMAT_SECOND_LINE, GROUP_FORMAT_LINE,
 };
 pub use form::{to_dbfs, MeterProps, LEVEL_METER_CLASS, METER_FALL_DB_PER_S};
+pub use form::{CustomMenuEntry, FilterBoxColors, SharedChanges};
 pub use library::{
     column_width, LibraryBar, LibraryHit, LibraryMetrics, LibraryView, TreeNode,
     ML_COLUMN_MIN_WIDTH, TREE_INDENT,

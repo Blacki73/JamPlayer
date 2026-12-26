@@ -457,8 +457,27 @@ pub fn duration_text(ms: u64) -> String {
     }
 }
 
-/// Unix-Sekunden als `JJJJ-MM-TT hh:mm` (UTC).
+/// Unix-Sekunden als `JJJJ-MM-TT hh:mm` in Ortszeit (Antwort 549; gespeichert bleibt UTC).
 pub fn date_text(t: i64) -> String {
+    date_text_at(t, local_offset(t))
+}
+
+/// Abstand der Ortszeit zu UTC in Sekunden zum Zeitpunkt `t` (Sommerzeit je Zeitpunkt).
+pub fn local_offset(t: i64) -> i64 {
+    use chrono::Offset;
+    chrono::DateTime::from_timestamp(t, 0).map_or(0, |d| {
+        i64::from(
+            d.with_timezone(&chrono::Local)
+                .offset()
+                .fix()
+                .local_minus_utc(),
+        )
+    })
+}
+
+/// Unix-Sekunden als `JJJJ-MM-TT hh:mm` mit dem Abstand `offset` (Sekunden) zu UTC.
+pub fn date_text_at(t: i64, offset: i64) -> String {
+    let t = t + offset;
     let days = t.div_euclid(86_400);
     let secs = t.rem_euclid(86_400);
     // Tage seit 1970 → Datum (Algorithmus nach H. Hinnant, „civil_from_days“)
@@ -3082,9 +3101,20 @@ mod tests {
         assert_eq!(duration_text(0), "0:00");
         assert_eq!(duration_text(185_000), "3:05");
         assert_eq!(duration_text(3_725_000), "1:02:05");
-        assert_eq!(date_text(0), "1970-01-01 00:00");
-        // 2026-12-22 13:45 UTC
-        assert_eq!(date_text(1_797_947_100), "2026-12-22 13:45");
+        assert_eq!(date_text_at(0, 0), "1970-01-01 00:00");
+        // 2026-12-22 13:45 UTC; Antwort 549: Ortszeit (MEZ +1 h, über Mitternacht)
+        assert_eq!(date_text_at(1_797_947_100, 0), "2026-12-22 13:45");
+        assert_eq!(date_text_at(1_797_947_100, 3600), "2026-12-22 14:45");
+        assert_eq!(date_text_at(1_797_947_100, 11 * 3600), "2026-12-23 00:45");
+        assert_eq!(date_text_at(1_797_947_100, -14 * 3600), "2026-12-21 23:45");
+        let t = 1_797_947_100;
+        assert_eq!(date_text(t), date_text_at(t, local_offset(t)));
+        // der Bereichsfilter vergleicht das angezeigte (Orts-)Datum
+        assert_eq!(
+            range_value(11, &date_text_at(t, 11 * 3600)),
+            Some(20_261_223)
+        );
+        assert_eq!(range_value(11, &date_text_at(t, 0)), Some(20_261_222));
         assert_eq!(stars_text(0), "");
         assert_eq!(stars_text(3), "★★★☆☆");
     }

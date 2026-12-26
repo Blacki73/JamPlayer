@@ -31,6 +31,10 @@ impl FormWindow {
             return false;
         }
         self.apply_shared(&all);
+        if !all.resources.is_empty() {
+            // Farbschema: auch die Farben des Filterdialogs (§3d)
+            self.filter_set_look();
+        }
         if !all.counters.is_empty() {
             if let Some(k) = self.skin_key() {
                 let m = self.skin_counters.entry(k).or_default();
@@ -178,6 +182,7 @@ end;";
                 &[("Module", "2"), ("Script", "ThemeSwitcher")],
                 vec![link("ThemeSwitcherHelper", "Result", "Position")],
             ),
+            theme_menu(),
         ];
         let schema = Element::new("skin")
             .child(Element::new("properties").child(res))
@@ -203,7 +208,7 @@ end;";
                     .child(prop("InitialSize", "100,60"))
                     .child(prop("SizeMinimal", "100,60")),
             )
-            .child(Element::new("controls").child(panel));
+            .child(Element::new("controls").child(panel).child(theme_button()));
         let mut s = Skin::new(None);
         for (name, d) in [("Schema", schema), (MAIN_FORM, main)] {
             s.resources.push(Resource {
@@ -218,6 +223,54 @@ end;";
             data: write_fsxml(&source::compile(SCRIPT).unwrap()).unwrap(),
         });
         s
+    }
+
+    /// Antwort 548: `ThemeSwitcherMenu` mit „(Auto)“, „Light“, „Dark“.
+    fn theme_menu() -> Element {
+        let item = |name: &str, caption: &str, v: i64| {
+            let action =
+                link("ThemeController", "Position", "Action").attr("Expression", v.to_string());
+            let state = link("ThemeController", "Position", "State")
+                .attr("Expression", format!("Value = {v}"));
+            Element::new("item").attr("name", name).child(
+                Element::new("properties")
+                    .child(prop("Caption", caption))
+                    .child(prop("RadioItem", "True"))
+                    .child(prop("RadioGroupIndex", "0"))
+                    .child(nested("Bindings", vec![action, state])),
+            )
+        };
+        let mut items = Element::new("items");
+        items.children = vec![
+            item("ItemAuto", "(Auto)", 0),
+            item("ItemLight", "Light", 1),
+            item("ItemDark", "Dark", 2),
+        ];
+        provider("ThemeSwitcherMenu", "CustomContextMenu", &[], vec![]).child(items)
+    }
+
+    /// Knopf 20 × 20 oben links: Linksklick `acTest`, Kontextmenü `ThemeSwitcherMenu`.
+    fn theme_button() -> Element {
+        Element::new("control")
+            .attr("class", "Button")
+            .attr("name", "BTheme")
+            .child(
+                Element::new("properties")
+                    .child(
+                        Element::new("property")
+                            .attr("name", "PlaceInfo")
+                            .attr("anchors", "1,1,0,0")
+                            .attr("margins", "0,0,0,0")
+                            .attr("Size", "20,20"),
+                    )
+                    .child(nested(
+                        "Bindings",
+                        vec![
+                            link("acTest", "Action", "Action"),
+                            link("ThemeSwitcherMenu", "ContextMenu", "ContextMenu"),
+                        ],
+                    )),
+            )
     }
 
     fn pixel(w: &mut FormWindow) -> u32 {
@@ -262,5 +315,43 @@ end;";
         other.set_skin(std::path::Path::new("/nirgends/anders.jamps"), None);
         other.restore_layout(&l);
         assert_eq!(pixel(&mut other), LIGHT);
+    }
+
+    /// Antwort 548: Rechtsklick auf den Knopf öffnet das Farbschema-Menü des Skins (nicht das
+    /// Hauptmenü); „Dark“ färbt um und wird je Skin gemerkt, der Haken wandert mit.
+    #[test]
+    fn theme_menu_from_button_context() {
+        use jam_render::window::{PointerButton as MouseButton, PointerEvent};
+        use jam_skin_engine::menu::Mark;
+        let skin = theme_skin();
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(std::path::Path::new("/nirgends/Farben.jamps"), None);
+        assert_eq!(pixel(&mut w), LIGHT);
+        w.pointer(PointerEvent::Moved(5, 5));
+        w.pointer(PointerEvent::Pressed(5, 5, MouseButton::Right));
+        w.pointer(PointerEvent::Released(5, 5, MouseButton::Right));
+        let (req, from) = w.menu_request.expect("Menü des Knopfs");
+        assert_eq!(from, None);
+        let items = w.menu_items(req);
+        let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["(Auto)", "Light", "Dark"]);
+        assert!(items[0].mark == Mark::Radio);
+        assert!(items[2].mark == Mark::None);
+        let r = w.run_menu_command(&items[2].id);
+        assert!(r.redraw);
+        assert_eq!(pixel(&mut w), DARK);
+        assert_eq!(
+            w.skin_counters_now()
+                .get("farben.jamps")
+                .and_then(|m| m.get("ThemeController")),
+            Some(&2)
+        );
+        // wieder geöffnet: „Dark“ angehakt
+        w.menu_request = None;
+        w.pointer(PointerEvent::Pressed(5, 5, MouseButton::Right));
+        w.pointer(PointerEvent::Released(5, 5, MouseButton::Right));
+        let (req, _) = w.menu_request.expect("Menü");
+        let items = w.menu_items(req);
+        assert!(items[2].mark == Mark::Radio);
     }
 }

@@ -347,3 +347,84 @@ fn night_mode_from_playback_state() {
     f.layout((100, 60));
     assert_eq!(pixel(&f), LIGHT);
 }
+
+/// Bibliothekstabelle (`link` = `MLTable`) mit `StyleFilterBox` › `StyleTreeList` aus `list`.
+fn table_with_filter_box(list: Vec<Element>) -> Element {
+    let mut tbl = Element::new("control").attr("name", "Tbl").child(
+        Element::new("properties")
+            .child(
+                Element::new("property")
+                    .attr("name", "PlaceInfo")
+                    .attr("anchors", "1,1,0,0")
+                    .attr("margins", "0,0,0,0")
+                    .attr("Size", "100,60"),
+            )
+            .child(nested(
+                "StyleFilterBox",
+                vec![nested("StyleTreeList", list)],
+            )),
+    );
+    tbl.attributes.push(("link".into(), "MLTable".into()));
+    tbl
+}
+
+/// `skin-library.md` §3d (2026-12-26): Farben der Filterliste aus `MLTable` ›
+/// `StyleFilterBox` › `StyleTreeList` (Hintergrund, Zeilen, Hover, Schrift); Alpha 0
+/// (`Skin.Color.None`) gilt als nicht gesetzt; das Farbschema wirkt auch hier.
+#[test]
+fn filter_box_colors_follow_theme() {
+    const HOVER: u32 = 0xFFED_A559;
+    const TEXT: u32 = 0xFF10_2030;
+    let script = "
+procedure Execute(var State: Integer);
+var s: string;
+begin
+  if State = 1 then s := 'Dark' else s := 'Light';
+  BeginUpdateResources;
+  FindResource('Test.Color.Bg').Set('ID', 'Test.Color.Bg.' + s);
+  FindResource('Test.Color.Hover').Set('ID', 'Test.Color.Hover.' + s);
+  EndUpdateResources;
+end;";
+    let extra = vec![
+        color_link("Test.Color.Hover", "Test.Color.Hover.Light"),
+        color_value("Test.Color.Hover.Light", HOVER),
+        color_value("Test.Color.Hover.Dark", 0),
+        color_value("Test.Color.Text", TEXT),
+        color_value("Test.Color.None", 0),
+    ];
+    let id = |name: &str, to: &str| nested(name, vec![prop("ID", to)]);
+    let tbl = table_with_filter_box(vec![
+        id("BackgroundColor", "Test.Color.Bg"),
+        id("RowColor1", "Test.Color.None"),
+        id("RowColor2", "Test.Color.Bg"),
+        id("RowColorHovered", "Test.Color.Hover"),
+        id("RowColorHoveredText", "Test.Color.Text"),
+        id("RowColorText", "Test.Color.Text"),
+    ]);
+    let s = theme_skin_with(extra, vec![tbl], script);
+    let mut f = Form::load(&s, "Main").unwrap();
+    night(&mut f, false);
+    let c = f.filter_box_colors().expect("Farben der Filterliste");
+    assert_eq!(c.background, Some(LIGHT));
+    assert_eq!(c.rows, [None, Some(LIGHT)]);
+    assert_eq!(c.hover, Some(HOVER));
+    assert_eq!(c.hover_text, Some(TEXT));
+    assert_eq!(c.text, Some(TEXT));
+    assert_eq!((c.border, c.selected_text), (None, None));
+    night(&mut f, true);
+    let c = f.filter_box_colors().unwrap();
+    assert_eq!(c.background, Some(DARK));
+    assert_eq!(c.hover, None, "dunkel: Skin.Color.None, keine Hervorhebung");
+    // ohne Gruppe bzw. ohne gesetzte Farbe: keine Skin-Farben
+    let empty = theme_skin_with(vec![], vec![table_with_filter_box(vec![])], THEME_SCRIPT);
+    assert_eq!(
+        Form::load(&empty, "Main").unwrap().filter_box_colors(),
+        None
+    );
+    assert_eq!(
+        Form::load(&theme_skin(), "Main")
+            .unwrap()
+            .filter_box_colors(),
+        None
+    );
+}

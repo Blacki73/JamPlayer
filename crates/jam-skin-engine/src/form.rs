@@ -19,7 +19,11 @@ use crate::text::{
 };
 use crate::EngineError;
 
+mod custom_menu;
+pub use custom_menu::CustomMenuEntry;
 mod displays;
+mod filter_box;
+pub use filter_box::FilterBoxColors;
 mod input;
 mod lists;
 mod menu_skin;
@@ -456,6 +460,8 @@ pub struct Form {
     undocked: Vec<DockedForm>,
     /// BUG-112: geteilte Änderungen für die übrigen Formulare des Skins
     shared: shared::SharedChanges,
+    /// Antwort 548: geöffnetes `CustomContextMenu` (Weg zum Formular, Providername)
+    custom_menu: Option<(Vec<usize>, String)>,
     /// Wurzel-Rechteck des letzten Layouts (Neuberechnung nach Skriptänderungen).
     last_root: Option<Rect>,
     /// Aktions-Schnittstelle des Players (`Execute` an Aktionen); `None` = nur Protokoll.
@@ -831,6 +837,7 @@ impl Form {
             scripts: Default::default(),
             undocked: Vec::new(),
             shared: Default::default(),
+            custom_menu: None,
             last_root: None,
             actions: None,
             input: Default::default(),

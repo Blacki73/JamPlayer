@@ -54,6 +54,7 @@ impl FormWindow {
         };
         pane.pos = pos;
         pane.generation = generation;
+        pane.set_skin_colors(self.filter_box_colors());
         self.forms.ml.filter_pane = Some(pane);
         true
     }
@@ -123,9 +124,21 @@ impl FormWindow {
     /// Neues Aussehen (Skinwechsel).
     pub(super) fn filter_set_look(&mut self) {
         let look = self.form.menu_look();
+        let colors = self.filter_box_colors();
         if let Some(p) = self.forms.ml.filter_pane.as_mut() {
             p.set_look(look);
+            p.set_skin_colors(colors);
         }
+    }
+
+    /// `skin-library.md` §3d: Farben der Filterliste (`MLTable` › `StyleFilterBox`) aus dem
+    /// Bibliotheksfenster bzw. dem Hauptformular (eingebettete Bibliothek).
+    pub(super) fn filter_box_colors(&self) -> Option<jam_skin_engine::FilterBoxColors> {
+        self.forms
+            .library
+            .as_ref()
+            .and_then(|p| p.form.filter_box_colors())
+            .or_else(|| self.form.filter_box_colors())
     }
 
     /// Bedienung des Dialogs (auch für Tests).

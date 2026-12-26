@@ -18,6 +18,7 @@ use jam_render::{Pargb, Rect, Surface};
 use jam_session::state::{LibraryRangeFilter, LibraryTextFilter};
 use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
+use jam_skin_engine::FilterBoxColors;
 use jam_ui::{Interact, Palette, FOOT_H, HEAD_H};
 
 use crate::i18n::{tr, trf, Lang};
@@ -96,6 +97,8 @@ pub struct FilterPane {
     pub kind: Kind,
     pub look: MenuLook,
     pub palette: Palette,
+    /// Farben der Filterliste des Skins (`MLTable` › `StyleFilterBox`, §3d); `None`: eigene
+    pub skin: Option<FilterBoxColors>,
     pub pos: Option<(i32, i32)>,
     pub generation: u64,
     pub ui: Interact,
@@ -180,6 +183,7 @@ impl FilterPane {
             kind,
             look,
             palette,
+            skin: None,
             pos: None,
             generation: 0,
             ui: Interact::default(),
@@ -213,7 +217,57 @@ impl FilterPane {
         let (p, l) = jam_ui::palette(&look);
         self.palette = p;
         self.look = l;
+        self.apply_skin();
         self.generation += 1;
+    }
+
+    /// `skin-library.md` §3d: Farben der Filterliste des Skins (Hintergrund, Zeilen, Hover,
+    /// Auswahl, Schrift); `None` oder fehlende Werte: die bisherigen Farben.
+    pub fn set_skin_colors(&mut self, c: Option<FilterBoxColors>) {
+        if self.skin != c {
+            let (p, _) = jam_ui::palette(&self.look);
+            self.palette = p;
+            self.skin = c;
+            self.apply_skin();
+            self.generation += 1;
+        }
+    }
+
+    fn apply_skin(&mut self) {
+        let Some(c) = self.skin else {
+            return;
+        };
+        let p = &mut self.palette;
+        if let Some(b) = c.background {
+            p.bg = b;
+            p.field = b;
+        }
+        if let Some(t) = c.text {
+            p.fg = t;
+        }
+        if let Some(b) = c.border {
+            p.border = b;
+        }
+        // Auswahl wie in der Tabelle: Schriftfarbe mit Deckkraft 0x50 über dem Grund
+        // [Festlegung W2, Rückfrage 223]
+        let sel_text = c.selected_text.or(c.text);
+        if let (Some(t), true) = (sel_text, c.background.is_some() || c.text.is_some()) {
+            p.select = blend(p.field, t, 0x50);
+            p.select_fg = c.selected_text.unwrap_or(p.fg);
+        }
+    }
+
+    /// Fläche einer Zeile unter der Maus: `RowColorHovered` des Skins, sonst die eigene.
+    fn hover_fill(&self, base: u32, st: jam_ui::CtrlState) -> u32 {
+        self.skin
+            .and_then(|c| c.hover)
+            .unwrap_or_else(|| self.palette.state_fill(base, st))
+    }
+
+    /// Zeilenfarbe `k` (Wechsel `RowColor1`/`RowColor2`) des Skins.
+    fn row_fill(&self, k: usize) -> Option<u32> {
+        let c = self.skin?;
+        c.rows[k % 2].or(c.rows[0])
     }
 
     /// Vorschläge zur Eingabe: Werte, die den Text enthalten (ohne Rücksicht auf Groß-/
@@ -665,6 +719,9 @@ impl FilterPane {
 
     fn style(&self, bold: bool) -> TextStyle {
         let mut s = jam_ui::style(&self.look, bold);
+        if let Some(t) = self.skin.and_then(|c| c.text) {
+            s.color = t;
+        }
         s.halign = HAlign::Left;
         s.valign = VAlign::Center;
         s
@@ -715,7 +772,7 @@ impl FilterPane {
         let all = s.bounds();
         let st = self.ui.state(r, true);
         if st.hover {
-            s.fill_rect(r, Pargb::from_argb(c.state_fill(c.bg, st)), &all);
+            s.fill_rect(r, Pargb::from_argb(self.hover_fill(c.bg, st)), &all);
         }
         let b = Rect::new(r.x + 2, r.y + (r.h - 12) / 2, 12, 12);
         jam_ui::field_box(s, b, c.field, c.border);
@@ -769,11 +826,17 @@ impl FilterPane {
                             Rect::new(PAD + 1, SUGG_Y + k as i32 * ROW_H, w - 2 * PAD - 2, ROW_H);
                         let mut t = st.clone();
                         let hot = self.ui.state(row, true);
+                        if let Some(f) = self.row_fill(k) {
+                            s.fill_rect(row, Pargb::from_argb(f), &all);
+                        }
                         if self.sel == Some(k) {
                             s.fill_rect(row, Pargb::from_argb(c.select), &all);
                             t.color = c.select_fg;
                         } else if hot.hover {
-                            s.fill_rect(row, Pargb::from_argb(c.state_fill(c.field, hot)), &all);
+                            s.fill_rect(row, Pargb::from_argb(self.hover_fill(c.field, hot)), &all);
+                            if let Some(h) = self.skin.and_then(|c| c.hover_text) {
+                                t.color = h;
+                            }
                         }
                         self.text_at(
                             &mut s,
@@ -791,6 +854,9 @@ impl FilterPane {
                 self.render_fixed(&mut s);
                 let entries = self.entries();
                 for (k, row, x) in self.list_rows() {
+                    if let Some(f) = self.row_fill(k) {
+                        s.fill_rect(row, Pargb::from_argb(f), &all);
+                    }
                     self.text_at(
                         &mut s,
                         &st,
@@ -904,7 +970,7 @@ impl FilterPane {
                 s.fill_rect(r, Pargb::from_argb(c.select), &all);
                 t.color = c.select_fg;
             } else if hot.hover {
-                s.fill_rect(r, Pargb::from_argb(c.state_fill(c.bg, hot)), &all);
+                s.fill_rect(r, Pargb::from_argb(self.hover_fill(c.bg, hot)), &all);
             }
             if d == self.today {
                 jam_ui::outline(s, r, c.accent());
@@ -912,6 +978,15 @@ impl FilterPane {
             self.text_at(s, &t, &(d % 100).to_string(), r);
         }
     }
+}
+
+/// `top` mit Deckkraft `alpha` über `base` (deckend).
+fn blend(base: u32, top: u32, alpha: u32) -> u32 {
+    let ch = |sh: u32| {
+        let (b, t) = ((base >> sh) & 0xFF, (top >> sh) & 0xFF);
+        ((t * alpha + b * (255 - alpha) + 127) / 255) << sh
+    };
+    0xFF00_0000 | ch(16) | ch(8) | ch(0)
 }
 
 // --- Datum ---
@@ -973,12 +1048,13 @@ pub fn format_date(d: i64, lang: Lang) -> String {
     }
 }
 
-/// Heute (UTC) als `JJJJMMTT` – wie die Spalte „Zuletzt gespielt“.
+/// Heute in Ortszeit als `JJJJMMTT` – wie die Spalte „Zuletzt gespielt“ (Antwort 549).
 pub fn today() -> i64 {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    ymd_of_days(secs.div_euclid(86_400))
+    let local = secs + crate::skinwin::mlwin::local_offset(secs);
+    ymd_of_days(local.div_euclid(86_400))
 }
 
 fn ymd_of_days(days: i64) -> i64 {
@@ -1231,5 +1307,68 @@ mod tests {
         // Wiederöffnen zeigt den Monat von „von“
         let q = FilterPane::range(look(), 11, "x", Kind::Date, &r, 20261226);
         assert_eq!(q.month, (2026, 12));
+    }
+
+    /// `skin-library.md` §3d: Mit Farben der Filterliste des Skins (`MLTable` ›
+    /// `StyleFilterBox`) nutzt der Dialog deren Hintergrund, Zeilen, Hover, Auswahl und
+    /// Schrift; ohne sie die bisherigen Farben.
+    #[test]
+    fn skin_filter_box_colors() {
+        const BG: u32 = 0xFF20_2428;
+        const ROW: u32 = 0xFF30_3438;
+        const HOVER: u32 = 0xFFED_A559;
+        const TEXT: u32 = 0xFFE0_E0E0;
+        let px = |s: &Surface, x: i32, y: i32| {
+            let rgba = s.to_rgba();
+            let k = (y as usize * s.width() as usize + x as usize) * 4;
+            0xFF00_0000
+                | u32::from(rgba[k]) << 16
+                | u32::from(rgba[k + 1]) << 8
+                | u32::from(rgba[k + 2])
+        };
+        let row_y = |k: i32| SUGG_Y + k * ROW_H + ROW_H / 2;
+        let x = TEXT_SIZE.0 as i32 - PAD - 6;
+        let shot = |p: &mut FilterPane| {
+            typed(p, "gra");
+            p.pointer(PointerEvent::Moved(x, row_y(1)));
+            p.render().unwrap()
+        };
+        // ohne Skin-Farben: eigene
+        let mut plain = text_pane();
+        let before = plain.palette.clone();
+        let s = shot(&mut plain);
+        assert_ne!(px(&s, x, row_y(1)), HOVER);
+        assert_eq!(px(&s, x, row_y(0)), before.field);
+        // mit
+        let mut p = text_pane();
+        p.set_skin_colors(Some(FilterBoxColors {
+            background: Some(BG),
+            rows: [Some(ROW), None],
+            hover: Some(HOVER),
+            text: Some(TEXT),
+            ..Default::default()
+        }));
+        assert_eq!(
+            (p.palette.bg, p.palette.field, p.palette.fg),
+            (BG, BG, TEXT)
+        );
+        assert_eq!(p.palette.select, blend(BG, TEXT, 0x50));
+        assert_eq!(p.style(false).color, TEXT);
+        let s = shot(&mut p);
+        assert_eq!(
+            px(&s, x, row_y(0)),
+            ROW,
+            "Zeile im Wechsel (RowColor2 fehlt: RowColor1)"
+        );
+        assert_eq!(px(&s, x, row_y(1)), HOVER, "Zeile unter der Maus");
+        // gewählter Vorschlag: Auswahlfarbe
+        p.key(Some(Key::Down), None, m());
+        p.pointer(PointerEvent::Moved(1, 1));
+        let s = p.render().unwrap();
+        assert_eq!(px(&s, x, row_y(0)), blend(BG, TEXT, 0x50));
+        // Skinwechsel ohne Farben: wieder die eigenen
+        p.set_skin_colors(None);
+        assert_eq!(p.palette.bg, before.bg);
+        assert_eq!(p.palette.select, before.select);
     }
 }
