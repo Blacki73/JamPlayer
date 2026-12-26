@@ -7,6 +7,17 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.3 (zweite Runde)
+
+Rückmeldungen zur ersten Prüfliste 0.14.3. Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
+
+- [ ] **M5 Farbschema:** Rechtsklick auf den Farbschema-Knopf im Hauptfenster bzw. in der Playlist: Menü „(Auto)“ / „Light“ / „Dark“; Wahl wechselt die Farben in allen Fenstern und bleibt nach Neustart erhalten (BUG-112). Linksklick öffnet weiter das Einstellungsfeld.
+- [ ] **Auto:** Desktop auf hell/dunkel umstellen: Messa und M5 („Auto“) folgen, auch während JamPlayer läuft.
+- [ ] **Filterdialog in M5/Messa:** Liste im Spaltenfilter zeigt die Skin-Farben, Zeile unter der Maus orange hervorgehoben. Tabelle und Baum ohne Hervorhebung (wie im Original).
+- [ ] **Textfilter** (Titel, Album, Interpret): Tippen zeigt Vorschläge; Übernehmen, ✕ entfernen, „(leer)“, „alle“.
+- [ ] **Bereichsfilter** Jahr (Zahlen, ↑/↓, Mausrad) und Zuletzt gespielt (Kalender, Ortszeit). Genre/Bewertung/Labels weiter mit Liste; #, Dateiname, Dauer ohne Filterknopf.
+- [ ] **Sortieren nach Album:** „Interpret – Album“; ohne Album „Interpret – (Ordner)“.
+
 ## Prüfliste 0.14.3
 
 Rückmeldungen nach 0.14.2. Pakete in `dist/` mit 0.14.3 im Namen.
