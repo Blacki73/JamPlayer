@@ -2,14 +2,20 @@
 
 ## 0.14.3 – Testversion (2026-12-25)
 
-**Hinweis zum Update:** Playlists speichern „Gruppen nach Album“ (`group_by_album`); ältere
-Versionen übergehen das Feld.
+**Hinweis zum Update:** Playlists speichern „Gruppen nach Album“ (`group_by_album`), der
+Fensterzustand die Zähler je Skin (`skin_counters`) und die Text- und Bereichsfilter der
+Bibliothek (`text`, `ranges`); ältere Versionen übergehen die Felder.
 
 ### Behoben
 
-- **Gruppen nach Album (BUG-106):** Nach „Sortieren nach Album“ tragen die Gruppenköpfe der
-  Playlist den Albumnamen aus den Tags statt des Ordners; eine andere Sortierung kehrt zu den
-  Ordnern zurück.
+- **Gruppen nach Album (BUG-106):** Nach „Sortieren nach Album“ heißen die Gruppenköpfe der
+  Playlist „Interpret – Album“ (aus den Tags) statt des Ordners; ohne Album „Interpret –
+  (Ordner)“, ohne Interpret „(Ordner)“. Eine andere Sortierung kehrt zu den Ordnern zurück.
+- **Farbschemata der Skins (BUG-112):** Hell/Dunkel/Auto von Skins wie M5 und Messa wirken in
+  allen Fenstern des Skins (Hauptfenster, eingebettete Formulare, Bibliothek …), die Wahl wird
+  je Skin gespeichert. „Auto“ folgt dem Desktop: Bevorzugt er dunkles Aussehen (XDG-Portal
+  `color-scheme`), gilt `NightMode` = 1; Wechsel werden zur Laufzeit übernommen. Das Menü
+  `ThemeSwitcherMenu` des Skins zeigt noch das Hauptmenü (Rückfrage 548).
 - **Hervorhebung in der Bibliothek (BUG-107, BUG-108):** Die Zeile unter der Maus war in M5
   weiß auf weiß, in Messa dunkelgrau auf dunkelgrau. Sie folgt jetzt den Farben des Skins für
   Hintergrund und Text unter der Maus; durchsichtige Farben gelten als nicht gesetzt (in M5 und
@@ -26,6 +32,12 @@ Versionen übergehen das Feld.
 ### Neu
 
 - **Playlist:** Kontextmenü „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“ (W-6).
+- **Bibliothek, Filter je Spaltenart (W-7):** Titel, Album und Interpret filtern über eine
+  Eingabezeile mit bis zu zehn Vorschlägen (Einträge mit ✕, „(leer)“, „alle“; getippter Text
+  gilt als „enthält“); Jahr und Zuletzt gespielt über einen Bereich von – bis (Jahr mit ↑/↓ und
+  Mausrad, Datum mit kleinem Kalender). Die Auswahlliste bleibt für Genre, Labels und
+  Bewertungen; „#“, Dateiname und Dauer haben keinen Filterknopf mehr. Der Zustand gilt je
+  Ansicht und wird gespeichert.
 
 ## 0.14.2 – Testversion (2026-12-25)
 

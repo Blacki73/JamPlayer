@@ -287,6 +287,27 @@ fn window_layout_roundtrip() {
                     .collect(),
                 // BUG-090: Spaltenbreiten
                 widths: [(2, 180), (4, 60)].into_iter().collect(),
+                // W-7: Text- und Bereichsfilter
+                text: [(
+                    3,
+                    jam_session::state::LibraryTextFilter {
+                        values: vec!["Rock".to_owned()],
+                        contains: vec!["ai".to_owned()],
+                        empty: true,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                ranges: [(
+                    11,
+                    jam_session::state::LibraryRangeFilter {
+                        from: Some(20260101),
+                        to: None,
+                        empty: false,
+                    },
+                )]
+                .into_iter()
+                .collect(),
             },
         )]
         .into_iter()
@@ -300,6 +321,13 @@ fn window_layout_roundtrip() {
                 w: 550,
                 h: 235,
             },
+        )]
+        .into_iter()
+        .collect(),
+        // BUG-112: Zähler je Skin (Farbschema)
+        skin_counters: [(
+            "messa.acs5".to_owned(),
+            [("ThemeController".to_owned(), 2)].into_iter().collect(),
         )]
         .into_iter()
         .collect(),

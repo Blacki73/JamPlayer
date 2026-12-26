@@ -121,6 +121,7 @@ impl Form {
             self.update_providers(|p| {
                 p.set_position(&source, new);
             });
+            self.note_counter_change(&source);
             return Some(true);
         }
         let target = self.pin_target(&source)?;
@@ -243,6 +244,17 @@ impl Form {
     /// Formulars (für Pins, die ein anderes Fenster per Klick setzt, H5c). Liefert, ob es das
     /// Objekt gab. Danach [`Form::layout`] bzw. [`Form::render`].
     pub fn write_pin(&mut self, source: &str, pin: &str, value: &ExprValue) -> bool {
+        // BUG-112: `Position` eines Zählers des Skins (Menüeintrag „Light“ …)
+        if self.is_counter_position(source, pin) {
+            let source = source.trim().to_owned();
+            let v = value.as_int();
+            self.scripts_log(format!("Pin „{source}.Position“ ← {v}"));
+            self.update_providers(|p| {
+                p.set_position(&source, v);
+            });
+            self.note_counter_change(&source);
+            return true;
+        }
         if let Some(k) = self.local_index(source) {
             self.write_local_pin(k, pin, value.clone());
             return true;
@@ -256,6 +268,19 @@ impl Form {
             self.refresh_bindings();
         }
         done
+    }
+}
+
+impl Form {
+    /// BUG-112: neue Position des Zählers `name` für die übrigen Formulare merken.
+    fn note_counter_change(&mut self, name: &str) {
+        let pos = self.providers().get(name).and_then(|p| match p.state {
+            crate::providers::ProviderState::Counter { position, .. } => Some(position),
+            _ => None,
+        });
+        if let Some(v) = pos {
+            self.shared.note_counter(name, v);
+        }
     }
 }
 

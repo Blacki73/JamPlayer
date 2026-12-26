@@ -267,6 +267,27 @@ impl Panes {
                         .iter()
                         .map(|(c, v)| (*c, v.iter().cloned().collect()))
                         .collect(),
+                    // W-7: Text- und Bereichsfilter (nur für Spalten dieser Art)
+                    text: c
+                        .text
+                        .iter()
+                        .filter(|(c, f)| {
+                            super::mlwin::filter_kind(**c) == super::mlwin::FilterKind::Text
+                                && !f.is_empty()
+                        })
+                        .map(|(c, f)| (*c, f.clone()))
+                        .collect(),
+                    ranges: c
+                        .ranges
+                        .iter()
+                        .filter(|(c, f)| {
+                            matches!(
+                                super::mlwin::filter_kind(**c),
+                                super::mlwin::FilterKind::Year | super::mlwin::FilterKind::Date
+                            ) && !f.is_empty()
+                        })
+                        .map(|(c, f)| (*c, *f))
+                        .collect(),
                 };
                 Some(((s.parse().ok()?, g.parse().ok()?), st))
             })
@@ -314,7 +335,7 @@ impl Panes {
             .ml
             .columns
             .iter()
-            .filter(|(_, c)| c.sort.is_some() || !c.hidden.is_empty())
+            .filter(|(_, c)| c.sort.is_some() || c.any_filter())
             .map(|((s, g), c)| {
                 (
                     format!("{s}:{g}"),
@@ -326,6 +347,8 @@ impl Panes {
                             .map(|(c, v)| (*c, v.iter().cloned().collect()))
                             .collect(),
                         widths: Default::default(),
+                        text: c.text.clone(),
+                        ranges: c.ranges.clone(),
                     },
                 )
             })
@@ -567,6 +590,8 @@ impl FormWindow {
         st.library = self.ml_view();
         // Umschalter der Titelleiste bzw. des Bibliotheksknopfs (F6a, BUG-036/037)
         st.on_top = self.on_top;
+        // BUG-112: Nachtmodus aus dem Portal (ohne Desktop 0)
+        st.night_mode = self.desktop.as_ref().is_some_and(|d| d.appearance.dark());
         st.library_window = self.library_open();
         // S2 (BUG-062): abgedockte, ausgeblendete Playlist → `PlaylistFrame.Visible` = 0
         if let Some(p) = self.pl.as_ref().filter(|p| p.open && p.hidden) {

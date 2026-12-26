@@ -15,6 +15,8 @@ pub mod convctl;
 pub mod eqwin;
 #[path = "extractl.rs"]
 pub mod extractl;
+#[path = "filterctl.rs"]
+pub mod filterctl;
 #[path = "formwins.rs"]
 pub mod formwins;
 #[path = "infoctl.rs"]
@@ -49,6 +51,8 @@ pub mod settingsctl;
 pub mod skinreport;
 #[path = "smartctl.rs"]
 pub mod smartctl;
+#[path = "themectl.rs"]
+pub mod themectl;
 #[path = "tipctl.rs"]
 pub mod tipctl;
 #[path = "winlayout.rs"]
@@ -518,6 +522,10 @@ pub fn playback_state_cached(
             .is_some_and(|p| {
                 p.group_by_album || (p.name == pcctl::PODCAST_PLAYLIST && p.smart.is_none())
             }),
+        // BUG-106 (Nachtrag): „Interpret – Album“ nach „Sortieren nach Album“
+        album_with_artist: list_id
+            .and_then(|id| session.playlists.get(id))
+            .is_some_and(|p| p.group_by_album),
         // Stream-Aufnahme (Y3): bei einem hörbaren Radiostrom
         radio_capture: session
             .now_playing()
@@ -1125,6 +1133,8 @@ pub struct FormWindow {
     fold_docks: bool,
     /// R2c (BUG-058): gemerkter Zustand der ACS4-Skins (aus dem Fensterzustand).
     skin_frames: std::collections::BTreeMap<String, jam_session::state::SkinFrames>,
+    /// BUG-112 (§3d): Positionen der Zähler je Skin (Farbschema …; Schlüssel wie `skin_frames`).
+    skin_counters: themectl::SkinCounters,
     /// R2c (BUG-058): Platz der eingeklappten Formulare (Name klein → Breite, Höhe).
     folds: std::collections::HashMap<String, (u32, u32)>,
     /// Alle Fenster versteckt (Infobereich, V1).
@@ -1231,6 +1241,7 @@ impl FormWindow {
             fold_docks: skin.compatibility_mode == Some(4)
                 || matches!(skin.format, jam_skin_format::ContainerFormat::Jamps { .. }),
             skin_frames: Default::default(),
+            skin_counters: Default::default(),
             folds: Default::default(),
             hidden: false,
             close_to_tray: false,
@@ -1636,6 +1647,12 @@ impl FormWindow {
 
     /// Ereignisse der Sitzung verarbeiten und den Zustand übernehmen; `true` bei Änderung.
     fn update(&mut self) -> bool {
+        // BUG-112: Farbschema und Zähler des Skins zwischen den Formularen abgleichen
+        let shared = self.sync_shared();
+        self.update_state() | shared
+    }
+
+    fn update_state(&mut self) -> bool {
         // intelligente Playlists der Bibliothek nachführen (W5)
         self.smart_sync(false);
         let eq_open = self.equalizer_open();
@@ -1853,6 +1870,7 @@ impl FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
             crate::smartwin::SMART_KEY => self.smart_pointer(event),
             crate::namewin::NAME_KEY => self.pl_name_pointer(event),
+            crate::filterwin::FILTER_KEY => self.filter_pointer(event),
             crate::schedwin::SCHED_KEY => self.sched_pointer(event),
             crate::msgwin::MSG_KEY => self.msg_pointer(event),
             crate::convwin::CONV_KEY => self.conv_pointer(event),
@@ -1970,6 +1988,10 @@ impl WindowContent for FormWindow {
 
     fn tick(&mut self) -> bool {
         self.menu_tick();
+        // BUG-112: Farbschema des Desktops (übernimmt `update`)
+        if let Some(d) = self.desktop.as_mut() {
+            d.appearance.poll();
+        }
         let mut changed = self.poll_chooser();
         changed |= self.pl_poll_chooser();
         changed |= self.update();
@@ -2106,6 +2128,7 @@ impl WindowContent for FormWindow {
         v.extend(self.settings_specs(env));
         v.extend(self.smart_specs(env));
         v.extend(self.plm_specs(env));
+        v.extend(self.filter_specs(env));
         v.extend(self.sched_specs(env));
         v.extend(self.conv_specs(env));
         v.extend(self.rb_specs(env));
@@ -2125,6 +2148,7 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_render(size),
             crate::smartwin::SMART_KEY => self.smart_render(size),
             crate::namewin::NAME_KEY => self.pl_name_render(size),
+            crate::filterwin::FILTER_KEY => self.filter_render(),
             crate::schedwin::SCHED_KEY => self.sched_render(size),
             crate::msgwin::MSG_KEY => self.msg_render(size),
             crate::convwin::CONV_KEY => self.conv_render(size),
@@ -2164,6 +2188,7 @@ impl WindowContent for FormWindow {
             || (key == crate::settingswin::SETTINGS_KEY && self.prefs.is_some())
             || (key == crate::smartwin::SMART_KEY && self.smart_open_now())
             || (key == crate::namewin::NAME_KEY && self.pl_name_open_now())
+            || (key == crate::filterwin::FILTER_KEY && self.filter_open_now())
             || (key == crate::schedwin::SCHED_KEY && self.sched.pane.is_some())
             || (key == crate::msgwin::MSG_KEY && self.msg_open_now())
             || (key == crate::convwin::CONV_KEY && self.conv.pane.is_some())
@@ -2190,6 +2215,9 @@ impl WindowContent for FormWindow {
         }
         if key == crate::namewin::NAME_KEY {
             return self.pl_name_key(k, text);
+        }
+        if key == crate::filterwin::FILTER_KEY {
+            return self.filter_key(k, text);
         }
         if key == crate::schedwin::SCHED_KEY {
             return self.sched_key(k, text);
@@ -2229,6 +2257,7 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.close_settings(),
             crate::smartwin::SMART_KEY => self.close_smart(),
             crate::namewin::NAME_KEY => self.pl_name_close(),
+            crate::filterwin::FILTER_KEY => self.filter_close(),
             crate::schedwin::SCHED_KEY => self.sched_close(),
             crate::msgwin::MSG_KEY => self.msg_close(),
             crate::convwin::CONV_KEY => self.conv_close(),
@@ -2255,6 +2284,7 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_moved(pos),
             crate::smartwin::SMART_KEY => self.smart_moved(pos),
             crate::namewin::NAME_KEY => self.pl_name_moved(pos),
+            crate::filterwin::FILTER_KEY => self.filter_moved(pos),
             crate::schedwin::SCHED_KEY => self.sched_moved(pos),
             crate::msgwin::MSG_KEY => self.msg_moved(pos),
             crate::convwin::CONV_KEY => self.conv_moved(pos),
@@ -3670,12 +3700,14 @@ mod tests {
         for (p, t) in win.live.as_mut().unwrap().tracks.iter_mut() {
             let n: u32 = p.file_stem().unwrap().to_str().unwrap().parse().unwrap();
             t.album = Some(if n % 2 == 1 { "Beta" } else { "Alpha" }.to_owned());
+            t.artist = Some("Band".to_owned());
         }
         let groups = |w: &FormWindow| {
             let st = w.state();
             let data = jam_skin_engine::PlaylistData {
                 entries: st.playlist.clone(),
                 group_by_album: st.group_by_album,
+                album_with_artist: st.album_with_artist,
                 ..Default::default()
             };
             jam_skin_engine::playlist_groups(&data)
@@ -3688,8 +3720,11 @@ mod tests {
         win.run_menu_command("sort.album");
         assert_eq!(
             groups(&win),
-            [("Alpha".to_owned(), 2), ("Beta".to_owned(), 3)],
-            "nach Album"
+            [
+                ("Band – Alpha".to_owned(), 2),
+                ("Band – Beta".to_owned(), 3)
+            ],
+            "nach Album: Interpret – Album (BUG-106 Nachtrag)"
         );
         // Sitzung sichern und wiederherstellen: Gruppen nach Album bleiben
         {

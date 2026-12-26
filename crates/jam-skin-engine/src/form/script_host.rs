@@ -892,6 +892,8 @@ impl FormHost<'_> {
             (prop, v.to_text())
         };
         set_prop(&mut e.resource.children, name, &text);
+        // BUG-112: auch für die übrigen Formulare des Skins
+        self.form.shared.note_resource(e.clone());
         self.form.resources.set(e);
         self.changed();
         Ok(())

@@ -6368,3 +6368,31 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: list_controls.rs library_rows_use_row_text_colors (Hover mit
             gesetzten Farben); neu: list_controls.rs
             library_hover_with_transparent_colors_draws_nothing.
+
+2026-12-25 Implementierungs-Team: 0.14.3/N3 auf t143-n3 (Arbeit am 2026-12-26). BUG-112
+            (skin-library.md §3d) mit eigenem Muster-Skin der beschriebenen Kette geprüft:
+            Set('ID') wirkt auf Verzeichniseinträge, Farben (auch RowColorHovered über einen
+            Eintrag) werden nach EndUpdateResources neu aufgelöst. Behoben: Änderungen von
+            Skripten und Zählerpositionen gehen an alle Formulare des Skins
+            (Form::take_shared_changes/apply_shared_changes, themectl.rs), Zähler ohne gebundene
+            Quelle werden je Skin gespeichert (WindowLayout.skin_counters), write_pin setzt
+            Zähler, NightMode aus dem XDG-Portal color-scheme (jam-desktop appearance.rs,
+            SettingChanged zur Laufzeit, ohne Portal 0). Einträge des CustomContextMenu
+            ThemeSwitcherMenu nicht beschrieben → Rückfrage 548, Knopf öffnet weiter das
+            Hauptmenü. BUG-106 Nachtrag: Gruppen „Interpret – Album“ / „Interpret – (Ordner)“ /
+            „(Ordner)“. W-7: Filter je Spaltenart (filterwin.rs, filterctl.rs): Textfilter mit
+            Vorschlägen für Titel/Album/Interpret, Bereich für Jahr/Zuletzt gespielt mit
+            Kalender, Auswahlliste nur Genre/Labels/Bewertungen, kein Knopf bei #/Dateiname/
+            Dauer; Zustand je Ansicht in der Sitzung; Leistungstest 10 000 Titel. Spalten aus
+            §3c, die die Tabelle nicht hat → Rückfrage 549. Version bleibt 0.14.3. Keine neuen
+            Systempakete (dbus-daemon schon im Containerfile).
+            Angepasste Tests: skinwin.rs sort_by_album_groups_by_album („Band – Alpha“),
+            mlwin.rs column_headers_sort_and_filter und column_headers_embedded (Auswahlliste an
+            „Genre“ statt „#“, Spalten schmal), jam-session state.rs window_layout_roundtrip
+            (skin_counters, text, ranges), lists_v03.rs case15_mltable und
+            case16_mltable_borders_empty (kein Filterknopf mehr bei „#“, Knopf von „Title“
+            geprüft), mlwin.rs rows_show_cells (Genre „G1“ der Testbibliothek); neu:
+            playlist.rs album_groups_with_artist,
+            theme_b112.rs (vier Tests), appearance_portal.rs (zwei), appearance.rs (zwei),
+            themectl.rs theme_position_saved_per_skin, filterwin.rs (fünf), mlwin.rs
+            text_and_range_filters und text_filter_fluid_with_10000_titles.

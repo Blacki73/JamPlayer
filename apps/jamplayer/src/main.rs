@@ -16,6 +16,7 @@ mod convwin;
 mod covers;
 mod deskint;
 mod desktop;
+mod filterwin;
 mod i18n;
 mod infowin;
 mod keys;

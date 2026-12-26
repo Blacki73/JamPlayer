@@ -24,6 +24,7 @@
 //!   Tabelle (F6b, BUG-041, Rückfrage 417). Die Tabelle ist nach
 //!   Dateipfad sortiert, Spalte „#“ ist die Titelnummer.
 
+use jam_session::state::{LibraryRangeFilter, LibraryTextFilter};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -239,6 +240,8 @@ pub struct MlState {
     filter_menu: Option<(usize, Vec<String>)>,
     /// N6: angehakte Kästchen beim zuletzt gewählten Menübefehl
     pub menu_checked: Vec<String>,
+    /// W-7: offener Dialog „Filter“ (Text- bzw. Bereichsfilter)
+    pub filter_pane: Option<crate::filterwin::FilterPane>,
 }
 
 /// N6: Sortierung und Spaltenfilter einer Ansicht.
@@ -248,6 +251,116 @@ pub struct ColumnState {
     pub sort: Option<(usize, bool)>,
     /// je Spalte die abgewählten Werte (neue Werte bleiben sichtbar)
     pub hidden: BTreeMap<usize, BTreeSet<String>>,
+    /// W-7: Textfilter je Spalte (Titel, Album, Interpret)
+    pub text: BTreeMap<usize, LibraryTextFilter>,
+    /// W-7: Bereichsfilter je Spalte (Jahr, Zuletzt gespielt)
+    pub ranges: BTreeMap<usize, LibraryRangeFilter>,
+}
+
+impl ColumnState {
+    /// Irgendein Spaltenfilter aktiv?
+    pub fn any_filter(&self) -> bool {
+        !self.filtered_columns().is_empty()
+    }
+
+    /// Spalten mit aktivem Filter (aufsteigend).
+    pub fn filtered_columns(&self) -> Vec<usize> {
+        let mut v: BTreeSet<usize> = BTreeSet::new();
+        v.extend(
+            self.hidden
+                .iter()
+                .filter(|(_, h)| !h.is_empty())
+                .map(|(c, _)| *c),
+        );
+        v.extend(
+            self.text
+                .iter()
+                .filter(|(_, f)| !f.is_empty())
+                .map(|(c, _)| *c),
+        );
+        v.extend(
+            self.ranges
+                .iter()
+                .filter(|(_, f)| !f.is_empty())
+                .map(|(c, _)| *c),
+        );
+        v.into_iter().collect()
+    }
+
+    /// Passt die Zeile `cells` zu allen Spaltenfiltern (UND zwischen den Spalten)?
+    pub fn matches(&self, cells: &[String]) -> bool {
+        let cell = |c: usize| cells.get(c).map_or("", String::as_str);
+        self.hidden
+            .iter()
+            .all(|(c, h)| cells.get(*c).is_none_or(|v| !h.contains(v)))
+            && self
+                .text
+                .iter()
+                .all(|(c, f)| f.is_empty() || text_matches(f, cell(*c)))
+            && self
+                .ranges
+                .iter()
+                .all(|(c, f)| f.is_empty() || range_matches(f, *c, cell(*c)))
+    }
+}
+
+/// W-7 (`skin-library.md` v0.3 §3c): Art des Filters einer Spalte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterKind {
+    /// kein Filterknopf (#, Dateiname, Dauer)
+    None,
+    /// Textfilter mit Vervollständigung (Titel, Album, Interpret)
+    Text,
+    /// Bereich von – bis: Jahr
+    Year,
+    /// Bereich von – bis: Datum (Zuletzt gespielt)
+    Date,
+    /// Auswahlliste (Genre, Labels/Format, Bewertungen)
+    Choice,
+}
+
+/// W-7: Filterart der Spalte `c` (Reihenfolge wie [`jam_skin_engine::ML_COLUMNS`]).
+pub fn filter_kind(c: usize) -> FilterKind {
+    match c {
+        2..=4 => FilterKind::Text,
+        6 => FilterKind::Year,
+        11 => FilterKind::Date,
+        5 | 7 | 9 | 10 => FilterKind::Choice,
+        _ => FilterKind::None,
+    }
+}
+
+/// W-7: Textfilter: gleicher Wert (ohne Groß-/Kleinschreibung), enthält einen Eintrag oder
+/// leer bei „(leer)“.
+pub fn text_matches(f: &LibraryTextFilter, cell: &str) -> bool {
+    let v = cell.trim();
+    if v.is_empty() {
+        return f.empty;
+    }
+    let low = v.to_lowercase();
+    f.values.iter().any(|x| x.trim().to_lowercase() == low)
+        || f.contains.iter().any(|x| low.contains(&x.to_lowercase()))
+}
+
+/// W-7: Zahl einer Zelle für den Bereichsfilter: Jahr bzw. Datum `JJJJMMTT` (Zelle
+/// `JJJJ-MM-TT hh:mm`).
+pub fn range_value(c: usize, cell: &str) -> Option<i64> {
+    let v = cell.trim();
+    if filter_kind(c) == FilterKind::Date {
+        crate::filterwin::parse_date(v.get(..10)?)
+    } else {
+        v.parse().ok()
+    }
+}
+
+/// W-7: Bereichsfilter (Grenzen eingeschlossen, fehlende offen; leere Zellen nur mit
+/// „(leer)“).
+pub fn range_matches(f: &LibraryRangeFilter, c: usize, cell: &str) -> bool {
+    match range_value(c, cell) {
+        None => f.empty,
+        Some(_) if f.from.is_none() && f.to.is_none() => false,
+        Some(v) => f.from.is_none_or(|a| v >= a) && f.to.is_none_or(|b| v <= b),
+    }
 }
 
 /// N6: Zeile vor Filter und Sortierung.
@@ -320,6 +433,7 @@ impl Default for MlState {
             unfiltered: Arc::new(Vec::new()),
             filter_menu: None,
             menu_checked: Vec::new(),
+            filter_pane: None,
         }
     }
 }
@@ -674,11 +788,7 @@ impl MlState {
         // gleichem Schlüssel bleibt die Vorgabe-Reihenfolge)
         self.unfiltered = Arc::new(entries.iter().map(|e| e.cells.clone()).collect());
         let cs = key.columns.clone();
-        entries.retain(|e| {
-            cs.hidden
-                .iter()
-                .all(|(c, h)| e.cells.get(*c).is_none_or(|v| !h.contains(v)))
-        });
+        entries.retain(|e| cs.matches(&e.cells));
         if let Some((c, desc)) = cs.sort {
             entries.sort_by(|a, b| {
                 let o = a.keys.get(c).cmp(&b.keys.get(c));
@@ -691,12 +801,7 @@ impl MlState {
         }
         v.sort = cs.sort;
         v.widths = self.view_widths();
-        v.filtered = cs
-            .hidden
-            .iter()
-            .filter(|(_, h)| !h.is_empty())
-            .map(|(c, _)| *c)
-            .collect();
+        v.filtered = cs.filtered_columns();
         let mut rows = Vec::with_capacity(entries.len());
         let mut paths = Vec::with_capacity(entries.len());
         let mut marks = Vec::new();
@@ -813,6 +918,28 @@ impl MlState {
             st.hidden.remove(&c);
         } else {
             st.hidden.insert(c, hidden);
+        }
+        self.view.scroll = 0;
+    }
+
+    /// W-7: Textfilter der Spalte `c` übernehmen (leer = „alle“).
+    pub fn set_text_filter(&mut self, c: usize, f: LibraryTextFilter) {
+        let st = self.column_state_mut();
+        if f.is_empty() {
+            st.text.remove(&c);
+        } else {
+            st.text.insert(c, f);
+        }
+        self.view.scroll = 0;
+    }
+
+    /// W-7: Bereichsfilter der Spalte `c` übernehmen (leer = „alle“).
+    pub fn set_range_filter(&mut self, c: usize, f: LibraryRangeFilter) {
+        let st = self.column_state_mut();
+        if f.is_empty() {
+            st.ranges.remove(&c);
+        } else {
+            st.ranges.insert(c, f);
         }
         self.view.scroll = 0;
     }
@@ -1129,6 +1256,11 @@ impl FormWindow {
 
     fn ml_pane(&mut self) -> Option<&mut SkinPane> {
         self.forms.library.as_mut()
+    }
+
+    /// W-7: nach einem übernommenen Filter neu aufbauen und zeichnen.
+    pub(super) fn ml_filter_applied(&mut self) {
+        self.ml_redraw();
     }
 
     fn ml_redraw(&mut self) -> bool {
@@ -1492,6 +1624,12 @@ impl FormWindow {
             }
             // N6 (§3a Nr. 1/6): Kopf sortiert, Filterknopf öffnet das Filtermenü
             (LibraryHit::Header(c), PointerButton::Left) => ml.cycle_sort(c),
+            // W-7 (§3c): Text- und Bereichsfilter im eigenen Dialog
+            (LibraryHit::HeaderFilter(c), PointerButton::Left)
+                if filter_kind(c) != FilterKind::Choice =>
+            {
+                self.ml_filter_open(c);
+            }
             // Filtermenü unter dem Kopf (§3a Nr. 2)
             (LibraryHit::HeaderFilter(c), PointerButton::Left) => {
                 let vals = ml.filter_values(c).into_iter().map(|(v, _)| v).collect();
@@ -2215,6 +2353,7 @@ mod tests {
 
     use super::super::tests_support::wav;
     use super::super::{load_skin, MAIN_FORM};
+    use crate::filterwin::FILTER_KEY;
     use crate::testskin;
     use jam_audio::Player;
     use jam_core::AudioSpec;
@@ -2289,6 +2428,8 @@ mod tests {
                             title: (*title).into(),
                             artist: (*artist).into(),
                             album: (*album).into(),
+                            // W-7: Auswahlliste (Genre) in den Filtertests
+                            genre: format!("G{}", k + 1).into(),
                             track: Some(k as u32 + 1),
                             ..Default::default()
                         },
@@ -2917,7 +3058,8 @@ mod tests {
                 "Delta",
                 "Flow",
                 "River Band",
-                "",
+                // Genre aus der Testbibliothek (W-7)
+                "G1",
                 "",
                 "",
                 "1:00",
@@ -3614,7 +3756,7 @@ mod tests {
         let strip = |win: &mut FormWindow| -> Vec<[u8; 4]> {
             let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
             (head.1 - 3..head.1 + 3)
-                .flat_map(|y| (head.0 - 40..head.0 + 45).map(move |x| (x, y)))
+                .flat_map(|y| (head.0 - 45..head.0 + 50).map(move |x| (x, y)))
                 .map(|(x, y)| s.pixel(x, y).unwrap())
                 .collect()
         };
@@ -3645,8 +3787,18 @@ mod tests {
         assert!(!(r.y..r.bottom())
             .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
             .any(|(x, y)| f.library_hit(x, y) == Some(LibraryHit::HeaderFilter(1))));
-        // Filterknopf „#“: Menü, Sortierung bleibt
-        let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(0));
+        // W-7: „#“ ohne Filterknopf; Auswahlliste an „Genre“ (Spalten 0–5 schmal, damit sie
+        // im kleinen Fenster sichtbar ist)
+        let f = win.ml_form().unwrap();
+        assert!(!(r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .any(|(x, y)| f.library_hit(x, y) == Some(LibraryHit::HeaderFilter(0))));
+        for c in 0..6 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        rerender(win);
+        // Filterknopf „Genre“: Menü, Sortierung bleibt
+        let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(5));
         click(win, btn);
         assert_eq!(
             win.ml().view.sort,
@@ -3655,7 +3807,7 @@ mod tests {
         );
         assert_eq!(
             win.forms.ml.menu_request.as_ref().map(|m| &m.0),
-            Some(&MlMenu::Filter(0))
+            Some(&MlMenu::Filter(5))
         );
         let at = win.forms.ml.menu_request.as_ref().unwrap().1;
         let hb = win.ml_form().unwrap().library_header_bottom().unwrap();
@@ -3666,21 +3818,21 @@ mod tests {
         let v = |s: &str, on: bool| (s.to_owned(), on);
         assert_eq!(
             menu_marks(win),
-            [all(true), v("1", true), v("2", true), v("3", true)]
+            [all(true), v("G1", true), v("G2", true), v("G3", true)]
         );
         // „2“ abwählen: Menü bleibt offen, „alle“ folgt
         menu_click(win, 2);
         assert!(win.menu.is_some(), "Kästchen schließt das Menü nicht");
         assert_eq!(
             menu_marks(win),
-            [all(false), v("1", true), v("2", false), v("3", true)]
+            [all(false), v("G1", true), v("G2", false), v("G3", true)]
         );
         // OK (nach der Trennlinie)
         menu_click(win, 5);
         assert!(win.menu.is_none());
         rerender(win);
         assert_eq!(numbers(win), ["3", "1"]);
-        assert_eq!(win.ml().view.filtered, [0]);
+        assert_eq!(win.ml().view.filtered, [5]);
         assert!(info(win).starts_with("2 / "), "{}", info(win));
         // Filtersymbol in der Akzentfarbe (Einzelbild 1)
         let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
@@ -3693,7 +3845,7 @@ mod tests {
         win.popups(&ENV);
         assert_eq!(
             menu_marks(win),
-            [all(false), v("1", true), v("2", false), v("3", true)]
+            [all(false), v("G1", true), v("G2", false), v("G3", true)]
         );
         menu_click(win, 1);
         win.key(Key::Escape);
@@ -3712,7 +3864,7 @@ mod tests {
         let l = win.window_layout();
         let c = &l.library_columns["0:0"];
         assert_eq!(c.sort, Some((1, true)));
-        assert_eq!(c.hidden[&0], ["2"]);
+        assert_eq!(c.hidden[&5], ["G2"]);
         // andere Gruppierung: eigener Zustand (unsortiert, ungefiltert)
         win.run_menu_command("ml.group:1");
         rerender(win);
@@ -3727,7 +3879,7 @@ mod tests {
         menu_click(win, 0);
         assert_eq!(
             menu_marks(win),
-            [all(true), v("1", true), v("2", true), v("3", true)]
+            [all(true), v("G1", true), v("G2", true), v("G3", true)]
         );
         menu_click(win, 5);
         rerender(win);
@@ -3736,12 +3888,201 @@ mod tests {
         // Wiederherstellen aus der Sitzung
         let mut l = win.window_layout();
         l.library_columns.get_mut("0:0").unwrap().hidden =
-            [(0, vec!["1".to_owned()])].into_iter().collect();
+            [(5, vec!["G1".to_owned()])].into_iter().collect();
         win.forms.ml.columns.clear();
         win.forms.restore(&l);
         rerender(win);
         assert_eq!(numbers(win), ["3", "2"]);
         assert_eq!(win.ml().view.sort, Some((1, true)));
+    }
+
+    /// W-7 (`skin-library.md` v0.3 §3c): Filterknopf von „Album“ öffnet den Textfilter
+    /// (kein Menü); Vorschlag übernehmen + OK filtert, ODER innerhalb der Spalte, UND mit dem
+    /// Bereichsfilter „Jahr“; Symbol in der Akzentfarbe; der Zustand geht je Ansicht in die
+    /// Sitzung und kommt von dort zurück.
+    #[test]
+    fn text_and_range_filters() {
+        let mut fx = fixture("w7-filters", &TRACKS3);
+        let win = &mut fx.win;
+        // Jahre nachtragen: 1990, 2005, 2020
+        for (k, p) in fx.files.iter().enumerate() {
+            let (artist, album, title) = TRACKS3[k];
+            let year = ["1990", "2005", "2020"][k];
+            fx.lib.write(|l| {
+                l.apply_scanned(
+                    Scanned {
+                        path: p.clone(),
+                        size: 1000 + k as u64,
+                        mtime_ns: 2,
+                        fingerprint: k as u64,
+                        format: Some("WAV".into()),
+                        duration_ms: Some(60_000),
+                        tags: jam_library::model::Tags {
+                            title: title.into(),
+                            artist: artist.into(),
+                            album: album.into(),
+                            year: year.into(),
+                            genre: format!("G{}", k + 1).into(),
+                            track: Some(k as u32 + 1),
+                            ..Default::default()
+                        },
+                        cover: Default::default(),
+                        rating: 0,
+                    },
+                    2,
+                )
+            });
+        }
+        win.forms.ml.invalidate();
+        rerender(win);
+        for c in 0..4 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        rerender(win);
+        let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(3));
+        click(win, btn);
+        assert!(win.forms.ml.menu_request.is_none(), "kein Kästchenmenü");
+        assert!(win.extra_wants_keys(FILTER_KEY));
+        let specs = win.extra_windows(&ENV);
+        let spec = specs.iter().find(|s| s.key == FILTER_KEY).expect("Dialog");
+        assert_eq!(spec.size, crate::filterwin::TEXT_SIZE);
+        // „ro“ → Vorschlag „Rock“ (Flow, Air enthalten es nicht)
+        for ch in ["r", "o"] {
+            win.extra_key(FILTER_KEY, None, Some(ch));
+        }
+        let p = win.forms.ml.filter_pane.as_ref().unwrap();
+        assert_eq!(p.suggestion_texts(), ["Rock"]);
+        win.extra_key(FILTER_KEY, Some(Key::Down), None);
+        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        // „enthält ai“ dazu (Air)
+        for ch in ["a", "i"] {
+            win.extra_key(FILTER_KEY, None, Some(ch));
+        }
+        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        assert!(win
+            .render_extra(FILTER_KEY, crate::filterwin::TEXT_SIZE)
+            .is_some());
+        // Eingabe bei leerem Feld = OK
+        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        assert!(win.forms.ml.filter_pane.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["1", "3"]);
+        assert_eq!(win.ml().view.filtered, [3]);
+        assert!(info(win).starts_with("2 / "), "{}", info(win));
+        let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+        let on = (btn.1 - 4..btn.1 + 4)
+            .flat_map(|y| (btn.0 - 4..btn.0 + 4).map(move |x| (x, y)))
+            .any(|(x, y)| s.pixel(x, y).unwrap() == testskin::ML_FILTER_ON);
+        assert!(on, "Filterknopf in der Akzentfarbe");
+        // UND: Jahr ab 2000
+        assert!(win.ml_filter_open(6));
+        let p = win.forms.ml.filter_pane.as_mut().unwrap();
+        assert_eq!(p.kind, crate::filterwin::Kind::Year);
+        for ch in ["2", "0", "0", "0"] {
+            win.extra_key(FILTER_KEY, None, Some(ch));
+        }
+        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        rerender(win);
+        assert_eq!(numbers(win), ["3"]);
+        assert_eq!(win.ml().view.filtered, [3, 6]);
+        // Escape ändert nichts
+        assert!(win.ml_filter_open(3));
+        win.extra_key(FILTER_KEY, Some(Key::Escape), None);
+        assert!(win.forms.ml.filter_pane.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["3"]);
+        // Sitzung
+        let l = win.window_layout();
+        let c = &l.library_columns["0:0"];
+        assert_eq!(c.text[&3].values, ["Rock"]);
+        assert_eq!(c.text[&3].contains, ["ai"]);
+        assert_eq!(c.ranges[&6].from, Some(2000));
+        win.forms.ml.columns.clear();
+        rerender(win);
+        assert_eq!(numbers(win), ["1", "2", "3"]);
+        win.forms.restore(&l);
+        rerender(win);
+        assert_eq!(numbers(win), ["3"]);
+        // „alle“ im Textfilter + OK hebt ihn auf (Jahr bleibt)
+        assert!(win.ml_filter_open(3));
+        let p = win.forms.ml.filter_pane.as_mut().unwrap();
+        let r = p.activate(crate::filterwin::Target::All);
+        win.filter_action(r);
+        let r = win
+            .forms
+            .ml
+            .filter_pane
+            .as_mut()
+            .unwrap()
+            .activate(crate::filterwin::Target::Ok);
+        win.filter_action(r);
+        rerender(win);
+        assert_eq!(numbers(win), ["2", "3"]);
+        assert_eq!(win.ml().view.filtered, [6]);
+        // Spalten ohne Filter: kein Dialog
+        assert!(!win.ml_filter_open(0));
+        assert!(!win.ml_filter_open(8));
+    }
+
+    /// W-7 (§3c, Leistung): 10 000 Titel – Öffnen des Textfilters und jeder Tastendruck
+    /// (Vorschläge und Zeichnen mit der Schrift des Skins) bleiben flüssig.
+    #[test]
+    fn text_filter_fluid_with_10000_titles() {
+        let mut fx = fixture("w7-perf", &TRACKS3);
+        let dir = fx.dir.join("viele");
+        fx.lib.write(|l| {
+            for k in 0..10_000u64 {
+                l.apply_scanned(
+                    Scanned {
+                        path: dir.join(format!("{k:05}.mp3")),
+                        size: 1000,
+                        mtime_ns: 1,
+                        fingerprint: 100 + k,
+                        format: Some("MP3".into()),
+                        duration_ms: Some(1000),
+                        tags: jam_library::model::Tags {
+                            title: format!("Stück {k:05}"),
+                            artist: format!("Interpret {}", k % 300).into(),
+                            album: format!("Album {}", k % 900).into(),
+                            ..Default::default()
+                        },
+                        cover: Default::default(),
+                        rating: 0,
+                    },
+                    1,
+                );
+            }
+        });
+        let win = &mut fx.win;
+        win.forms.ml.invalidate();
+        rerender(win);
+        assert!(win.ml().view.rows.len() >= 10_000);
+        let t = Instant::now();
+        assert!(win.ml_filter_open(2));
+        let open = t.elapsed();
+        let mut worst = Duration::ZERO;
+        for ch in "stück 0999".chars() {
+            let t = Instant::now();
+            win.extra_key(FILTER_KEY, None, Some(&ch.to_string()));
+            assert!(win
+                .render_extra(FILTER_KEY, crate::filterwin::TEXT_SIZE)
+                .is_some());
+            worst = worst.max(t.elapsed());
+        }
+        let p = win.forms.ml.filter_pane.as_ref().unwrap();
+        assert_eq!(p.suggestion_texts().len(), 10);
+        // Debug-Build: großzügige Grenzen (Release ein Vielfaches schneller)
+        assert!(
+            worst < Duration::from_millis(150),
+            "langsamste Taste {worst:?}"
+        );
+        assert!(open < Duration::from_secs(1), "Öffnen {open:?}");
+        // Übernehmen filtert die 10 000 Zeilen
+        win.extra_key(FILTER_KEY, Some(Key::Down), None);
+        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        rerender(win);
+        assert_eq!(win.ml().view.rows.len(), 1);
     }
 
     /// N6: dasselbe eingebettet (M5-Bauart, Menü am Hauptfenster).
@@ -3774,9 +4115,15 @@ mod tests {
         press(win, head);
         assert_eq!(win.ml().view.sort, Some((0, true)));
         assert_eq!(numbers(win), ["3", "2", "1"]);
+        // W-7: Auswahlliste an „Genre“ (Spalten 0–5 schmal, damit sie sichtbar ist)
+        for c in 0..6 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        win.update();
+        win.render(size).unwrap();
         let btn = header_point(
             win.form.docked_form_named(ML_FORM).unwrap(),
-            LibraryHit::HeaderFilter(0),
+            LibraryHit::HeaderFilter(5),
         );
         press(win, btn);
         win.popups(&ENV);
@@ -3787,7 +4134,7 @@ mod tests {
         menu_click(win, 5);
         win.update();
         assert_eq!(numbers(win), ["2", "1"]);
-        assert_eq!(win.ml().view.filtered, [0]);
+        assert_eq!(win.ml().view.filtered, [5]);
     }
 
     /// N7 (BUG-082, echtes M5): Das Bibliotheksformular heißt `ml` und ist über eine

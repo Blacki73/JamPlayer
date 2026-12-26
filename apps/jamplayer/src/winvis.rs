@@ -143,7 +143,7 @@ impl FormWindow {
     }
 
     /// Schlüssel des Skins für [`SkinFrames`]: Dateiname in Kleinbuchstaben.
-    fn skin_key(&self) -> Option<String> {
+    pub(super) fn skin_key(&self) -> Option<String> {
         let p = self.skin_path.as_ref()?;
         Some(p.file_name()?.to_string_lossy().to_lowercase())
     }

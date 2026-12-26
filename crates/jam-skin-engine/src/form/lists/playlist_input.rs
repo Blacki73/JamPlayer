@@ -556,6 +556,7 @@ impl Form {
             missing_text: data.missing_text.clone(),
             radio_group: data.radio_group.clone(),
             group_by_album: data.group_by_album,
+            album_with_artist: data.album_with_artist,
         };
         let groups = playlist_groups(&new);
         // H3: erste Gruppe je Name über eine Tabelle (vorher quadratisch in den Gruppen)

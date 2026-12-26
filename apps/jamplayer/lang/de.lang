@@ -356,6 +356,15 @@ ml.filter.all = alle
 ml.filter.ok = OK
 ml.filter.cancel = Abbrechen
 ml.filter.empty = (leer)
+# W-7: Filter je Spaltenart (skin-library.md v0.3 §3c)
+ml.filter.title = Filter: {col}
+ml.filter.hint = Wert eingeben …
+ml.filter.contains = enthält „{text}“
+ml.filter.from = von
+ml.filter.to = bis
+ml.filter.bad = Ungültige Eingabe (Jahr vierstellig, Datum TT.MM.JJJJ)
+ml.months = Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember
+ml.weekdays = Mo,Di,Mi,Do,Fr,Sa,So
 ml.show_all = (alle anzeigen)
 # Spaltenköpfe der Bibliothekstabelle und Hinweis im leeren Suchfeld des Skins (Rückfrage 524)
 ml.col.num = #

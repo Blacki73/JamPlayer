@@ -30,6 +30,8 @@ mod script_config;
 mod script_host;
 mod scroll;
 mod search;
+mod shared;
+pub use shared::SharedChanges;
 mod tabs;
 mod visual;
 mod wave;
@@ -452,6 +454,8 @@ pub struct Form {
     scripts: script_host::ScriptState,
     /// Abgedockte Formulare (Skript `Undock`, §7.12); `Dock` bettet sie wieder ein.
     undocked: Vec<DockedForm>,
+    /// BUG-112: geteilte Änderungen für die übrigen Formulare des Skins
+    shared: shared::SharedChanges,
     /// Wurzel-Rechteck des letzten Layouts (Neuberechnung nach Skriptänderungen).
     last_root: Option<Rect>,
     /// Aktions-Schnittstelle des Players (`Execute` an Aktionen); `None` = nur Protokoll.
@@ -826,6 +830,7 @@ impl Form {
             text_enabled: true,
             scripts: Default::default(),
             undocked: Vec::new(),
+            shared: Default::default(),
             last_root: None,
             actions: None,
             input: Default::default(),

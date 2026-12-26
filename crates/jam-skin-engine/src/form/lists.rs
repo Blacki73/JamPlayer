@@ -24,7 +24,7 @@ pub use playlist_input::{moved_order, ListKey, Modifiers, PlDrag, DRAG_THRESHOLD
 
 /// Vorgabe-Spalten der Tabelle (§3.2): Kopf, Breite, Filterknopf.
 pub const ML_COLUMNS: [(&str, i32, bool); 12] = [
-    ("#", 100, true),
+    ("#", 100, false),
     ("File Name", 100, false),
     ("Title", 100, true),
     ("Album", 100, true),

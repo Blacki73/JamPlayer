@@ -1251,6 +1251,8 @@ impl FormWindow {
         if let Some((k, e)) = self.frame_state_now() {
             self.skin_frames.insert(k, e);
         }
+        // BUG-112: Zähler des bisherigen Skins merken
+        self.skin_counters = self.skin_counters_now();
         self.fold_docks = new.fold_docks;
         self.folds.clear();
         self.form = new.form;
@@ -1278,6 +1280,7 @@ impl FormWindow {
         self.loaded = new.loaded;
         self.skin_path = Some(path.to_path_buf());
         self.menu = None;
+        self.restore_skin_counters();
         self.form.set_pin_source(Arc::new(self.state.pin_source()));
         self.form.set_modifiers(jam_skin_engine::Modifiers {
             shift: self.modifiers.shift,
@@ -1295,6 +1298,8 @@ impl FormWindow {
         if let Some(p) = self.plm.rename.as_mut() {
             p.set_look(look.clone());
         }
+        // W-7: Dialog „Filter“
+        self.filter_set_look();
         if let Some(p) = self.sched.pane.as_mut() {
             p.set_look(look.clone());
         }

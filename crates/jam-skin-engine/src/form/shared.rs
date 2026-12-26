@@ -1,0 +1,128 @@
+//! BUG-112 (`skin-library.md` §3d): Zustand, den alle Formulare eines Skins teilen – Positionen
+//! der Zähler des Skins (Menüeintrag, Knopf; gespeichert je Skin) und Verzeichniseinträge, die
+//! ein Skript geändert hat (`FindResource(…).Set(…)`, Farbschema). Jedes Formular hat eigene
+//! Kopien von Providern und Verzeichnis; der Player gleicht sie hierüber ab.
+
+use super::Form;
+use crate::providers::ProviderState;
+use crate::resources::ResourceEntry;
+
+/// Änderungen eines Formulars für die übrigen Formulare des Skins.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SharedChanges {
+    /// Zähler, deren Position die Bedienung gesetzt hat (Name, Position).
+    pub counters: Vec<(String, i64)>,
+    /// Von Skripten geänderte Verzeichniseinträge (neuester Stand je ID).
+    pub resources: Vec<ResourceEntry>,
+}
+
+impl SharedChanges {
+    /// Nichts geändert?
+    pub fn is_empty(&self) -> bool {
+        self.counters.is_empty() && self.resources.is_empty()
+    }
+
+    /// `other` anhängen (spätere Werte gelten).
+    pub fn extend(&mut self, other: SharedChanges) {
+        for (n, v) in other.counters {
+            self.note_counter(&n, v);
+        }
+        for e in other.resources {
+            self.note_resource(e);
+        }
+    }
+
+    pub(super) fn note_counter(&mut self, name: &str, v: i64) {
+        self.counters.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
+        self.counters.push((name.to_owned(), v));
+    }
+
+    pub(super) fn note_resource(&mut self, e: ResourceEntry) {
+        self.resources.retain(|x| x.id != e.id);
+        self.resources.push(e);
+    }
+}
+
+impl Form {
+    /// Geteilte Änderungen seit dem letzten Aufruf (dieses und eingebettete Formulare).
+    pub fn take_shared_changes(&mut self) -> SharedChanges {
+        let mut out = std::mem::take(&mut self.shared);
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            out.extend(d.form.take_shared_changes());
+        }
+        out
+    }
+
+    /// Übernimmt geteilte Änderungen (dieses und eingebettete Formulare): Zähler, die es hier
+    /// gibt, bekommen die Position; Verzeichniseinträge werden ersetzt. Die Skripte der
+    /// Zähler laufen beim nächsten [`Form::layout`]. Liefert, ob sich etwas geändert hat; die
+    /// Änderungen gelten nicht als eigene (kein Echo über [`Form::take_shared_changes`]).
+    pub fn apply_shared_changes(&mut self, c: &SharedChanges) -> bool {
+        let mut changed = false;
+        for (name, v) in &c.counters {
+            let now = self.providers.get(name).and_then(|p| match p.state {
+                ProviderState::Counter { position, .. } => Some(position),
+                _ => None,
+            });
+            if now.is_some_and(|p| p != *v) && self.user_counter(name) {
+                self.update_providers(|p| {
+                    p.set_position(name, *v);
+                });
+                changed = true;
+            }
+        }
+        if !c.resources.is_empty() {
+            self.resources.begin_update();
+            for e in &c.resources {
+                if self.resources.get(&e.id) != Some(e) {
+                    self.resources.set(e.clone());
+                    changed = true;
+                }
+            }
+            self.resources.end_update();
+        }
+        let mut docked = std::mem::take(&mut self.docked);
+        let mut undocked = std::mem::take(&mut self.undocked);
+        for d in docked.iter_mut().chain(undocked.iter_mut()) {
+            changed |= d.form.apply_shared_changes(c);
+        }
+        self.docked = docked;
+        self.undocked = undocked;
+        if changed {
+            self.refresh_bindings();
+        }
+        changed
+    }
+
+    /// Positionen der Zähler des Skins, die die Bedienung setzt (`LogicalOperatorCounter`,
+    /// `ScriptableOperatorCounter` ohne Binding auf `Position`), dieses und eingebetteter
+    /// Formulare; zum Speichern je Skin (§3d).
+    pub fn counter_positions(&self) -> Vec<(String, i64)> {
+        let mut out: Vec<(String, i64)> = Vec::new();
+        for p in self.providers.iter() {
+            if let ProviderState::Counter { position, .. } = p.state {
+                if self.user_counter(&p.name)
+                    && !out.iter().any(|(n, _)| n.eq_ignore_ascii_case(&p.name))
+                {
+                    out.push((p.name.clone(), position));
+                }
+            }
+        }
+        for d in self.docked.iter().chain(self.undocked.iter()) {
+            for (n, v) in d.form.counter_positions() {
+                if !out.iter().any(|(m, _)| m.eq_ignore_ascii_case(&n)) {
+                    out.push((n, v));
+                }
+            }
+        }
+        out
+    }
+
+    /// Zähler, dessen Position die Bedienung setzt (nicht von einer Quelle gebunden).
+    fn user_counter(&self, name: &str) -> bool {
+        self.providers.get(name).is_some_and(|p| {
+            matches!(p.state, ProviderState::Counter { .. })
+                && !(p.is_scriptable() && p.input("Position").is_some())
+        })
+    }
+}

@@ -54,6 +54,8 @@ pub struct Desktop {
     pub library: Option<std::sync::Arc<jam_library::LibraryService>>,
     /// Cover-Speicher (W3): `mpris:artUrl` aus dem Plattenspeicher
     pub covers: Option<std::sync::Arc<std::sync::Mutex<crate::covers::CoverStore>>>,
+    /// BUG-112: bevorzugtes Farbschema des Desktops (`NightMode`)
+    pub appearance: jam_desktop::appearance::Appearance,
     /// Zeile für den Tooltip im Infobereich (X3: Schlaftimer, Wecker)
     pub sched_tip: String,
 }
@@ -112,6 +114,7 @@ impl Desktop {
                     volume_step: VOLUME_STEP,
                     library: None,
                     covers: None,
+                    appearance: jam_desktop::appearance::Appearance::start(),
                     sched_tip: String::new(),
                 })
             }

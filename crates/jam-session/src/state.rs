@@ -266,6 +266,54 @@ pub struct LibraryColumns {
     /// BUG-090: gezogene Spaltenbreiten (Spalte → Breite in Pixeln).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub widths: std::collections::BTreeMap<usize, i32>,
+    /// W-7 (`skin-library.md` v0.3 §3c): Textfilter je Spalte (Album, Interpret, Titel).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub text: std::collections::BTreeMap<usize, LibraryTextFilter>,
+    /// W-7: Bereichsfilter je Spalte (Jahr, Zuletzt gespielt).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub ranges: std::collections::BTreeMap<usize, LibraryRangeFilter>,
+}
+
+/// W-7 (`skin-library.md` v0.3 §3c Nr. 1): Textfilter einer Spalte; ein Wert passt, wenn er
+/// einem Eintrag gleicht (ohne Rücksicht auf Groß-/Kleinschreibung), einen „enthält“-Eintrag
+/// enthält oder leer ist und „(leer)“ gewählt ist (ODER innerhalb der Spalte).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibraryTextFilter {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contains: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub empty: bool,
+}
+
+impl LibraryTextFilter {
+    /// Kein Eintrag (= „alle“)?
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty() && self.contains.is_empty() && !self.empty
+    }
+}
+
+/// W-7 (§3c Nr. 2): Bereichsfilter einer Spalte, Grenzen eingeschlossen (Jahr als Zahl, Datum
+/// als `JJJJMMTT`); fehlt eine Grenze, ist der Bereich dort offen. `empty`: auch Zeilen ohne
+/// Wert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibraryRangeFilter {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<i64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub empty: bool,
+}
+
+impl LibraryRangeFilter {
+    /// Keine Grenze und kein „(leer)“ (= „alle“)?
+    pub fn is_empty(&self) -> bool {
+        self.from.is_none() && self.to.is_none() && !self.empty
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -317,6 +365,11 @@ pub struct WindowLayout {
     /// Eintrag, startet der Skin kompakt.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub skin_frames: std::collections::BTreeMap<String, SkinFrames>,
+    /// BUG-112 (`skin-library.md` §3d): Positionen der Zähler, die die Bedienung setzt
+    /// (`LogicalOperatorCounter` …, etwa das Farbschema), je Skin (Schlüssel: Dateiname in
+    /// Kleinbuchstaben) und Zähler.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub skin_counters: std::collections::BTreeMap<String, std::collections::BTreeMap<String, i64>>,
     /// D2 (`ui-scaling.md` §4): Faktor in Prozent beim Speichern (fehlt = 100). Lagen und
     /// Größen oben sind logisch (Skin-Pixel).
     #[serde(default, skip_serializing_if = "scale_is_default")]
