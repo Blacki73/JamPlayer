@@ -1455,3 +1455,4 @@ Der BlissLite-Nachbau (`testskin::bliss_like`) gibt es jetzt auch als ACS3 Varia
 
 ## Hinweis – instabile Tests in `make ci` (t143-n12)
 Ohne Codebezug zu N12 je zeitweise rot, im nächsten Lauf grün: `wayland.rs` `wayland_settings_folder_field_keeps_dialog_usable` (3 von 6 Läufen; mal Sitzung s2-auto, mal s2-130 – Klick trifft vor dem Umskalieren des Dialogs, Zeitverhalten unter weston) und `jam-session` `state.rs` `resume_continues_at_saved_position` (1 von 6; Position 0 statt 5024). Noch nicht behoben.
+- **BUG-130 Nachtrag (Spec-Team, echtes Charm nach N12):** „···“ und „+“ erscheinen jetzt, der Knopf „Entfernen“ (`pwbRemove`/`mlbDelete`, `Skin.Button.Delete`) zeigt weiter ein weißes Rechteck (34 breit). Vermutung: das Bild hat im ACS5-Binärformat doch Ränder A/D oder einen anderen Streckmodus als im Editor-Export angegeben [UNBESTÄTIGT]; Ist-Werte mit dem Diagnosewerkzeug (N13) ermitteln.
