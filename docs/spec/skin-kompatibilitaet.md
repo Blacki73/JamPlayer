@@ -3,7 +3,7 @@
 **Zweck:** Befunde aus dem Vergleich JamPlayer ↔ Referenz mit den Standard-Skins der Skin-Editoren
 V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 
-**Stand:** 2026-12-31 · Spec-Team · Version 0.6 (v0.6: §4 Aufrufe an nil, M5-Layoutschalter; v0.5: §3 Layout-Umschaltung per Skript; v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
+**Stand:** 2026-12-31 · Spec-Team · Version 0.7 (v0.7: K12 Equalizer-Fenster ACS3; v0.6: §4 Aufrufe an nil, M5-Layoutschalter; v0.5: §3 Layout-Umschaltung per Skript; v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
 
 ## Quellen
 - Standard-Skins der Editoren V3 (`NewSkin`, `NewSkinAllInOne`, ACS3), V4 (`BlissLite`,
@@ -161,3 +161,14 @@ den Skin-Daten (Charm, Skriptquelle aus dem Editor-Export; M5 gleichartig):
   gibt (Charm `pwbSeparator`; M5 `coverart`, `coverart2`, `ContainerS1/2`, `pwTabsArea1`), ohne dass
   die Referenz eine Fehlermeldung zeigt. Regel [UNBESTÄTIGT]: `Set`/`Execute` an `nil` tun nichts,
   `Get` an `nil` liefert `nil`/0; das Skript läuft weiter. Meldung nur mit `JAMPLAYER_DEBUG=1`.
+
+## 5. Nachtrag K12 (ACS3, Editor-V3-Standardskin `NewSkin`, Referenz `r-NewSkin_acs3.png`)
+- `EqualizerFrame` (master `AIMPMainForm`, **kein `InitialVisible`**, `<property name="Placement"
+  margins="14,11,14,0" value="2"/>`) ist in der Referenz **beim ersten Start sichtbar**: 282×144,
+  rechts neben dem Hauptfenster (353×475), Oberkante etwa 10–11 px unter der des Hauptfensters,
+  waagerecht direkt anschließend (Schatten überlappen). JamPlayer öffnet es nicht.
+- Regel [UNBESTÄTIGT, aus einem Bild]: `Placement` legt die Startlage eines Nebenfensters relativ
+  zum Master fest; `value` 2 = rechts daneben, oben bündig plus `margins` oben (11); `margins`
+  links/rechts (14) = Schattenbreite, um die die Fenster überlappen. `value` 1 (`TrayControlFlow`,
+  margins 0,1,0,1): [unbekannt]. Gilt nur ohne gespeicherte Lage.
+- Startsichtbarkeit wie bei allen Formularen über `InitialVisible` (fehlt = sichtbar, Antwort 560).
