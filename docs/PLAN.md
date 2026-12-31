@@ -575,6 +575,8 @@ Prüfliste 0.14.3, zweite Runde: BUG-113 (Filter als Aufklappfeld), BUG-114 (Men
 Prüfung mit M5: BUG-116 (Anfangsgröße ohne ScrollView-Inhalt, Lage im Bildschirm,
 `InitialVisible`, Elternfenster unter Wayland), BUG-117 (Symbolzeichen ohne Ersatzschrift,
 `BlendingModeOpacity`), Antworten 550/551 (Auftrag 0.14.3/N6, t143-n6).
+BUG-118 (Knöpfe im ScrollView von „Skin Settings“, gebundene Zähler nehmen geschriebene
+Positionen an) (Auftrag 0.14.3/N7, t143-n7).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

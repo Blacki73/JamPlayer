@@ -218,7 +218,7 @@ mod tests {
         w.moved((200, 100));
         let specs = w.extra_windows(&ENV);
         let e = specs.iter().find(|e| e.key == key_of(0)).expect("Fenster");
-        // BUG-116: Größe aus der Textur, der 900 Pixel hohe Inhalt der Ansicht zählt nicht
+        // BUG-116: Größe aus der Textur, der 180 Pixel hohe Inhalt der Ansicht zählt nicht
         assert_eq!(e.size, testskin::SKINWIN_SIZE);
         assert!(e.transient, "Wayland: Hauptfenster als Elternfenster");
         // BUG-117: Symbol ohne Schrift zeichnet nichts, Deckkraft 10 fast unsichtbar
@@ -285,5 +285,65 @@ mod tests {
         // höher als der Bildschirm (wie M5 vorher mit 1211): Oberkante im Bildschirm
         w.moved((300, 200));
         assert_eq!(w.skin_window_first_pos((314, 1211)).1, 0);
+    }
+
+    /// BUG-118 (M5 „Skin Settings“): Radioknöpfe im ScrollView des eigenen Fensters
+    /// (`LayoutContainer31` › `LayoutScrollView` › Block › `Panel` › `Button`) reagieren auf
+    /// Klicks; nach dem Rollen mit dem Mausrad liegt der Treffer an der verschobenen Stelle.
+    /// Die Marken für Position 1 bzw. 2 zeigen das Ergebnis im Fenster.
+    #[test]
+    fn radio_buttons_in_scroll_view_react() {
+        let (skin, _) = super::super::load_skin(&testskin::acs5_skin_window()).unwrap();
+        let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+        w.render(w.size);
+        w.update();
+        w.extra_windows(&ENV);
+        let key = key_of(0);
+        let size = testskin::SKINWIN_SIZE;
+        w.render_extra(key, size);
+        let click = |w: &mut FormWindow, (x, y): (i32, i32)| {
+            w.extra_pointer(key, PointerEvent::Moved(x, y));
+            w.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+            w.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+            w.render_extra(key, size).unwrap()
+        };
+        let pos = |w: &FormWindow| w.form.pin_value("ThemeController", "Position");
+        let mark = |s: &jam_render::Surface, k: usize| {
+            let (x, y, mw, mh) = testskin::SKINWIN_MARKS[k];
+            let c = testskin::SKINWIN_MARK_COLORS[k];
+            let rgba = s.to_rgba();
+            let i = (((y + mh / 2) as u32 * s.width() + (x + mw / 2) as u32) * 4) as usize;
+            rgba[i..i + 3] == [c[2], c[1], c[0]]
+        };
+        let (rx, ry, rw, rh) = testskin::SKINWIN_RADIO;
+        let bh = testskin::SKINWIN_BLOCK_H;
+        let radio = |k: i32, off: i32| (rx + rw / 2, k * bh + ry + rh / 2 - off);
+        // erster Block (Wert 1) ohne Rollen
+        let s = click(&mut w, radio(0, 0));
+        assert_eq!(pos(&w), Some(jam_skin_engine::ExprValue::Int(1)));
+        assert!(mark(&s, 0) && !mark(&s, 1), "Marke 1");
+        // Mausrad über der Ansicht bis ans Ende; dritter Block (Wert 2) an der neuen Stelle
+        for _ in 0..20 {
+            w.extra_pointer(key, PointerEvent::Wheel(25, 40, -1.0));
+        }
+        w.render_extra(key, size);
+        let f = &w.forms.custom[0].form;
+        let view = f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("OptScroll"))
+            .unwrap();
+        let off = f.scroll_view_offset(view);
+        assert_eq!(off, 3 * bh - size.1 as i32, "ans Ende gerollt");
+        let s = click(&mut w, radio(2, off));
+        assert_eq!(
+            pos(&w),
+            Some(jam_skin_engine::ExprValue::Int(2)),
+            "nach dem Rollen"
+        );
+        assert!(mark(&s, 1) && !mark(&s, 0), "Marke 2");
+        // die alte Lage des ersten Knopfs trifft ihn nicht mehr
+        click(&mut w, radio(0, 0));
+        assert_eq!(pos(&w), Some(jam_skin_engine::ExprValue::Int(2)));
     }
 }

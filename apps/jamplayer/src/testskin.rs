@@ -1708,25 +1708,34 @@ pub const SKINWIN_FAINT: (i32, i32, i32, i32) = (60, 30, 30, 30);
 /// `skin-text.md` v0.25): wie [`acs5_forms`], dazu das eigene Formular `opt`
 /// (`master="AIMPMainForm"`, eigene Layoutdatei, „Skin Settings“ im Fenstermenü, ohne
 /// `InitialVisible`) mit Schließen-Knopf [`SKINWIN_CLOSE`]. Seine Größe [`SKINWIN_SIZE`] kommt
-/// nur aus der Textur [`SKINWIN_BG`]; ein `LayoutScrollView` darin hat 900 Pixel hohen Inhalt,
-/// der nicht mitzählt. Dazu ein `TextDisplay` mit einem Zeichen des privaten Bereichs in einer
-/// fehlenden Symbolschrift ([`SKINWIN_ICON`]) und eine schwarze Fläche mit Deckkraft 10
-/// ([`SKINWIN_FAINT`]).
+/// nur aus der Textur [`SKINWIN_BG`]; ein `LayoutScrollView` darin (`LayoutContainer31` ›
+/// Ansicht) hat drei Blöcke von je [`SKINWIN_BLOCK_H`] mit Radioknöpfen ([`SKINWIN_RADIOS`],
+/// BUG-118), deren Höhe nicht mitzählt. Dazu ein `TextDisplay` mit einem Zeichen des privaten
+/// Bereichs in einer fehlenden Symbolschrift ([`SKINWIN_ICON`]), eine schwarze Fläche mit
+/// Deckkraft 10 ([`SKINWIN_FAINT`]), Marken für `ThemeController.Position` 1/2
+/// ([`SKINWIN_MARKS`]) und der Farbschema-Knopf [`SKINWIN_THEME`].
 pub fn acs5_skin_window() -> Vec<u8> {
     let mut s = skin_with_forms();
     let (w, h) = SKINWIN_SIZE;
     let (fx, fy, fw, fh) = SKINWIN_FAINT;
-    let content = item(
-        "LayoutContainer",
-        "OptContent",
-        vec![prop("Alignment", "laTop"), prop("SizeMinimal", "0,900")],
-    );
+    // BUG-118 (wie M5): `LayoutContainer31` › `LayoutScrollView` › drei Blöcke
+    // (`LayoutContainer17` …, `laTop` 0,60) › `Panel` › Radioknopf und Beschriftung
     let mut view = item(
         "LayoutScrollView",
         "OptScroll",
         vec![prop("Alignment", "laClient")],
     );
-    view.children.push(Element::new("items").child(content));
+    let mut blocks = Element::new("items");
+    for (name, v) in SKINWIN_RADIOS {
+        blocks.children.push(radio_block(name, v));
+    }
+    view.children.push(blocks);
+    let mut c31 = item(
+        "LayoutContainer",
+        "LayoutContainer31",
+        vec![prop("Alignment", "laClient")],
+    );
+    c31.children.push(Element::new("items").child(view));
     let mut opt = simple_form_items(
         "opt",
         "OptBg",
@@ -1771,8 +1780,17 @@ pub fn acs5_skin_window() -> Vec<u8> {
                         )
                         .child(prop("BlendingModeOpacity", "10")),
                 ),
+            mark_panel("OptMark1", SKINWIN_MARKS[0], "Value = 1"),
+            mark_panel("OptMark2", SKINWIN_MARKS[1], "Value = 2"),
+            bound_at(
+                "Button",
+                "OptTheme",
+                SKINWIN_THEME,
+                vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+                ("ThemeSwitcherMenu", "ContextMenu", "ContextMenu"),
+            ),
         ],
-        vec![view],
+        vec![c31],
     );
     s.resources.push(opt.remove(0));
     s.resources
@@ -1796,10 +1814,199 @@ pub fn acs5_skin_window() -> Vec<u8> {
                             .child(prop("RegisterInMenu", "True")),
                     ),
             );
+            root.children.push(theme_providers());
             r.data = write_sxml(&root).unwrap();
         }
     }
     write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// BUG-118: Radioknöpfe im ScrollView von `opt`: Block (Name, Wert an
+/// `ThemeController.Position`), je 60 hoch untereinander.
+pub const SKINWIN_RADIOS: [(&str, i64); 3] = [
+    ("LayoutContainer17", 1),
+    ("LayoutContainer33", 0),
+    ("LayoutContainer28", 2),
+];
+/// BUG-118: Radioknopf eines Blocks (relativ zum Block; `anchors` 0,0,1,1 wie M5).
+pub const SKINWIN_RADIO: (i32, i32, i32, i32) = (17, 4, 26, 26);
+/// BUG-118: Höhe eines Blocks.
+pub const SKINWIN_BLOCK_H: i32 = 60;
+/// BUG-118: Marke für `ThemeController.Position` = 1 bzw. 2 im Fenster `opt`.
+pub const SKINWIN_MARKS: [(i32, i32, i32, i32); 2] = [(60, 66, 10, 10), (74, 66, 10, 10)];
+/// BUG-118: Farben der Marken.
+pub const SKINWIN_MARK_COLORS: [[u8; 4]; 2] = [px(230, 40, 40), px(40, 230, 40)];
+/// BUG-118: Farbschema-Knopf (`ThemeSwitcherMenu.ContextMenu`) im Fenster `opt`.
+pub const SKINWIN_THEME: (i32, i32, i32, i32) = (80, 4, 16, 16);
+
+/// BUG-118: Block `name` (`laTop`, [`SKINWIN_BLOCK_H`] hoch) mit `Panel` (50 breit) ›
+/// Radioknopf [`SKINWIN_RADIO`] (`Accessibility` `Value <> v`, `Action` `v`, `State`
+/// `Value = v` an `ThemeController.Position`) und Beschriftung (`Button` mit `Caption`, nur
+/// `Accessibility`), ohne Überlappung.
+fn radio_block(name: &str, v: i64) -> Element {
+    let (rx, ry, rw, rh) = SKINWIN_RADIO;
+    let (pw, ph) = (50, SKINWIN_BLOCK_H);
+    let bind = |pin: &str, expr: String| {
+        Element::new("link")
+            .attr("Source", "ThemeController")
+            .attr("SourcePin", "Position")
+            .attr("TargetPin", pin)
+            .attr("Expression", expr)
+    };
+    let place = |anchors: &str, margins: String, size: String| {
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", anchors)
+            .attr("margins", margins)
+            .attr("Size", size)
+    };
+    let mut radio_bind = Element::new("property").attr("name", "Bindings");
+    radio_bind.children = vec![
+        bind("Accessibility", format!("Value <> {v}")),
+        bind("Action", v.to_string()),
+        bind("State", format!("Value = {v}")),
+    ];
+    let radio = Element::new("control")
+        .attr("class", "Button")
+        .attr("name", format!("{name}Radio"))
+        .child(
+            Element::new("properties")
+                .child(place(
+                    "0,0,1,1",
+                    format!("{rx},{ry},{},{}", pw - rx - rw, ph - ry - rh),
+                    format!("{rw},{rh}"),
+                ))
+                .child(prop("Skin", "Play"))
+                .child(prop("FramesPerState", "4"))
+                .child(radio_bind),
+        );
+    let mut label_bind = Element::new("property").attr("name", "Bindings");
+    label_bind.children = vec![bind("Accessibility", format!("Value <> {v}"))];
+    let label = Element::new("control")
+        .attr("class", "Button")
+        .attr("name", format!("{name}Label"))
+        .child(
+            Element::new("properties")
+                .child(place("1,1,0,0", "2,36,0,0".into(), "40,16".into()))
+                .child(prop("Caption", name))
+                .child(label_bind),
+        );
+    let panel = Element::new("control")
+        .attr("class", "Panel")
+        .attr("name", format!("{name}Panel"))
+        .child(Element::new("properties").child(place(
+            "1,1,0,0",
+            "0,0,0,0".into(),
+            format!("{pw},{ph}"),
+        )))
+        .child(Element::new("controls").child(radio).child(label));
+    let mut block = item(
+        "LayoutContainer",
+        name,
+        vec![
+            prop("Alignment", "laTop"),
+            prop("SizeMinimal", &format!("0,{ph}")),
+        ],
+    );
+    block.children.push(Element::new("controls").child(panel));
+    block
+}
+
+/// BUG-118: Marke `name` bei `r`, sichtbar nach `ThemeController.Position` (`expr`).
+fn mark_panel(name: &str, r: (i32, i32, i32, i32), expr: &str) -> Element {
+    let k = if name.ends_with('1') { 0 } else { 1 };
+    let c = SKINWIN_MARK_COLORS[k];
+    let argb = 0xFF00_0000u32 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+    let (x, y, w, h) = r;
+    Element::new("control")
+        .attr("class", "Panel")
+        .attr("name", name)
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
+                )
+                .child(
+                    Element::new("property")
+                        .attr("name", "Color")
+                        .child(prop("Value", &argb.to_string())),
+                )
+                .child(
+                    Element::new("property").attr("name", "Bindings").child(
+                        Element::new("link")
+                            .attr("Source", "ThemeController")
+                            .attr("SourcePin", "Position")
+                            .attr("TargetPin", "Visibility")
+                            .attr("Expression", expr),
+                    ),
+                ),
+        )
+}
+
+/// BUG-118: Provider `ThemeController` – wie vermutlich in M5 ein `ScriptableOperatorCounter`
+/// (`Module` 3) mit Binding auf `Position` (Quelle `ThemeSource`, `LogicalOperatorCounter`;
+/// Rückfrage 553) – und `ThemeSwitcherMenu` (`CustomContextMenu`: „Light“ = 1, „Dark“ = 2).
+fn theme_providers() -> Element {
+    let item_of = |name: &str, caption: &str, v: i64| {
+        let mut b = Element::new("property").attr("name", "Bindings");
+        b.children = vec![
+            Element::new("link")
+                .attr("Source", "ThemeController")
+                .attr("SourcePin", "Position")
+                .attr("TargetPin", "Action")
+                .attr("Expression", v.to_string()),
+            Element::new("link")
+                .attr("Source", "ThemeController")
+                .attr("SourcePin", "Position")
+                .attr("TargetPin", "State")
+                .attr("Expression", format!("Value = {v}")),
+        ];
+        Element::new("item").attr("name", name).child(
+            Element::new("properties")
+                .child(prop("Caption", caption))
+                .child(prop("RadioItem", "True"))
+                .child(prop("RadioGroupIndex", "0"))
+                .child(b),
+        )
+    };
+    let mut items = Element::new("items");
+    items.children = vec![
+        item_of("ItemLight", "Light", 1),
+        item_of("ItemDark", "Dark", 2),
+    ];
+    Element::new("providers")
+        .child(
+            Element::new("provider")
+                .attr("name", "ThemeSource")
+                .attr("class", "LogicalOperatorCounter")
+                .child(Element::new("properties").child(prop("Module", "3"))),
+        )
+        .child(
+            Element::new("provider")
+                .attr("name", "ThemeController")
+                .attr("class", "ScriptableOperatorCounter")
+                .child(
+                    Element::new("properties").child(prop("Module", "3")).child(
+                        Element::new("property").attr("name", "Bindings").child(
+                            Element::new("link")
+                                .attr("Source", "ThemeSource")
+                                .attr("SourcePin", "Position")
+                                .attr("TargetPin", "Position"),
+                        ),
+                    ),
+                ),
+        )
+        .child(
+            Element::new("provider")
+                .attr("name", "ThemeSwitcherMenu")
+                .attr("class", "CustomContextMenu")
+                .child(Element::new("properties"))
+                .child(items),
+        )
 }
 
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).

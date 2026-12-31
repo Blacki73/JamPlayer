@@ -1576,6 +1576,7 @@ impl Form {
     /// `AutoHide` wird zurückgesetzt, Bindings mit Objekten als Quelle werden wiederholt
     /// ausgewertet, bis sich nichts mehr ändert (höchstens [`MAX_LAYOUT_PASSES`] Durchläufe).
     pub fn refresh_bindings(&mut self) {
+        self.release_held_counters();
         for n in &mut self.nodes {
             n.auto_hidden = false;
         }

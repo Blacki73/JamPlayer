@@ -437,7 +437,12 @@ impl Form {
         let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
         let mut calls = Vec::new();
         for p in self.providers.iter() {
-            let (Some(script), ProviderState::Counter { module, position }) = (&p.script, &p.state)
+            let (
+                Some(script),
+                ProviderState::Counter {
+                    module, position, ..
+                },
+            ) = (&p.script, &p.state)
             else {
                 continue;
             };
@@ -804,13 +809,15 @@ impl FormHost<'_> {
             .get_mut(name)
             .ok_or_else(|| format!("Provider „{name}“ fehlt"))?;
         match &mut p.state {
-            ProviderState::Counter { module, position }
-                if is("Position") || is("PositionDefault") =>
-            {
+            ProviderState::Counter {
+                module, position, ..
+            } if is("Position") || is("PositionDefault") => {
                 // Ein Binding auf `Position` hat Vorrang (Ausgang = Quelle) [UNBESTÄTIGT]
                 *position = v.to_int()?.rem_euclid(*module);
             }
-            ProviderState::Counter { module, position } if is("Module") => {
+            ProviderState::Counter {
+                module, position, ..
+            } if is("Module") => {
                 *module = v.to_int()?.max(1);
                 *position = position.rem_euclid(*module);
             }

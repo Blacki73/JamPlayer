@@ -60,13 +60,20 @@ impl Form {
     pub fn apply_shared_changes(&mut self, c: &SharedChanges) -> bool {
         let mut changed = false;
         for (name, v) in &c.counters {
-            let now = self.providers.get(name).and_then(|p| match p.state {
-                ProviderState::Counter { position, .. } => Some(position),
-                _ => None,
-            });
-            if now.is_some_and(|p| p != *v) && self.user_counter(name) {
+            // angezeigter Wert (bei gebundenem Zähler ggf. der der Quelle, BUG-118)
+            let is_counter = self
+                .providers
+                .get(name)
+                .is_some_and(|p| matches!(p.state, ProviderState::Counter { .. }));
+            let now = is_counter
+                .then(|| self.pin_value(name, "Position").map(|v| v.as_int()))
+                .flatten();
+            // BUG-118: auch gebundene Zähler (dort gilt der Wert, bis sich die Quelle ändert)
+            if now.is_some_and(|p| p != *v) {
+                let src = self.counter_source_value(name);
                 self.update_providers(|p| {
                     p.set_position(name, *v);
+                    p.hold(name, src);
                 });
                 changed = true;
             }
@@ -118,11 +125,14 @@ impl Form {
         out
     }
 
-    /// Zähler, dessen Position die Bedienung setzt (nicht von einer Quelle gebunden).
+    /// Zähler, dessen Position die Bedienung setzt: ohne Binding auf `Position`, oder
+    /// gebunden und von der Bedienung geschrieben (BUG-118).
     fn user_counter(&self, name: &str) -> bool {
-        self.providers.get(name).is_some_and(|p| {
-            matches!(p.state, ProviderState::Counter { .. })
-                && !(p.is_scriptable() && p.input("Position").is_some())
+        self.providers.get(name).is_some_and(|p| match p.state {
+            ProviderState::Counter { held, .. } => {
+                !(p.is_scriptable() && p.input("Position").is_some()) || held.is_some()
+            }
+            _ => false,
         })
     }
 }
