@@ -6777,6 +6777,9 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: Testskin der U5-Tests (testskin::skin_with_equalizer, über
             skin_variant_eq) mit InitialVisible = False am EqualizerFrame (gui.rs
             equalizer_window_drag_and_restore, smoke_menu_equalizer_spectrum, wayland.rs
-            öffnen es selbst); neu: eqwin.rs acs3_equalizer_placement_at_first_start
-            (testskin::acs3_eq_placement).
-
+            öffnen es selbst), layout_v08.rs case15_button_frames (Fall „High“: Bild 0
+            statt 4, BUG-144); neu: eqwin.rs acs3_equalizer_placement_at_first_start
+            (testskin::acs3_eq_placement), Fälle 7/12/5/2 Einzelbilder in case15.
+            Nachtrag BUG-144 (Merge testversion-0.14.3, skin-data-providers.md §5 v0.11):
+            Gruppengröße 3 nur bei n durch 3 und nicht durch 4, sonst 4; State nur bei
+            vollständiger Gruppe, sonst Gruppe 0.

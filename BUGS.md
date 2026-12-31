@@ -1667,3 +1667,11 @@ Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit 
 **Betroffen:** Skins mit `EqualizerFrame` (eigenes Fenster) ohne `InitialVisible` = False zeigen beim ersten Start jetzt den Equalizer – auch alle umgewandelten AIMP2-Skins mit `EqFrame` (die Umwandlung schreibt keine Formular-Eigenschaften). JAM Dark (`InitialVisible` = False) und Skins ohne `EqualizerFrame` (eigener Equalizer, S8) nicht.
 **Tests:** `eqwin.rs` `acs3_equalizer_placement_at_first_start` (neu; Muster `testskin::acs3_eq_placement`); Testskin der U5-Tests mit `InitialVisible` = False am `EqualizerFrame` (die Tests öffnen es per Knopf).
 
+## BUG-144 – M5 „Skin Settings“: Optionsknöpfe im falschen Zustand – t143-n26
+
+**Status:** behoben.
+**Ursache:** Ohne `FramesPerState` galt bisher Gruppengröße 4 nur bei n durch 4 teilbar, sonst 3. Das M5-Bild mit 7 Einzelbildern wurde so in Gruppen zu 3 nach `State` gewählt (`State` 1 → Bilder 3–5); die Referenz nutzt nur 0–3 (normal, Maus darüber, gedrückt, nicht verfügbar).
+**Behebung (`skin-data-providers.md` §5 v0.11):** Gruppengröße 3 nur, wenn n durch 3, aber nicht durch 4 teilbar ist, sonst 4. `State` = k gilt nur bei vollständiger Gruppe ((k + 1) · Gruppengröße ≤ n), sonst Gruppe 0 (vorher: begrenzt auf die letzte Gruppe). Fehlt das Bild „nicht verfügbar“ (n < 4), gilt wie bisher das erste Bild der Gruppe. Die Beschriftungen neben den Kreisen sind unverändert (Entscheidung des Projektinhabers offen).
+**Auswirkung auf andere n:** unverändert bei n = 1, 2, 3, 4, 6, 8, 9, 12, 16 … (durch 4 teilbar, oder durch 3 und nicht durch 4) mit `State` im Bereich. Geändert: n = 5, 7, 10, 11, 13, 14 … (weder durch 3 noch durch 4 teilbar) – jetzt eine Gruppe zu 4 bzw. ⌊n/4⌋ Gruppen, „nicht verfügbar“ = Bild 3 der Gruppe statt Bild 0; und bei jedem n ein `State` jenseits der letzten vollständigen Gruppe (jetzt Gruppe 0 statt der letzten). JAM Dark (Bilder mit 1, 2, 3, 6, 57 Einzelbildern) unverändert.
+**Tests:** `layout_v08.rs` `case15_button_frames`: neu 7 Bilder (`State` 1 verfügbar → 0, nicht verfügbar → 3), 12 Bilder (`State` 2 → 8), 5 Bilder (nicht verfügbar → 3), 2 Bilder (→ 0); Fall „High“ (8 Bilder, `State` 6) erwartet jetzt Bild 0 statt 4. 6/8-Fälle unverändert.
+

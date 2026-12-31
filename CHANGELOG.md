@@ -9,6 +9,8 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Optionsknöpfe in M5 „Skin Settings“ (BUG-144):** Playlist tabs, Cover art und die übrigen
+  Optionen zeigen den richtigen Zustand (gewählte Option als oranger Kreis).
 - **Equalizer-Fenster beim ersten Start (BUG-143):** Skins, deren Equalizer-Fenster beim Start
   sichtbar sein soll (kein `InitialVisible` = False), zeigen es beim ersten Start; mit
   `Placement` rechts neben dem Hauptfenster (Editor-V3-Standardskin).
