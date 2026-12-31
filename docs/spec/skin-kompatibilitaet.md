@@ -166,7 +166,7 @@ den Skin-Daten (Charm, Skriptquelle aus dem Editor-Export; M5 gleichartig):
 - `EqualizerFrame` (master `AIMPMainForm`, **kein `InitialVisible`**, `<property name="Placement"
   margins="14,11,14,0" value="2"/>`) ist in der Referenz **beim ersten Start sichtbar**: 282×144,
   rechts neben dem Hauptfenster (353×475), Oberkante etwa 10–11 px unter der des Hauptfensters,
-  waagerecht direkt anschließend (Schatten überlappen). JamPlayer öffnet es nicht.
+  waagerecht direkt anschließend (Schatten überlappen). Gemessen (frisch): x(EQ) = x(Haupt) + Breite(Haupt) − `margins` rechts (353 − 14 = 339), y(EQ) = y(Haupt) + `margins` oben (11). JamPlayer öffnet es nicht.
 - Regel [UNBESTÄTIGT, aus einem Bild]: `Placement` legt die Startlage eines Nebenfensters relativ
   zum Master fest; `value` 2 = rechts daneben, oben bündig plus `margins` oben (11); `margins`
   links/rechts (14) = Schattenbreite, um die die Fenster überlappen. `value` 1 (`TrayControlFlow`,
