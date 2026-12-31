@@ -1385,3 +1385,26 @@ Spec: `docs/spec/skin-kompatibilitaet.md`.
 - **BUG-128 – Skript: `FindObject('Theme:ContextMenu')` liefert nil.** K5.
 - **Formatgrenzen prüfen:** formatabhängige Verzweigungen außerhalb der Umwandlung auflisten und begründen oder verlegen (§1).
 - **BUG-123 Nachtrag (Spec-Team, 2026-12-31):** Die Berichtigung v0.27 war falsch und ist mit skin-text.md v0.28 zurückgenommen (Deckkraft gilt immer; mit v0.27 kamen die schwarzen Symbole in „Skin Settings“ zurück). Die Fortschrittsleiste im Modus „Slider“ ist `SeekBar3`: Kette `TOP1` (Visibility `ThemeSettingLayout.Position <> 1`) › `LayoutSplitView3` (laBottom, SizeMinimal 0,36, AlignmentLevel 1) › `LayoutTabbedGroup7` (Seiten: `sliderseek` = Seite 0, Visibility `seek.Position = 0`; weitere Seiten für Wellenform) › Panel `normalslider` (Visibility `NOT acPlayerRadioCapture.Action`) › `SeekBar3` (Visibility `acPlayerStopAtEnd.Action`, PlaceInfo `1,0,1,1` `63,19,63,10` 100×14). Referenz beim Abspielen: Cover, Titel, Interpret, Format und die Leiste mit 0:04 / 1:35 sichtbar (`spec-ref/shots/m5-play.png`), aktive Seite `sliderseek`. In JamPlayer bleibt der Bereich beim Abspielen leer (auch schon 0.14.2 unter Xvfb). Prüfen: `acPlayerStopAtEnd.Action` = 1, sobald ein Titel geladen ist; gespeicherte/Vorgabe-Seite der `LayoutTabbedGroup`; Wellenform-Seiten: `mwSeekBarWaveform…` zeichnen (Visibility über `SeekBarWaveformDisplayHelper`, `WaveformEnabled` = 1).
+
+## BUG-123 Nachtrag – Fortschrittsleiste (t143-n10)
+
+**Status:** behoben in 0.14.3 (t143-n10) [UNBESTÄTIGT mit echtem M5].
+**Deckkraft:** Stand vor t143-n9 wiederhergestellt (skin-text.md v0.28: `BlendingModeOpacity` gilt immer).
+**Befund der Kette:** `acPlayerStopAtEnd.Action` blieb beim Abspielen 0 (Ruhewert „nicht verfügbar“ aus v0.9), damit war `SeekBar3` (Visibility `acPlayerStopAtEnd.Action`) immer verborgen. Die `LayoutTabbedGroup` zeigt die erste sichtbare Seite (Vorgabe Seite 0, kein gespeicherter Stand); mit `seek.Position` = 0 ist das `sliderseek`. `TOP1` (`ThemeSettingLayout.Position <> 1`) und `normalslider` (`NOT acPlayerRadioCapture.Action`) sind ohne Radioaufnahme sichtbar. Wellenform-Seiten: `WaveformEnabled` = 1 gilt; ihre Zeichnung habe ich nicht weiter geprüft.
+**Lösung:** Mit geladenem Titel ist `acPlayerStopAtEnd.Action` = 1. Warum Cover und Titel im Infobereich des M5-Hauptfensters fehlen, ist damit nicht geklärt (Rückfrage 561).
+**Tests:** `seek_b123.rs` `m5_seekbar_visible_and_moving_while_playing` (neu: Kette wie M5; gestoppt verborgen, beim Abspielen sichtbar an 63/100×14, Position folgt); `text.rs` `blending_mode_opacity` (angepasst: Deckkraft wieder immer).
+
+## BUG-127 – BB-Codes und Verweise in `TextDisplayEx`
+
+**Status:** behoben in 0.14.3 (t143-n10).
+**Lösung:** Textanzeigen verstehen BB-Codes (`skin-templates.md` §5, K4): `[b]`, `[i]`, `[u]`, `[s]`, `[color=RRGGBB]` (mit/ohne `#`, auch AARRGGBB), `[backcolor=…]` (gelesen, nicht gezeichnet), `[url=…]…[/url]`, ohne Beachtung der Groß-/Kleinschreibung, verschachtelt, offen bis zum Ende; unbekannte Codes bleiben wörtlich. Verweise in `FontColorForHyperlinks` und unterstrichen. `Layout` MultiLine bricht an Wortgrenzen um, Ausrichtung je Zeile; `AutoSize` csHeight passt die Höhe an (`form/richtext.rs`). Klick auf einen Verweis: `OnHyperlinkClick` (Argument `URL`), sonst `http(s)`-Adressen über den Player öffnen; `[url=]` ohne Adresse ruft nur den Handler. `HitTestByText` wird als gesetzt angenommen [Rückfrage 558].
+**Tests:** `richtext.rs` `bb_codes_case_insensitive_nested_unclosed` (neu), `runtime_t6.rs` `hyperlink_in_text_display_ex` (neu: Charm-Text, zwei Zeilen rechtsbündig, Höhe folgt, Verweisfarbe, Klick ruft den Handler).
+
+## BUG-128 – `FindObject('Theme:ContextMenu')` liefert nil
+
+**Status:** behoben in 0.14.3 (t143-n10).
+**Lösung:** `FindObject('Theme:<Gruppe>')` liefert ein Objekt für eine Eigenschaftsgruppe des Schemas; `ContextMenu`/`Menu` ist der Abschnitt `menu`. `Set`/`Get` mit Pfaden: `Name` bzw. `Name.Value` = Wert, `Name.All` = `Left`/`Top`/`Right`/`Bottom` (und Wert), sonst Untereigenschaft. Änderungen am Menüstil wirken beim nächsten Öffnen (`CornerRadius`); `Borders` wertet das Menü noch nicht aus. Andere Gruppen: Aufruf protokolliert und ignoriert [Rückfrage 558].
+**Tests:** `script_b128.rs` `theme_context_menu_object_sets_menu_style` (neu).
+
+## Formatgrenzen (`skin-kompatibilitaet.md` §1), Stand t143-n10
+Nach Containerformat bzw. Dialekt verzweigen außerhalb der Umwandlung (`jam-skin-format`): (1) `skinwin.rs` `fold_docks` – Skins aus ACS4 (`compatibility_mode` 4) und `.jamps` starten mit eingeklappten Dock-Bereichen (R2c/BUG-058, Rückfragen 499–501, `jamps-format.md` §6); Kommentar mit Spec-Verweis ergänzt, aber Widerspruch zu K2 (Rückfrage 560); daran hängen `winvis.rs` (Auf-/Zuklappen, gemerkter Zustand) und `winlayout.rs` (Ablösen ändert die Fenstergröße). (2) `addonctl.rs` – nur der Hinweis „eingeschränkt“ beim Installieren von ACS2/ACS3. Die Engine verzweigt nicht nach Format. Offen in dieser Runde: Vergleichstests ACS3/ACS4/ACS5, BUG-125, BUG-126.

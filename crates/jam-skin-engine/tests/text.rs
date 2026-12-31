@@ -3059,11 +3059,10 @@ fn private_use_in_own_font_drawn() {
     assert_eq!((ink.w, ink.h), (8, 14), "{ink:?}");
 }
 
-/// BUG-117 (`skin-text.md` v0.25), berichtigt durch BUG-123 (v0.27): `BlendingModeOpacity`
-/// wirkt nur zusammen mit einem `BlendingMode` ≠ `bmNormal` (hier `bmScreen`), dann als
-/// Deckkraft des ganzen Elements: schwarze Fläche mit 10 über Weiß → 255 − 10 = 245, 255 voll,
-/// 0 unsichtbar. Ohne `BlendingMode` bzw. mit `bmNormal` wird sie ignoriert (M5-Hauptfenster:
-/// Fortschrittsleisten mit 0/10 ohne Modus sind sichtbar). Gilt auch für Text.
+/// BUG-117 (`skin-text.md` v0.25, wieder gültig mit v0.28 – die Berichtigung v0.27 aus
+/// BUG-123 ist zurückgenommen): `BlendingModeOpacity` ist immer die Deckkraft des ganzen
+/// Elements, mit und ohne `BlendingMode`: schwarze Fläche mit 10 über Weiß → 255 − 10 = 245,
+/// 255 voll, 0 unsichtbar. Gilt auch für Text.
 #[test]
 fn blending_mode_opacity() {
     let panel = |name: &str, x: i32, opacity: Option<&str>, mode: Option<&str>| {
@@ -3089,7 +3088,7 @@ fn blending_mode_opacity() {
         panel("P255", 20, Some("255"), screen),
         panel("P0", 40, Some("0"), screen),
         panel("Pdef", 60, None, screen),
-        // BUG-123: ohne Modus bzw. `bmNormal` ignoriert
+        // v0.28: ohne Modus bzw. mit `bmNormal` ebenso
         panel("N10", 80, Some("10"), None),
         panel("N0", 100, Some("0"), None),
         panel("Normal0", 120, Some("0"), Some("bmNormal")),
@@ -3101,19 +3100,23 @@ fn blending_mode_opacity() {
     assert_eq!(pixel(&s, 70, 10), [0, 0, 0, 255], "Vorgabe 255");
     assert_eq!(
         pixel(&s, 90, 10),
-        [0, 0, 0, 255],
-        "ohne Modus: 10 ignoriert"
+        [245, 245, 245, 255],
+        "ohne Modus: Deckkraft 10"
     );
     assert_eq!(
         pixel(&s, 110, 10),
-        [0, 0, 0, 255],
-        "ohne Modus: 0 ignoriert"
+        [255, 255, 255, 255],
+        "ohne Modus: Deckkraft 0"
     );
-    assert_eq!(pixel(&s, 130, 10), [0, 0, 0, 255], "bmNormal: ignoriert");
+    assert_eq!(
+        pixel(&s, 130, 10),
+        [255, 255, 255, 255],
+        "bmNormal: Deckkraft 0"
+    );
     if !fonts_present(&[DEJAVU]) {
         return;
     }
-    // Text mit Deckkraft 10 (`bmScreen`): dunkelster Pixel fast weiß
+    // Text mit Deckkraft 10 (ohne Modus): dunkelster Pixel fast weiß
     let doc = form_doc(vec![
         control(
             "Panel",
@@ -3128,7 +3131,6 @@ fn blending_mode_opacity() {
             vec![
                 prop("Template", "HH"),
                 prop("BlendingModeOpacity", "10"),
-                prop("BlendingMode", "bmScreen"),
                 font(
                     "Font",
                     &[

@@ -582,6 +582,9 @@ Prüfliste 0.14.3, dritte Runde: BUG-119 (getrennte Schnellsuchen), BUG-120 (Sel
 UI), BUG-121 (keine Doppeleinträge im Menü), BUG-122 (feste Formulare keine Fenster,
 Rechtsklick auf das Cover), BUG-123 (`BlendingModeOpacity` nur mit Modus), BUG-124 (ScrollView-
 Regel nur in eigenen Fenstern) (Auftrag 0.14.3/N9, t143-n9).
+BUG-123 Nachtrag (Deckkraft immer, `acPlayerStopAtEnd.Action` mit Titel), Kompatibilität Runde 1:
+BUG-127 (BB-Codes, Verweise), BUG-128 (`Theme:`-Objekte), Formatgrenzen aufgelistet; BUG-125/126
+offen (Auftrag 0.14.3/N10, t143-n10).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

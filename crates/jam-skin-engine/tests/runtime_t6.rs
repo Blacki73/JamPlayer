@@ -643,3 +643,89 @@ fn runtime_error_reported_once() {
     f.pointer_up(35, 5, MouseButton::Left);
     assert_eq!(log(&f), "x;x;x;C:G;");
 }
+
+/// BUG-127 (`skin-kompatibilitaet.md` K4, Charm): `TextDisplayEx` mit BB-Codes – `[url=]` mit
+/// leerer Adresse, `Layout` MultiLine, `AutoSize` csHeight, rechtsbündig, Verweisfarbe
+/// `FontColorForHyperlinks`, `HitTestByText`, `OnHyperlinkClick`. Der Text bricht in zwei
+/// Zeilen um, die Höhe folgt, „old skin“ steht in Verweisfarbe unterstrichen ohne die Codes;
+/// ein Klick darauf ruft den Handler, ein Klick auf den übrigen Text nicht.
+#[test]
+fn hyperlink_in_text_display_ex() {
+    if !std::path::Path::new("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf").exists() {
+        return;
+    }
+    let (p, r) = handler("K", false, false);
+    let font = nested(
+        "Font",
+        vec![
+            prop("Name", "DejaVu Sans"),
+            prop("Height", "-12"),
+            prop("Color", "-1"),
+        ],
+    );
+    let info = placed(
+        "TextDisplayEx",
+        "Info",
+        "1,1,0,0",
+        (10, 10, 0, 0),
+        (120, 14),
+        vec![
+            prop(
+                "Template",
+                "Click here to revert to the [url=]old skin[/url].",
+            ),
+            prop("Layout", "MultiLine"),
+            prop("AutoSize", "csHeight"),
+            prop("Alignment", "taRightJustify"),
+            nested("FontColorForHyperlinks", vec![prop("Value", "4278255360")]),
+            prop("HitTestByText", "True"),
+            prop("OnHyperlinkClick", "HK"),
+            font,
+        ],
+    );
+    let s = skin(vec![p], vec![info, log_label()], vec![r]);
+    let mut f = load(&s, (200, 100));
+    let k = f
+        .nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some("Info"))
+        .unwrap();
+    let pieces = f.text_layouts(k);
+    let text: Vec<&str> = pieces.iter().map(|(t, _)| t.as_str()).collect();
+    assert!(
+        !text.iter().any(|t| t.contains('[')),
+        "keine Codes: {text:?}"
+    );
+    let rows: std::collections::BTreeSet<i32> = pieces.iter().map(|(_, l)| l.baseline).collect();
+    assert_eq!(rows.len(), 2, "zwei Zeilen: {text:?}");
+    let rect = f.nodes()[k].rect;
+    assert!(rect.h > 14, "AutoSize csHeight: {rect:?}");
+    // rechtsbündig: jede Zeile endet am rechten Rand
+    for &b in &rows {
+        let right = pieces
+            .iter()
+            .filter(|(_, l)| l.baseline == b)
+            .map(|(_, l)| l.pen + l.advance)
+            .max()
+            .unwrap();
+        assert!((rect.right() - right).abs() <= 3, "{right} vs {rect:?}");
+    }
+    // Verweis in Verweisfarbe
+    let old = pieces.iter().find(|(t, _)| t == "old").expect("„old“");
+    assert_eq!(old.1.color, 0xFF00_FF00, "Verweisfarbe");
+    let click_here = pieces.iter().find(|(t, _)| t == "Click").unwrap();
+    assert_ne!(click_here.1.color, 0xFF00_FF00);
+    // Klick auf den Verweis: Handler; auf den übrigen Text: nichts
+    let hit = (rect.y..rect.bottom())
+        .flat_map(|y| (rect.x..rect.right()).map(move |x| (x, y)))
+        .find(|&(x, y)| f.hyperlink_at(k, x, y).is_some())
+        .expect("Verweis trifft");
+    assert_eq!(f.hyperlink_at(k, hit.0, hit.1).as_deref(), Some(""));
+    let plain = (click_here.1.pen + 2, click_here.1.baseline - 3);
+    f.pointer_down(plain.0, plain.1, MouseButton::Left);
+    f.pointer_up(plain.0, plain.1, MouseButton::Left);
+    assert_eq!(log(&f), "", "Klick auf Text ohne Verweis");
+    f.pointer_down(hit.0, hit.1, MouseButton::Left);
+    f.pointer_up(hit.0, hit.1, MouseButton::Left);
+    assert_eq!(log(&f), "K:Info;", "OnHyperlinkClick");
+}

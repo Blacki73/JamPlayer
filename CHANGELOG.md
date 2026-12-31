@@ -9,6 +9,15 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **M5: Fortschrittsleiste und Symbole (BUG-123):** Die Fortschrittsleiste im Hauptfenster
+  erscheint beim Abspielen; die Deckkraft von Elementen gilt wieder immer (die Symbole in
+  „Skin Settings“ bleiben fast unsichtbar).
+- **Formatierter Text in Skins (BUG-127):** Fett, kursiv, Farben und Verweise (BB-Codes) in
+  Textanzeigen werden dargestellt, mehrzeilig umbrochen; ein Klick auf einen Verweis löst die
+  Aktion des Skins aus.
+- **Skript-Fehler „Zugriff auf nil“ in Charm (BUG-128):** Skripte können den Menüstil über
+  `Theme:ContextMenu` ändern.
+
 - **Getrennte Schnellsuchen (BUG-119):** Die Suchfelder unter Baum, Tabelle und Playlist
   filtern nur ihre eigene Liste; ✕ und Esc leeren nur das eigene Feld. Findet die Suche in
   der Playlist nichts, steht dort „Keine Treffer für die Suche“.

@@ -6539,3 +6539,19 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             wayland_start_opens_only_proper_skin_windows.
 
 2026-12-31 Spec-Team: Kompatibilitätsprüfung Runde 1 mit den Standard-Skins der Editoren V3/V4/V5 (nur Analyse, spec-ref/skinanalyse). Neue Spec skin-kompatibilitaet.md (Formatgrenzen, Befunde K1–K6), BUG-125–128.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N10 (t143-n10 ab 1df2435, skin-text.md v0.28,
+            skin-kompatibilitaet.md v0.1). BUG-123: Deckkraft wieder immer (Stand vor N9);
+            acPlayerStopAtEnd.Action = 1 mit geladenem Titel (SeekBar3 im M5-Hauptfenster).
+            BUG-127: BB-Codes in Textanzeigen (form/richtext.rs: Farbe, fett, kursiv,
+            unterstrichen, durchgestrichen, Verweise mit FontColorForHyperlinks, MultiLine-
+            Umbruch, AutoSize csHeight, Klick → OnHyperlinkClick bzw. ActionHandler::open_url).
+            BUG-128: HostKind::Theme für FindObject('Theme:<Gruppe>'), Set/Get mit Pfaden im
+            Abschnitt menu. Formatgrenzen (§1) aufgelistet und kommentiert (fold_docks,
+            addonctl). BUG-125, BUG-126 und die Vergleichstests ACS3/ACS4/ACS5 offen (Rückfragen
+            559, 560). Rückfragen 558–561. Version bleibt 0.14.3, keine neuen Systempakete.
+            Angepasste Tests: text.rs blending_mode_opacity (Deckkraft immer, Stand vor N9);
+            neu: seek_b123.rs m5_seekbar_visible_and_moving_while_playing, richtext.rs
+            bb_codes_case_insensitive_nested_unclosed, runtime_t6.rs
+            hyperlink_in_text_display_ex, script_b128.rs
+            theme_context_menu_object_sets_menu_style.
