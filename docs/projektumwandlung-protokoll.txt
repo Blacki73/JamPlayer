@@ -6809,3 +6809,4 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             wayland_undocked_library_close_and_search (Muster
             testskin::acs5_layout_switch_lib_controls).
 
+2026-12-31 Spec-Team: N28 übernommen (Bibliotheksfenster in Classic bedienbar, mit M5 geprüft: Ziehen am Kopf verschiebt). Prüfliste 0.14.3 siebte Runde, Pakete neu gebaut.

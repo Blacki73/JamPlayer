@@ -7,6 +7,12 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.3 (siebte Runde, kurz)
+
+Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
+
+- [ ] **Bibliotheksfenster in Classic (BUG-146), M5 und Charm:** Titelleiste ziehen verschiebt das Fenster; am Rand vergrößern; Maximieren; Schließen blendet aus (über das Hauptmenü wieder öffnen); Schnellsuche in der Fußzeile filtert; Menüknöpfe öffnen ihr Menü.
+
 ## Prüfliste 0.14.3 (sechste Runde: Layout-Wahl)
 
 Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut). Bitte mit deiner üblichen Skalierung (130 %) unter Wayland.
