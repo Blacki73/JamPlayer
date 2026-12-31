@@ -85,6 +85,9 @@ check_appimage() { # datei programm anderes-programm
   fi
   local docdir=jamplayer
   [[ "$prog" == jamplayer ]] || docdir=jamplayer-skin-editor
+  # BUG-120: Lizenz der eingebundenen Schrift Selawik
+  [[ -f "$r/usr/share/doc/$docdir/OFL-1.1-Selawik" ]] \
+    || fail "$(basename "$img"): doc/OFL-1.1-Selawik fehlt"
   cmp -s "$r/usr/share/doc/$docdir/THIRD-PARTY-LICENSES" \
     "$common/licenses/THIRD-PARTY-LICENSES-$prog.txt" \
     || fail "$(basename "$img"): doc/THIRD-PARTY-LICENSES fehlt oder veraltet"
@@ -121,6 +124,9 @@ check_deb() { # datei paket programm app-id
   fi
   grep -qxF "./usr/share/doc/$pkg/THIRD-PARTY-LICENSES" <<< "$list" \
     || fail "$(basename "$deb"): THIRD-PARTY-LICENSES fehlt"
+  # BUG-120: Lizenz der eingebundenen Schrift Selawik
+  grep -qxF "./usr/share/doc/$pkg/OFL-1.1-Selawik" <<< "$list" \
+    || fail "$(basename "$deb"): OFL-1.1-Selawik fehlt"
   mkdir -p "$work/$pkg.deb"
   dpkg-deb -x "$deb" "$work/$pkg.deb"
   # eigenes Symbol je Paket (F5b), auch die Rastergrößen

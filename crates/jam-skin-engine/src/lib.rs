@@ -51,7 +51,8 @@ pub use form::{
 };
 pub use form::{equalizer_curve, peak_levels, preamp_line, SpectrumFrame, VisualInput, LEVEL_FALL};
 pub use form::{
-    flat_wave, wave_shape, QuickSearch, VisualMode, WaveShape, VIS_BACKGROUND, VIS_HIGH, VIS_LOW,
+    flat_wave, wave_shape, QuickSearch, SearchTarget, VisualMode, WaveShape, VIS_BACKGROUND,
+    VIS_HIGH, VIS_LOW,
 };
 pub use form::{inactive_states, moved_order, ListKey, Modifiers, DRAG_THRESHOLD};
 pub use form::{

@@ -380,6 +380,7 @@ ml.col.rating = Rating
 ml.col.user_rating = User Rating
 ml.col.last_played = Last playback
 skin.search_hint = Quick search
+skin.no_results = No results matching search query
 ml.menu.play = Play
 ml.menu.add = Add to playlist
 ml.menu.info = File info

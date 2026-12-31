@@ -267,6 +267,10 @@ impl FontDb {
                 return Some(m);
             }
         }
+        // BUG-120 (`skin-text.md` v0.26): Segoe UI → mitgelieferte Selawik
+        if let Some(m) = selawik_for(&fam, bold, italic) {
+            return Some(m);
+        }
         for fallback in ["liberation sans", "dejavu sans"] {
             if let Some(m) = pick_style(&of(system_fonts(), fallback), bold, italic) {
                 return Some(m);
@@ -275,6 +279,59 @@ impl FontDb {
         let any: Vec<&FontFile> = system_fonts().iter().collect();
         pick_style(&any, bold, italic)
     }
+}
+
+/// BUG-120 (`skin-text.md` v0.26): Selawik (Microsoft, SIL OFL 1.1, `assets/fonts/selawik`,
+/// ins Programm gebunden) als Ersatz für Segoe UI: Light, Semilight, Regular, Semibold, Bold.
+const SELAWIK: [(&str, &[u8]); 5] = [
+    (
+        "selawkl.ttf",
+        include_bytes!("../../../assets/fonts/selawik/selawkl.ttf"),
+    ),
+    (
+        "selawksl.ttf",
+        include_bytes!("../../../assets/fonts/selawik/selawksl.ttf"),
+    ),
+    (
+        "selawk.ttf",
+        include_bytes!("../../../assets/fonts/selawik/selawk.ttf"),
+    ),
+    (
+        "selawksb.ttf",
+        include_bytes!("../../../assets/fonts/selawik/selawksb.ttf"),
+    ),
+    (
+        "selawkb.ttf",
+        include_bytes!("../../../assets/fonts/selawik/selawkb.ttf"),
+    ),
+];
+
+/// Selawik-Schnitt für die Familie `fam` (klein) mit `bold`/`italic`; `None` für andere
+/// Familien. Gewicht nach dem Familiennamen (Light, Semilight, Semibold, Bold), `fsBold` →
+/// Bold; kursiv künstlich (Selawik hat keine Kursiven).
+fn selawik_for(fam: &str, bold: bool, italic: bool) -> Option<FontMatch> {
+    let k = match fam.trim() {
+        "segoe ui light" => 0,
+        "segoe ui semilight" => 1,
+        "segoe ui" => 2,
+        "segoe ui semibold" => 3,
+        "segoe ui bold" => 4,
+        _ => return None,
+    };
+    let k = if bold { 4 } else { k };
+    static FILES: OnceLock<Vec<Option<FontFile>>> = OnceLock::new();
+    let files = FILES.get_or_init(|| {
+        SELAWIK
+            .iter()
+            .map(|(name, data)| faces_of(Arc::new(data.to_vec()), name).into_iter().next())
+            .collect()
+    });
+    let file = files.get(k)?.clone()?;
+    Some(FontMatch {
+        synthetic_bold: false,
+        synthetic_italic: italic && !file.italic,
+        file,
+    })
 }
 
 /// BUG-117 (`skin-text.md` v0.25): Zeichen aus dem privaten Unicode-Bereich

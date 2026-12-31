@@ -81,6 +81,8 @@ if [[ "$appname" == JamPlayer ]]; then
   install -Dm644 -t "$appdir/usr/share/jamplayer/skins" "${skins[@]}"
   install -Dm644 "$root/themes/jamdark/fonts/OFL.txt" "$appdir/usr/share/doc/$docname/OFL-1.1-NotoSans"
 fi
+# BUG-120: Selawik (Ersatz für Segoe UI, SIL OFL 1.1) ist in beide Programme gebunden
+install -Dm644 "$root/assets/fonts/selawik/OFL.txt" "$appdir/usr/share/doc/$docname/OFL-1.1-Selawik"
 # F7: Urhebervermerke und Lizenztexte aller hineingebundenen Crates (tools/third-party.py)
 install -Dm644 "$common/licenses/THIRD-PARTY-LICENSES-${bins[0]}.txt" \
   "$appdir/usr/share/doc/$docname/THIRD-PARTY-LICENSES"

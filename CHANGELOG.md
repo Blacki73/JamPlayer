@@ -9,6 +9,19 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Getrennte Schnellsuchen (BUG-119):** Die Suchfelder unter Baum, Tabelle und Playlist
+  filtern nur ihre eigene Liste; ✕ und Esc leeren nur das eigene Feld. Findet die Suche in
+  der Playlist nichts, steht dort „Keine Treffer für die Suche“.
+- **Segoe UI (BUG-120):** Skins mit Segoe UI (M5) werden mit der mitgelieferten Schrift
+  Selawik dargestellt statt mit Liberation Sans; Beschriftungen wie „SKIN SETTINGS“ passen
+  wieder.
+- **Menü und Fenster von M5 (BUG-121, BUG-122):** „Equalizer“ steht nur noch einmal im
+  Hauptmenü und öffnet den Equalizer des Skins. Beim Start öffnen keine fremden Fenster mehr
+  (`DropWheel` und Formulare ohne Hauptfenster nie, „Visualisierung“ erst nach Rechtsklick auf
+  das Cover).
+- **M5-Hauptfenster (BUG-123, BUG-124):** Die Fortschrittsleiste ist wieder sichtbar; die
+  Anordnung des Hauptfensters ist wieder wie vor der Änderung für „Skin Settings“.
+
 - **Gruppen nach Album (BUG-106):** Nach „Sortieren nach Album“ heißen die Gruppenköpfe der
   Playlist „Interpret – Album“ (aus den Tags) statt des Ordners; ohne Album „Interpret –
   (Ordner)“, ohne Interpret „(Ordner)“. Eine andere Sortierung kehrt zu den Ordnern zurück.

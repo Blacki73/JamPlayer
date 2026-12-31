@@ -36,6 +36,7 @@ use jam_render::window::{
 };
 use jam_render::Rect;
 use jam_skin_engine::menu::{Mark, MenuItem, MenuStack, Toggle};
+use jam_skin_engine::SearchTarget;
 use jam_skin_engine::{
     LibraryHit, LibraryView, MenuRequest, PopupMenu, TreeNode, DRAG_THRESHOLD, ML_COLUMNS,
 };
@@ -206,8 +207,10 @@ pub struct MlState {
     pub paths: Vec<PathBuf>,
     /// BUG-102: Reiter „Lesezeichen“: Nummer des Lesezeichens je Tabellenzeile
     pub bookmark_rows: Vec<usize>,
-    /// Text der Schnellsuche.
+    /// Text der Schnellsuche der Tabelle (`MLTable.QuickSearch`).
     pub search: TextEdit,
+    /// BUG-119: Text der Schnellsuche des Gruppierungsbaums (`MLGroupingTree.QuickSearch`).
+    pub tree_search: TextEdit,
     /// Gezeigter Inhalt.
     pub view: LibraryView,
     /// Anker für Umschalt+Klick.
@@ -330,6 +333,35 @@ pub fn filter_kind(c: usize) -> FilterKind {
     }
 }
 
+/// BUG-119: Treffer der Schnellsuche des Baums (`needle` klein, leer = alle) je Eintrag: ein
+/// Eintrag bleibt, wenn seine Beschriftung den Text enthält, wenn ein Eintrag darunter ihn
+/// enthält (oberer Eintrag) oder wenn sein oberer Eintrag ihn enthält.
+fn tree_search_hits(nodes: &[(TreeNode, NodeFilter)], needle: &str) -> Vec<bool> {
+    if needle.is_empty() {
+        return vec![true; nodes.len()];
+    }
+    let own: Vec<bool> = nodes
+        .iter()
+        .map(|(n, _)| n.label.to_lowercase().contains(needle))
+        .collect();
+    let mut out = own.clone();
+    // je oberem Eintrag (Tiefe 0) samt Unterknoten
+    let mut k = 0;
+    while k < nodes.len() {
+        let mut end = k + 1;
+        while end < nodes.len() && nodes[end].0.depth > nodes[k].0.depth {
+            end += 1;
+        }
+        if own[k] {
+            out[k..end].iter_mut().for_each(|v| *v = true);
+        } else if own[k + 1..end].iter().any(|&v| v) {
+            out[k] = true;
+        }
+        k = end;
+    }
+    out
+}
+
 /// W-7: Textfilter: gleicher Wert (ohne Groß-/Kleinschreibung), enthält einen Eintrag oder
 /// leer bei „(leer)“.
 pub fn text_matches(f: &LibraryTextFilter, cell: &str) -> bool {
@@ -401,6 +433,7 @@ struct BuildKey {
     letter: Option<String>,
     folders: Vec<PathBuf>,
     search: String,
+    tree_search: String,
     bookmarks: Vec<BookmarkRow>,
     columns: ColumnState,
 }
@@ -416,6 +449,7 @@ impl Default for MlState {
             letter: None,
             paths: Vec::new(),
             search: TextEdit::new("", false),
+            tree_search: TextEdit::new("", false),
             view: LibraryView::default(),
             anchor: None,
             built: None,
@@ -606,6 +640,7 @@ impl MlState {
             letter: self.letter.clone(),
             folders: folders.to_vec(),
             search: self.search.text.to_lowercase(),
+            tree_search: self.tree_search.text.to_lowercase(),
             bookmarks: bookmarks.to_vec(),
             columns: self.column_state(),
         };
@@ -710,6 +745,10 @@ impl MlState {
                     .as_ref()
                     .and_then(|l| letters.iter().position(|x| x == l));
                 v.index = letters;
+                // BUG-119: Schnellsuche des Baums – Einträge, deren Beschriftung den Text
+                // enthält, mit ihrem oberen Eintrag bzw. ihren Unterknoten; „(alle anzeigen)“
+                // bleibt
+                let tree_hits = tree_search_hits(&all[fixed..], &key.tree_search);
                 // Buchstabe gewählt: nur Einträge mit diesem Anfangsbuchstaben (Unterknoten
                 // gehören zu ihrem oberen Eintrag)
                 let mut keep = true;
@@ -720,7 +759,7 @@ impl MlState {
                             .as_ref()
                             .is_none_or(|l| index_letter(&n.label).as_ref() == Some(l));
                     }
-                    if k < fixed || keep {
+                    if k < fixed || (keep && tree_hits[k - fixed]) {
                         v.tree.push(n);
                         self.nodes.push(f);
                     }
@@ -1960,48 +1999,18 @@ impl FormWindow {
             redraw: true,
             ..Reaction::default()
         };
-        let focused = self.ml_host().is_some_and(|f| f.quick_search().focused);
         let m = self.modifiers;
         if self.menu.is_some() {
             return k.map_or_else(Reaction::default, |k| self.key(k));
         }
-        if focused {
-            if let (Some(t), false) = (text, m.ctrl) {
-                self.forms.ml.search.insert(t);
-                self.ml_search_changed();
-                return redraw;
-            }
-            let Some(k) = k else {
-                return Reaction::default();
-            };
-            let e = &mut self.forms.ml.search;
-            match k {
-                Key::Escape if !e.text.is_empty() => *e = TextEdit::new("", false),
-                Key::Escape | Key::Tab => {
-                    if let Some(f) = self.ml_host_mut() {
-                        f.set_search_focus(false);
-                    }
-                }
-                Key::Left => e.left(m.shift),
-                Key::Right => e.right(m.shift),
-                Key::Home => e.home(m.shift),
-                Key::End => e.end(m.shift),
-                Key::Backspace => e.backspace(),
-                Key::Delete => e.delete(),
-                Key::Char('a') if m.ctrl => e.select_all(),
-                Key::Enter | Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
-                    return self.ml_list_key(k);
-                }
-                _ => return self.key(k),
-            }
-            self.ml_search_changed();
-            return redraw;
+        if let Some(target) = self.ml_search_focused() {
+            return self.ml_search_key(target, k, text);
         }
         match k {
             Some(Key::Char('f')) if m.ctrl => {
                 if self
-                    .ml_host_mut()
-                    .map(|f| f.set_search_focus(true))
+                    .ml_search_owner_mut()
+                    .map(|f| f.set_search_focus_for(SearchTarget::Table, true))
                     .is_some()
                 {
                     self.forms.ml.search.select_all();
@@ -2079,14 +2088,94 @@ impl FormWindow {
         }
     }
 
-    /// Text der Schnellsuche an das Formular und neu filtern.
+    /// BUG-119: Liste, deren Suchfeld in der Bibliothek den Eingabefokus hat (Tabelle oder
+    /// Baum).
+    pub(super) fn ml_search_focused(&self) -> Option<SearchTarget> {
+        self.ml_host()?
+            .focused_search()
+            .filter(|t| *t != SearchTarget::Playlist)
+    }
+
+    /// Hat im Hauptfenster ein Suchfeld der eingebetteten Bibliothek den Fokus (BUG-119)?
+    pub(super) fn ml_embedded_search(&self) -> bool {
+        self.ml_embedded() && self.ml_search_focused().is_some()
+    }
+
+    /// Formular, das den Zustand der Bibliothekssuchen hält: eingebettet das Hauptformular
+    /// (es gibt ihn an die eingebetteten weiter), sonst das Bibliotheksfenster (BUG-119).
+    fn ml_search_owner_mut(&mut self) -> Option<&mut jam_skin_engine::Form> {
+        if self.ml_embedded() {
+            Some(&mut self.form)
+        } else {
+            self.forms.library.as_mut().map(|p| &mut p.form)
+        }
+    }
+
+    /// Editor der Schnellsuche der Liste `t` (Tabelle bzw. Baum).
+    fn ml_search_edit(&mut self, t: SearchTarget) -> &mut TextEdit {
+        match t {
+            SearchTarget::Tree => &mut self.forms.ml.tree_search,
+            _ => &mut self.forms.ml.search,
+        }
+    }
+
+    /// Taste im Suchfeld der Tabelle bzw. des Baums (BUG-119: Esc leert nur dieses Feld).
+    pub(super) fn ml_search_key(
+        &mut self,
+        target: SearchTarget,
+        k: Option<Key>,
+        text: Option<&str>,
+    ) -> Reaction {
+        let redraw = Reaction {
+            redraw: true,
+            ..Reaction::default()
+        };
+        let m = self.modifiers;
+        if let (Some(t), false) = (text, m.ctrl) {
+            self.ml_search_edit(target).insert(t);
+            self.ml_search_changed_for(target);
+            return redraw;
+        }
+        let Some(k) = k else {
+            return Reaction::default();
+        };
+        let e = self.ml_search_edit(target);
+        match k {
+            Key::Escape if !e.text.is_empty() => *e = TextEdit::new("", false),
+            Key::Escape | Key::Tab => {
+                if let Some(f) = self.ml_search_owner_mut() {
+                    f.set_search_focus_for(target, false);
+                }
+            }
+            Key::Left => e.left(m.shift),
+            Key::Right => e.right(m.shift),
+            Key::Home => e.home(m.shift),
+            Key::End => e.end(m.shift),
+            Key::Backspace => e.backspace(),
+            Key::Delete => e.delete(),
+            Key::Char('a') if m.ctrl => e.select_all(),
+            Key::Enter | Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
+                return self.ml_list_key(k);
+            }
+            _ => return self.key(k),
+        }
+        self.ml_search_changed_for(target);
+        redraw
+    }
+
+    /// Text der Schnellsuche der Tabelle an das Formular und neu filtern.
+    #[cfg(test)]
     pub(super) fn ml_search_changed(&mut self) {
-        let (text, cursor) = (
-            self.forms.ml.search.text.clone(),
-            self.forms.ml.search.cursor,
-        );
-        if let Some(f) = self.ml_host_mut() {
-            f.set_search_text(&text, cursor);
+        self.ml_search_changed_for(SearchTarget::Table);
+    }
+
+    /// Text der Schnellsuche der Liste `t` (Tabelle bzw. Baum) an das Formular und neu
+    /// filtern (BUG-119).
+    pub(super) fn ml_search_changed_for(&mut self, t: SearchTarget) {
+        let e = self.ml_search_edit(t);
+        let (text, cursor) = (e.text.clone(), e.cursor);
+        if let Some(f) = self.ml_search_owner_mut() {
+            f.set_search_text_for(t, &text, cursor);
         }
         if let Some(p) = self.forms.library.as_mut() {
             p.generation += 1;
@@ -2096,17 +2185,26 @@ impl FormWindow {
     }
 
     /// Nach Mausereignissen: Suchtext des Formulars (z. B. nach `Cancel`) übernehmen.
-    fn ml_sync_search(&mut self) -> bool {
+    pub(super) fn ml_sync_search(&mut self) -> bool {
         let Some(f) = self.ml_host() else {
             return false;
         };
-        let text = f.quick_search().text.clone();
-        if text == self.forms.ml.search.text {
-            return false;
+        // BUG-119: Tabelle und Baum je für sich (z. B. nach `<Edit>.Cancel`)
+        let table = f.quick_search_for(SearchTarget::Table).text.clone();
+        let tree = f.quick_search_for(SearchTarget::Tree).text.clone();
+        let mut changed = false;
+        if table != self.forms.ml.search.text {
+            self.forms.ml.search = TextEdit::new(&table, false);
+            changed = true;
         }
-        self.forms.ml.search = TextEdit::new(&text, false);
-        self.update();
-        true
+        if tree != self.forms.ml.tree_search.text {
+            self.forms.ml.tree_search = TextEdit::new(&tree, false);
+            changed = true;
+        }
+        if changed {
+            self.update();
+        }
+        changed
     }
 
     /// Entfernen der Auswahl erfragen: im Reiter „Lesezeichen“ die Lesezeichen (BUG-102 –
@@ -2391,10 +2489,20 @@ impl FormWindow {
                 }
                 r.redraw = true;
             }
+            // BUG-119: Klick ins Suchfeld der Tabelle bzw. des Baums (Fokus setzt auch die
+            // Engine); `Playlist.QuickSearch` das der Playlist
             "MLTable.QuickSearch" => {
-                if let Some(f) = self.ml_host_mut() {
-                    r.redraw |= f.set_search_focus(true);
+                if let Some(f) = self.ml_search_owner_mut() {
+                    r.redraw |= f.set_search_focus_for(SearchTarget::Table, true);
                 }
+            }
+            "MLGroupingTree.QuickSearch" => {
+                if let Some(f) = self.ml_search_owner_mut() {
+                    r.redraw |= f.set_search_focus_for(SearchTarget::Tree, true);
+                }
+            }
+            "Playlist.QuickSearch" => {
+                r.redraw |= self.form.set_search_focus(true);
             }
             _ => return false,
         }
@@ -2780,12 +2888,19 @@ mod tests {
         let win = &mut fx.win;
         let (x, y, w, h) = testskin::ML_SEARCH;
         click(win, (x + w / 2, y + h / 2));
-        assert!(win.ml_form().unwrap().quick_search().focused);
+        // BUG-119: Feld der Tabelle (ohne Bindung im Bibliotheksformular)
+        let table = jam_skin_engine::SearchTarget::Table;
+        assert!(win.ml_form().unwrap().quick_search_for(table).focused);
         win.extra_key(ML_KEY, None, Some("riv"));
         rerender(win);
         assert_eq!(win.ml().view.rows.len(), 2);
         assert_eq!(info(win), "2 / 00:00:02:00 / 1.96 KB");
-        assert_eq!(win.ml_form().unwrap().quick_search().text, "riv");
+        assert_eq!(win.ml_form().unwrap().quick_search_for(table).text, "riv");
+        assert_eq!(
+            win.ml_form().unwrap().quick_search().text,
+            "",
+            "Playlist unberührt"
+        );
         win.extra_key(ML_KEY, Some(Key::Escape), None);
         rerender(win);
         assert_eq!(win.ml().view.rows.len(), 3);
@@ -4414,12 +4529,140 @@ mod tests {
             win.form
                 .docked_form_named("ml")
                 .unwrap()
-                .quick_search()
+                .quick_search_for(jam_skin_engine::SearchTarget::Table)
                 .text,
             "granite"
         );
+        // BUG-119: die Schnellsuche der Playlist bleibt leer
+        assert_eq!(win.form.quick_search().text, "");
         // Menü „Musikbibliothek“ klappt den Bereich „ml“
         win.run_menu_command("library");
         assert_eq!(win.form.docked_shown("ml"), Some(false));
+    }
+
+    /// BUG-119 (`skin-library.md` v0.5 §3e): Drei Suchfelder in der eingebetteten Bibliothek
+    /// (Tabelle ohne Bindung, `MLGroupingTree.QuickSearch`, `Playlist.QuickSearch`) filtern je
+    /// nur ihre Liste: Baum (mit Unterknoten bzw. oberem Eintrag; „(alle anzeigen)“ bleibt),
+    /// Tabelle (Statuszeile folgt), Playlist (ohne Treffer der Hinweis). Jedes Feld zeigt nur
+    /// seinen Text; `MLSearch.Cancel` (sichtbar nach `MLSearch.Text`) und Esc leeren nur das
+    /// eigene Feld.
+    #[test]
+    fn three_quick_searches_are_separate() {
+        use jam_skin_engine::SearchTarget;
+        let mut fx = fixture_skin(
+            "b119",
+            &[
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Delta"),
+                ("River Band", "Flow", "Rapids"),
+            ],
+            &testskin::acs5_three_searches(),
+            false,
+        );
+        let files = fx.files.clone();
+        let win = &mut fx.win;
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        assert!(win.ml_embedded());
+        win.dropped(files);
+        win.run_menu_command("ml.group:2");
+        win.update();
+        win.render(size).unwrap();
+        let ml = |win: &FormWindow| win.form.docked_form_named("ml").unwrap().clone();
+        let centre = |win: &FormWindow, name: &str| {
+            let r = ml(win).find(name).unwrap_or_else(|| panic!("{name}")).rect;
+            (r.x + r.w / 2, r.y + r.h / 2)
+        };
+        let press = |win: &mut FormWindow, (x, y): (i32, i32)| {
+            win.pointer(PointerEvent::Moved(x, y));
+            win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+            win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+            win.update();
+            win.render(size).unwrap();
+        };
+        let type_in = |win: &mut FormWindow, t: &str| {
+            win.text_key(None, Some(t));
+            win.update();
+            win.render(size).unwrap();
+        };
+        let tree = |win: &FormWindow| -> Vec<String> {
+            win.ml().view.tree.iter().map(|n| n.label.clone()).collect()
+        };
+        let shown = |win: &FormWindow| win.form.first_playlist_shown().unwrap();
+        assert_eq!(tree(win), ["River Band", "Flow", "Stone", "Rock"]);
+        assert_eq!(win.ml().view.rows.len(), 3);
+        assert_eq!(shown(win), (3, false));
+        // Baum: „riv“ → River Band mit Flow; Tabelle und Playlist unverändert
+        let p = centre(win, "MLTreeSearch");
+        press(win, p);
+        assert_eq!(win.form.focused_search(), Some(SearchTarget::Tree));
+        type_in(win, "riv");
+        assert_eq!(tree(win), ["River Band", "Flow"]);
+        assert_eq!(win.ml().view.rows.len(), 3, "Tabelle unverändert");
+        assert_eq!(shown(win), (3, false), "Playlist unverändert");
+        // Unterknoten trifft: „roc“ → Stone mit Rock
+        win.ml_search_key(SearchTarget::Tree, Some(Key::Escape), None);
+        type_in(win, "roc");
+        assert_eq!(tree(win), ["Stone", "Rock"]);
+        // Tabelle: „granite“ → eine Zeile, Statuszeile folgt; Baum behält seinen Text
+        let p = centre(win, "MLSearch");
+        press(win, p);
+        assert_eq!(win.form.focused_search(), Some(SearchTarget::Table));
+        assert!(
+            !ml(win).find("MLSearchX").unwrap().visible,
+            "✕ ohne Text verborgen"
+        );
+        type_in(win, "granite");
+        assert_eq!(win.ml().view.rows.len(), 1);
+        assert!(info(win).starts_with("1 / "), "{}", info(win));
+        assert_eq!(tree(win), ["Stone", "Rock"], "Baum unverändert");
+        assert_eq!(shown(win), (3, false), "Playlist unverändert");
+        assert!(
+            ml(win).find("MLSearchX").unwrap().visible,
+            "✕ bei Text sichtbar"
+        );
+        // Playlist: „zzz“ → keine Treffer, Hinweis; Tabelle und Baum unverändert
+        let p = centre(win, "MLPlSearch");
+        press(win, p);
+        assert_eq!(win.form.focused_search(), Some(SearchTarget::Playlist));
+        type_in(win, "zzz");
+        assert_eq!(shown(win), (0, true), "Hinweis „No results“");
+        assert_eq!(win.ml().view.rows.len(), 1);
+        assert_eq!(tree(win), ["Stone", "Rock"]);
+        // jedes Feld zeigt seinen Text
+        let f = ml(win);
+        let text = |n: &str| {
+            f.text_of(
+                f.nodes()
+                    .iter()
+                    .position(|x| x.name.as_deref() == Some(n))
+                    .unwrap(),
+            )
+        };
+        assert_eq!(text("MLTreeSearch").as_deref(), Some("roc"));
+        assert_eq!(text("MLSearch").as_deref(), Some("granite"));
+        assert_eq!(text("MLPlSearch").as_deref(), Some("zzz"));
+        // Esc leert nur die Playlist-Suche
+        win.text_key(Some(Key::Escape), None);
+        win.update();
+        win.render(size).unwrap();
+        assert_eq!(shown(win), (3, false));
+        assert_eq!(win.ml().view.rows.len(), 1, "Tabelle behält ihre Suche");
+        // ✕ leert nur die Tabellensuche
+        let p = centre(win, "MLSearchX");
+        press(win, p);
+        assert_eq!(win.ml().view.rows.len(), 3, "Tabelle wieder voll");
+        assert_eq!(tree(win), ["Stone", "Rock"], "Baum behält seine Suche");
+        // ohne Gruppierung: „(alle anzeigen)“ bleibt bei jeder Baumsuche
+        win.run_menu_command("ml.group:0");
+        win.update();
+        win.render(size).unwrap();
+        let all = tree(win)[0].clone();
+        let p = centre(win, "MLTreeSearch");
+        press(win, p);
+        win.ml_search_key(SearchTarget::Tree, Some(Key::Escape), None);
+        type_in(win, "xyz");
+        assert_eq!(tree(win), [all]);
     }
 }

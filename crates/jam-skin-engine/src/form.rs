@@ -58,7 +58,7 @@ pub use input::{HitTarget, MouseLook, PointerResponse, Tooltip};
 pub use menu_skin::{MenuRequest, PopupMenu, EXTRA_MENUS};
 pub use script_config::skin_config_path;
 pub use script_host::MouseButton;
-pub use search::QuickSearch;
+pub use search::{QuickSearch, SearchTarget};
 pub use visual::{
     equalizer_curve, peak_levels, preamp_line, SpectrumFrame, VisualInput, LEVEL_FALL,
 };
@@ -489,7 +489,12 @@ pub struct Form {
     /// Spektrumanzeigen (U4).
     visual: visual::VisualState,
     /// Schnellsuche der Playlist (V4).
-    quick_search: QuickSearch,
+    /// Schnellsuchen je Liste (BUG-119, [`SearchTarget`])
+    searches: [QuickSearch; 3],
+    /// BUG-116/124: Inhalt eines `LayoutScrollView` zählt nicht zur Mindestgröße und wird in
+    /// eigener Höhe angeordnet – nur in eigenen Fenstern des Skins
+    /// ([`Form::set_scroll_content_free`]); sonst wie vor BUG-116.
+    scroll_content_free: bool,
     /// Rückmeldung beim Ziehen in einer Playlist (F6a, BUG-031).
     pl_drag: Option<lists::PlDrag>,
     /// Bildlauf einer Bibliotheksliste durch eine `ScrollBar` des Skins (F6b, BUG-040)
@@ -645,9 +650,10 @@ impl<'a> FormLoader<'a> {
 }
 
 /// BUG-115 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“): Formulare aus
-/// `<forms>` mit `master` und eigener Layoutdatei, in Reihenfolge des Schemas. Ob ein
-/// Dock-Bereich sie zeigt, prüft der Aufrufer.
-pub fn skin_window_forms(skin: &Skin) -> Vec<String> {
+/// `<forms>` mit `master` und eigener Layoutdatei, in Reihenfolge des Schemas, als (Name,
+/// `master`). Ob ein Dock-Bereich sie zeigt bzw. ob es ein festes Formular ist, prüft der
+/// Aufrufer (BUG-122, v0.10).
+pub fn skin_window_forms(skin: &Skin) -> Vec<(String, String)> {
     let Some(schema) = load_schema(skin) else {
         return Vec::new();
     };
@@ -655,14 +661,19 @@ pub fn skin_window_forms(skin: &Skin) -> Vec<String> {
     schema
         .children_named("forms")
         .flat_map(|f| f.children_named("form"))
-        .filter(|f| f.get_attr("master").is_some_and(|m| !m.trim().is_empty()))
-        .filter_map(|f| f.get_attr("name"))
-        .filter(|n| {
+        .filter_map(|f| {
+            let master = f
+                .get_attr("master")
+                .map(str::trim)
+                .filter(|m| !m.is_empty())?;
+            Some((f.get_attr("name")?, master))
+        })
+        .filter(|(n, _)| {
             skin.resources
                 .iter()
                 .any(|r| r.kind == ResourceKind::Layout && stem(&r.name) == stem(n))
         })
-        .map(str::to_owned)
+        .map(|(n, m)| (n.to_owned(), m.to_owned()))
         .collect()
 }
 
@@ -814,6 +825,18 @@ impl Form {
             }
             None => Default::default(),
         };
+        // BUG-122: Fenster-Eigenschaften eigener Formulare auch aus dem Layout-Dokument, falls
+        // das Schema sie nicht nennt (`InitialVisible`, `RegisterInMenu`, `DisplayName`)
+        let mut form_props = form_props;
+        for p in props::properties(&prepared.0) {
+            let name = p.get_attr("name").unwrap_or_default();
+            let window_prop = ["InitialVisible", "RegisterInMenu", "DisplayName"]
+                .iter()
+                .any(|k| k.eq_ignore_ascii_case(name));
+            if window_prop && props::value(&form_props, name).is_none() {
+                form_props.push(p.clone());
+            }
+        }
         // Standardformulare des Players gelten immer als Formulare [UNBESTÄTIGT, Rückfrage 51]
         let mut form_names: Vec<String> = ["AIMPMainForm", "PlaylistFrame"]
             .iter()
@@ -878,7 +901,8 @@ impl Form {
             runtime: Default::default(),
             menu_props: schema.as_ref().and_then(menu_skin::menu_group),
             visual: Default::default(),
-            quick_search: QuickSearch::default(),
+            searches: Default::default(),
+            scroll_content_free: false,
             pl_drag: None,
             library_scroll: None,
             wave: Default::default(),
@@ -2056,8 +2080,8 @@ impl Form {
             } else if b.target_pin.eq_ignore_ascii_case("Action")
                 && self.is_search_cancel(&b.source, &b.source_pin)
             {
-                // Leeren nur, wenn es etwas zu leeren gibt (V4)
-                !self.quick_search.text.is_empty()
+                // Leeren nur, wenn es etwas zu leeren gibt (V4; BUG-119: im eigenen Feld)
+                self.search_named_has_text(&b.source)
             } else if b.target_pin.eq_ignore_ascii_case("Action")
                 && (b.source_pin.eq_ignore_ascii_case("Action")
                     || self.object_class(&b.source).is_some())
@@ -2749,10 +2773,21 @@ impl Form {
     /// BUG-116 (`skin-data-providers.md` v0.8): Ein `LayoutScrollView` trägt seinen Inhalt
     /// nicht bei (er wird gerollt).
     fn children_size(&self, i: usize) -> (i32, i32) {
-        if self.is_scroll_view(i) {
+        if self.scroll_content_free && self.is_scroll_view(i) {
             return (0, 0);
         }
         self.content_size(i)
+    }
+
+    /// BUG-116/124 (`skin-data-providers.md` v0.8): Für eigene Fenster des Skins zählt der
+    /// Inhalt eines `LayoutScrollView` nicht zur Mindest- bzw. Anfangsgröße und wird in eigener
+    /// Höhe angeordnet (gerollt). Hauptfenster und übrige Formulare bleiben wie vor BUG-116
+    /// (BUG-124: dort verschob die Regel die Anordnung). Gilt auch für eingebettete Formulare.
+    pub fn set_scroll_content_free(&mut self, on: bool) {
+        self.scroll_content_free = on;
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            d.form.set_scroll_content_free(on);
+        }
     }
 
     /// Platzbedarf der Kinder wie [`Form::children_size`], auch in einem `LayoutScrollView`
@@ -2922,7 +2957,7 @@ impl Form {
         sort_for_layout(&self.nodes, &mut items);
         let mut r = rect;
         // BUG-116: Inhalt eines `LayoutScrollView` in seiner eigenen Höhe (wird gerollt)
-        if self.is_scroll_view(i) {
+        if self.scroll_content_free && self.is_scroll_view(i) {
             r.h = r.h.max(self.content_size(i).1);
         }
         let mut clients = Vec::new();
@@ -3436,10 +3471,16 @@ impl Form {
     }
 
     /// Zeichnet Objekt `i` selbst (ohne Kinder) mit seiner Deckkraft `BlendingModeOpacity`
-    /// (BUG-117, `skin-text.md` v0.25: 0–255, Vorgabe 255; `BlendingMode` ≠ `bmNormal` wie
-    /// `bmNormal` [UNBESTÄTIGT]).
+    /// (BUG-117, `skin-text.md` v0.25: 0–255, Vorgabe 255). BUG-123 (v0.27): nur zusammen mit
+    /// einem `BlendingMode` ≠ `bmNormal`, dann vorerst als Deckkraft bei normaler Mischung
+    /// [UNBESTÄTIGT: Mischung je Modus]; ohne `BlendingMode` bzw. mit `bmNormal` ignoriert.
     fn paint_node(&self, i: usize, s: &mut Surface, clip: &Rect) {
-        let alpha = props::value(&self.nodes[i].properties, "BlendingModeOpacity")
+        let props = &self.nodes[i].properties;
+        let mode = props::value(props, "BlendingMode")
+            .map(str::trim)
+            .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("bmNormal"));
+        let alpha = mode
+            .and_then(|_| props::value(props, "BlendingModeOpacity"))
             .and_then(props::parse_int)
             .map_or(255, |v| v.clamp(0, 255) as u8);
         match alpha {
@@ -3515,6 +3556,8 @@ impl Form {
             // Einfügelinie und Anzahl beim Ziehen (F6a, BUG-031)
             if self.is_playlist(i) {
                 self.render_playlist_drag(i, s, clip);
+                // BUG-119: Schnellsuche ohne Treffer
+                self.render_playlist_no_results(i, s, clip);
             }
         }
         // Text (`skin-text.md` §6): Schatten unter dem Text
@@ -3554,7 +3597,7 @@ impl Form {
                 None => text::draw_mask(s, &t.mask, t.color, clip),
             }
         }
-        if self.is_search_edit(i) && self.quick_search.focused {
+        if self.is_search_edit(i) && self.quick_search_for(self.search_target_of(i)).focused {
             self.render_search_caret(i, s, clip);
         }
         // TextDisplay mit 2 Einzelbildern: keine Abdeckung mit Bild 2 (`skin-text.md` §6 laut
@@ -3942,7 +3985,7 @@ impl Form {
         // `skin-list-controls.md` §2.1: leeres Suchfeld zeigt den Hinweistext (`english`),
         // mit Eingabefokus nichts (nur die Schreibmarke); sonst den Suchtext (§3.8, V4)
         if n.class.eq_ignore_ascii_case("SearchEdit") {
-            let q = &self.quick_search;
+            let q = self.quick_search_for(self.search_target_of(i));
             return match (q.text.is_empty(), q.focused) {
                 (true, false) => Some(crate::uitext::ui_texts().search_hint.clone()),
                 (true, true) => None,
@@ -4131,7 +4174,11 @@ impl Form {
                 .and_then(VAlign::parse)
                 .unwrap_or(VAlign::Center)
         };
-        let hint_shown = search && self.quick_search.text.is_empty();
+        let hint_shown = search
+            && self
+                .quick_search_for(self.search_target_of(i))
+                .text
+                .is_empty();
         if hint_shown {
             // Hinweistext: `HintTextColor`, wenn sein Alpha > 0 ist, sonst die Schriftfarbe
             // (§2.2); Alpha wirkt als Deckkraft

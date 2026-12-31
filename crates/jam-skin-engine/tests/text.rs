@@ -571,7 +571,9 @@ fn case4_localized_caption() {
     assert_eq!(f2.text_of(node(&f2, "B")), None);
 }
 
-/// Testfall 5: Schriftsuche – Ersatz für `Segoe UI`, eingebettete Familie vor allem anderen.
+/// Testfall 5: Schriftsuche – eingebettete Familie vor allem anderen; Ersatz für `Segoe UI`
+/// ist seit BUG-120 (`skin-text.md` v0.26) die mitgelieferte Selawik (vorher Liberation Sans,
+/// das breiter läuft und M5-Beschriftungen abschnitt), übrige Familien bleiben bei Liberation.
 #[test]
 fn case5_font_lookup() {
     let s = skin(
@@ -586,13 +588,21 @@ fn case5_font_lookup() {
     assert_eq!(m.file.origin, "whatever.ttf");
     // fett gewünscht, kein fetter Schnitt: künstlich
     assert!(db.find("FOO", true, false).unwrap().synthetic_bold);
+    // BUG-120: Segoe UI je Gewicht → Selawik (ins Programm gebunden, ohne Systemschriften)
+    for (fam, bold, file) in [
+        ("Segoe UI", false, "selawk.ttf"),
+        ("Segoe UI Light", false, "selawkl.ttf"),
+        ("Segoe UI Semilight", false, "selawksl.ttf"),
+        ("Segoe UI Semibold", false, "selawksb.ttf"),
+        ("Segoe UI Bold", false, "selawkb.ttf"),
+        ("Segoe UI", true, "selawkb.ttf"),
+    ] {
+        let m = db.find(fam, bold, false).unwrap();
+        assert_eq!(m.file.origin, file, "{fam} fett={bold}");
+        assert!(!m.synthetic_bold);
+    }
+    assert!(db.find("Segoe UI", false, true).unwrap().synthetic_italic);
     if fonts_present(&[LIBERATION]) {
-        let m = db.find("Segoe UI", false, false).unwrap();
-        assert!(
-            m.file.origin.contains("LiberationSans-Regular"),
-            "{}",
-            m.file.origin
-        );
         let m = db.find("Arial", true, false).unwrap();
         assert!(
             m.file.origin.contains("LiberationSans-Bold"),
@@ -2812,14 +2822,12 @@ fn stars_fall_back_to_system_font() {
 
 /// `skin-list-controls.md` v0.10 §2.4/§2.2: Das SearchEdit findet keine eingebetteten
 /// Schriften. `Segoe UI` (hier synthetisch eingebettet) wird über die Ersatzschrift zu
-/// Liberation Sans, Height 16 → ppem 14. Der Hinweistext wird mit „…“ gekürzt: 83 →
-/// `Quick sea…`, 152 → `Quick search`, 45 → `Qui…`. Eine TextDisplay mit derselben Schrift
-/// nutzt die eingebettete (synthetisch: ppem 16).
+/// Selawik (BUG-120; vorher Liberation Sans mit festen Breiten 83/152/45). Der Hinweistext
+/// passt in seine eigene Breite und wird einen Pixel schmaler mit „…“ gekürzt, ganz schmal
+/// bis auf „Qui…“. Eine TextDisplay mit derselben Schrift nutzt die eingebettete
+/// (synthetisch: ppem 16).
 #[test]
 fn search_edit_ignores_embedded_fonts() {
-    if !fonts_present(&[LIBERATION]) {
-        return;
-    }
     let segoe = [("Name", "Segoe UI"), ("Height", "16"), ("Color", "-1")];
     let run = |w: i32| {
         let doc = form_doc(vec![
@@ -2842,20 +2850,20 @@ fn search_edit_ignores_embedded_fonts() {
         let (_, t) = f.text_layout(node(&f, "T")).unwrap();
         (txt, l, t)
     };
-    let (txt, l, t) = run(83);
-    assert_eq!(txt, "Quick sea\u{2026}");
-    assert_eq!(l.ppem, 14);
-    assert!(l.measure <= 83);
-    // gasp von Liberation Sans bei ppem 14: ungeglättet
-    assert!(!graded(&l));
+    let (txt, l, t) = run(300);
+    assert_eq!(txt, "Quick search");
+    assert_eq!(l.font_origin, "selawk.ttf", "Ersatz Selawik");
     // eingebettete synthetische Schrift (win 800 + 200 bei upem 1000): ppem 16; `H` vorhanden
     assert_eq!(t.ppem, 16);
     assert_eq!(t.advance, 2 * 10);
-    let (txt, l, _) = run(152);
-    assert_eq!(txt, "Quick search");
-    assert_eq!(l.ppem, 14);
-    let (txt, l, _) = run(45);
-    assert_eq!(txt, "Qui\u{2026}");
+    let full = l.measure;
+    let (txt, _, _) = run(full);
+    assert_eq!(txt, "Quick search", "passt in M = {full}");
+    let (txt, l, _) = run(full - 1);
+    assert!(txt.ends_with('\u{2026}') && txt != "Quick search", "{txt}");
+    assert!(l.measure < full);
+    let (txt, l, _) = run(l.measure.min(45));
+    assert!(txt.ends_with('\u{2026}'), "{txt}");
     assert!(l.measure <= 45);
 }
 
@@ -3051,40 +3059,61 @@ fn private_use_in_own_font_drawn() {
     assert_eq!((ink.w, ink.h), (8, 14), "{ink:?}");
 }
 
-/// BUG-117 (`skin-text.md` v0.25): `BlendingModeOpacity` = Deckkraft des ganzen Elements.
-/// Schwarze Fläche mit 10 über Weiß → 255 − 10 = 245 (fast unsichtbar); ohne Angabe bzw. 255
-/// voll, 0 unsichtbar. Gilt auch für Text (M5: großes Symbol mit 10).
+/// BUG-117 (`skin-text.md` v0.25), berichtigt durch BUG-123 (v0.27): `BlendingModeOpacity`
+/// wirkt nur zusammen mit einem `BlendingMode` ≠ `bmNormal` (hier `bmScreen`), dann als
+/// Deckkraft des ganzen Elements: schwarze Fläche mit 10 über Weiß → 255 − 10 = 245, 255 voll,
+/// 0 unsichtbar. Ohne `BlendingMode` bzw. mit `bmNormal` wird sie ignoriert (M5-Hauptfenster:
+/// Fortschrittsleisten mit 0/10 ohne Modus sind sichtbar). Gilt auch für Text.
 #[test]
 fn blending_mode_opacity() {
-    let panel = |name: &str, x: i32, opacity: Option<&str>| {
+    let panel = |name: &str, x: i32, opacity: Option<&str>, mode: Option<&str>| {
         let mut props = vec![nested("Color", vec![prop("Value", "4278190080")])];
         if let Some(o) = opacity {
             props.push(prop("BlendingModeOpacity", o));
+        }
+        if let Some(m) = mode {
+            props.push(prop("BlendingMode", m));
         }
         control("Panel", name, (x, 0, 20, 20), props)
     };
     let white = control(
         "Panel",
         "W",
-        (0, 0, 80, 20),
+        (0, 0, 140, 20),
         vec![nested("Color", vec![prop("Value", "4294967295")])],
     );
+    let screen = Some("bmScreen");
     let doc = form_doc(vec![
         white,
-        panel("P10", 0, Some("10")),
-        panel("P255", 20, Some("255")),
-        panel("P0", 40, Some("0")),
-        panel("Pdef", 60, None),
+        panel("P10", 0, Some("10"), screen),
+        panel("P255", 20, Some("255"), screen),
+        panel("P0", 40, Some("0"), screen),
+        panel("Pdef", 60, None, screen),
+        // BUG-123: ohne Modus bzw. `bmNormal` ignoriert
+        panel("N10", 80, Some("10"), None),
+        panel("N0", 100, Some("0"), None),
+        panel("Normal0", 120, Some("0"), Some("bmNormal")),
     ]);
-    let (_, s) = load(&skin(doc, vec![], vec![]), (80, 20));
+    let (_, s) = load(&skin(doc, vec![], vec![]), (140, 20));
     assert_eq!(pixel(&s, 10, 10), [245, 245, 245, 255], "Deckkraft 10");
     assert_eq!(pixel(&s, 30, 10), [0, 0, 0, 255]);
     assert_eq!(pixel(&s, 50, 10), [255, 255, 255, 255], "Deckkraft 0");
     assert_eq!(pixel(&s, 70, 10), [0, 0, 0, 255], "Vorgabe 255");
+    assert_eq!(
+        pixel(&s, 90, 10),
+        [0, 0, 0, 255],
+        "ohne Modus: 10 ignoriert"
+    );
+    assert_eq!(
+        pixel(&s, 110, 10),
+        [0, 0, 0, 255],
+        "ohne Modus: 0 ignoriert"
+    );
+    assert_eq!(pixel(&s, 130, 10), [0, 0, 0, 255], "bmNormal: ignoriert");
     if !fonts_present(&[DEJAVU]) {
         return;
     }
-    // Text mit Deckkraft 10: dunkelster Pixel fast weiß
+    // Text mit Deckkraft 10 (`bmScreen`): dunkelster Pixel fast weiß
     let doc = form_doc(vec![
         control(
             "Panel",
@@ -3099,6 +3128,7 @@ fn blending_mode_opacity() {
             vec![
                 prop("Template", "HH"),
                 prop("BlendingModeOpacity", "10"),
+                prop("BlendingMode", "bmScreen"),
                 font(
                     "Font",
                     &[

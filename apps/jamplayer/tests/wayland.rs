@@ -1722,3 +1722,53 @@ fn wayland_filter_dropdown_and_skin_window() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
+
+/// BUG-122 (`skin-data-providers.md` v0.10) unter Wayland: Mit einem Muster-Skin, der neben
+/// `opt` auch `DropWheel`, ein Formular ohne `master`, `LyricsTRY` (`master="TrayControl"`),
+/// `VisualizationFrame` (`InitialVisible` False) und `EQ1` hat, öffnet der Start genau zwei
+/// Fenster: Hauptfenster und „Skin Settings“.
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston)"]
+fn wayland_start_opens_only_proper_skin_windows() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("test-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-b122-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_skin_forms_more()).unwrap();
+    let session = dir.join("sitzung.json");
+    jam_session::state::SessionState::default()
+        .save(&session)
+        .unwrap();
+    let (log, exited) = run_commands_logged(
+        &dir,
+        "start",
+        &skin,
+        &session,
+        "wait;wait;wait;sleep:1500;wait",
+        // „Skin Settings“ offen (alle eigenen Fenster entstehen im selben Abgleich)
+        &|l| l.contains("set_title(\"Skin Settings"),
+    );
+    let toplevels = sent(&log, ".get_toplevel(");
+    let titles: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("-> ") && l.contains(".set_title("))
+        .collect();
+    eprintln!("test-wayland: Start: {toplevels} Fenster, Titel {titles:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!exited && !log.contains("Protocol error"), "beendet");
+    assert_eq!(toplevels, 2, "Hauptfenster und Skin Settings: {titles:?}");
+    assert!(titles.iter().any(|t| t.contains("Skin Settings")));
+    for name in [
+        "DropWheel",
+        "NoMaster",
+        "LyricsTRY",
+        "VisualizationFrame",
+        "EQ1",
+    ] {
+        assert!(!titles.iter().any(|t| t.contains(name)), "{name} offen");
+    }
+}

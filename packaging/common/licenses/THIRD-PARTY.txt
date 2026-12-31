@@ -20,3 +20,14 @@ JamPlayer-Quelltexts (https://github.com/Blacki73/JamPlayer). JamPlayer verände
 Bibliotheken nicht.
 
 Der vollständige Lizenztext steht in der Datei MPL-2.0 neben dieser Datei.
+
+
+JamPlayer – eingebundene Schrift Selawik (SIL Open Font License 1.1)
+====================================================================
+
+Die Programme `jamplayer` und `jam-skin-editor` enthalten, in ausführbarer Form
+hineingebunden, die Schrift Selawik (Light, Semilight, Regular, Semibold, Bold;
+Copyright 2015 Microsoft Corporation) als Ersatz für Segoe UI in Skins (skin-text.md v0.26).
+Sie steht unter der SIL Open Font License, Version 1.1; der Lizenztext liegt als Datei
+OFL-1.1-Selawik neben dieser Datei. Quelle der Schriftdateien: assets/fonts/selawik/ im
+JamPlayer-Quelltext; JamPlayer verändert sie nicht.

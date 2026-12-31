@@ -380,6 +380,7 @@ ml.col.rating = Bewertung
 ml.col.user_rating = Eigene Bewertung
 ml.col.last_played = Zuletzt gespielt
 skin.search_hint = Schnellsuche
+skin.no_results = Keine Treffer für die Suche
 ml.menu.play = Abspielen
 ml.menu.add = Zur Playlist hinzufügen
 ml.menu.info = Dateiinfo

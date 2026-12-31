@@ -1337,3 +1337,42 @@ Vorlage:
 - **BUG-123 – M5: Fortschrittsleiste im Hauptfenster verschwunden (Rückschritt durch BUG-117):** `SeekBar` mit `BlendingModeOpacity` 0/10 ohne `BlendingMode` wird seit N6 durchsichtig gezeichnet. Berichtigung skin-text.md v0.27: Deckkraft nur bei `BlendingMode` ≠ `bmNormal`.
 - **BUG-124 – M5: Visualisierung im Hauptfenster zu tief:** Meldung Projektinhaber. Verdacht: Rückschritt durch BUG-116 (ScrollView zählt nicht mehr zur Mindestgröße) oder BUG-123-Ursache [UNBESTÄTIGT]; mit Stand vor N6 vergleichen.
   **Nachtrag 2 (Spec-Team, Referenz):** Im Original öffnet ein **Rechtsklick auf das Cover/die runde bzw. eckige Fläche im M5-Hauptfenster** das Visualisierungsfenster: Bindung `<link Source="VisualizationFrame" SourcePin="Visible" TargetPin="ContextMenu"/>` an `CoverArtDisplay` und den Panels `ROUNDED`/`CIRCLE`. Referenzfoto: Quadrat 286×286 mit Logo (keine Wiedergabe), mittig über dem Hauptfenster. Regel: `<Formular>.Visible` → `ContextMenu` = Rechtsklick schaltet das Fenster um (statt eines Menüs). In JamPlayer bewirkt der Rechtsklick aufs Cover nichts; dafür war das Fenster beim Projektinhaber offen. Das Fenster selbst ist also gewollt, nur Öffnen/Startzustand prüfen.
+
+## BUG-119 – Schnellsuchen nicht getrennt (M5)
+
+**Gemeldet:** Prüfliste 0.14.3, dritte Runde. **Status:** behoben in 0.14.3 (t143-n9).
+**Befund (Stand vor t143-n9):** Jedes Formular hatte genau einen Suchzustand, der an alle eingebetteten und abgedockten Formulare weitergegeben wurde. Im Hauptfenster zeigten darum alle `SearchEdit` (auch die der eingebetteten Bibliothek) denselben Text, und er filterte die Playlist; die Bibliothek führte daneben einen eigenen Text für die Tabelle, der über denselben Zustand mit dem der Playlist vermischt wurde (eingebettet: Eingaben in ein Feld unter der Tabelle landeten in der Playlist-Suche). Der Gruppierungsbaum wurde nie gefiltert. Die Bindung `<Liste>.QuickSearch` wurde nicht ausgewertet (nur `MLTable.QuickSearch` als Aktion, die den Fokus setzte).
+**Lösung:** Suchzustand je Liste (`SearchTarget`: Playlist, `MLTable`, `MLGroupingTree`; aus der Bindung `<Liste>.QuickSearch` → `Action` des Felds, nach Name, `link` oder Klasse; ohne Bindung die Tabelle im Formular der Bibliothek ohne Playlist, sonst die Playlist). Mehrere Felder derselben Liste teilen den Text. Klick ins Feld setzt den Fokus auf seine Liste, Tasten gehen an deren Editor (Hauptfenster, eingebettete Bibliothek, Bibliotheksfenster); Esc und `<Edit>.Cancel` leeren nur das eigene Feld; `<Edit>.Text`/`Cancel` folgen dem eigenen Feld. Baum: Einträge, deren Beschriftung den Text enthält, mit ihren Unterknoten bzw. ihrem oberen Eintrag; „(alle anzeigen)“ bleibt. Tabelle wie bisher (Statuszeile folgt). Playlist: ohne Treffer mittig oben „No results matching search query“ (übersetzt, `skin.no_results`) [Vorschläge, Rückfrage 555].
+**Tests:** `mlwin.rs` `three_quick_searches_are_separate` (neu: Muster-Skin `acs5_three_searches` mit drei Feldern und ✕), `quick_search_filters` und `embedded_library_found_by_controls` (angepasst: Zustand der Tabelle statt der Playlist).
+
+## BUG-120 – Segoe UI wird durch Liberation Sans ersetzt
+
+**Gemeldet:** Prüfliste 0.14.3, dritte Runde. **Status:** behoben in 0.14.3 (t143-n9).
+**Lösung (skin-text.md v0.26):** Selawik (Light, Semilight, Regular, Semibold, Bold) ist ins Programm gebunden und ersetzt `Segoe UI`, `… Light`, `… Semilight`, `… Semibold`, `… Bold` (fett → Bold, kursiv künstlich) nach eingebetteten und installierten Schriften und der Ersatztabelle für Tahoma, vor Liberation Sans. .deb und AppImage beider Programme liefern den Lizenztext (`OFL-1.1-Selawik`, Eintrag in `copyright` bzw. `THIRD-PARTY`), `check-dist` prüft ihn. Messung „SKIN SETTINGS“ in Segoe UI Semibold, Height 13: Selawik Semibold Textmaß 79 (gezeichnet 76) Pixel, vorher Liberation Sans 93 (90).
+**Tests:** `text.rs` `case5_font_lookup` und `search_edit_ignores_embedded_fonts` (angepasst: Selawik je Gewicht statt Liberation Sans; Kürzung relativ zur eigenen Breite statt fester Breiten).
+
+## BUG-121 – „Equalizer“ zweimal im Hauptmenü (M5)
+
+**Status:** behoben in 0.14.3 (t143-n9).
+**Lösung (skin-data-providers.md v0.9):** Ein eigenes Fenster mit `RegisterInMenu` True und `DisplayName` `@Lng:16;` (Equalizer), `@Lng:2;` (Musikbibliothek) bzw. „Information Box“ ersetzt den festen Eintrag des Hauptmenüs (gleicher Text und Platz, Haken = Fenster sichtbar, Befehl schaltet das Skin-Formular) und erscheint nicht zusätzlich. `@Lng:3;`, `@Lng:8;`, `@Lng:43;` haben im Hauptmenü keinen festen Fenstereintrag und bleiben eigene Einträge. `pmEqualizer` und „Equalizer-Einstellungen ▸“ bleiben.
+**Tests:** `skinforms.rs` `skin_equalizer_replaces_fixed_menu_entry` (neu).
+
+## BUG-122 – Unabhängiges rechteckiges Fenster (M5)
+
+**Status:** behoben in 0.14.3 (t143-n9).
+**Befund:** Seit t143-n6 waren eigene Fenster ohne `InitialVisible` beim ersten Start sichtbar; `InitialVisible` wurde nur aus dem Schema gelesen. Steht es (wie möglicherweise bei M5 `VisualizationFrame`) im Layout-Dokument, galt das Fenster als sichtbar – und dieser Zustand wurde beim Beenden je Skin gespeichert, sodass es danach auch ohne den Fehler offen blieb (gespeicherter Zustand hat Vorrang). `DropWheel`, `LyricsTRY` (`master="TrayControl"`) wurden wie Fenster des Hauptfensters behandelt; ein Rechtsklick auf das Cover (`VisualizationFrame.Visible` → `ContextMenu`) tat nichts.
+**Lösung (skin-data-providers.md v0.10):** Feste Formulare (`DropWheel`, `QFI`, `TrayControl(Flow)`, `InfoBoxWindow`, `EqualizerFrame`, `MusicLibraryFrame`, `PlaylistFrame`) und Formulare ohne `master` sind keine eigenen Fenster. Formulare, deren `master` nicht das Hauptfenster ist, sind beim Start zu und nur sichtbar, solange ihr Master sichtbar ist (Equalizer, Bibliothek, Infobox, Tray-Steuerung, ein anderes eigenes Fenster). `InitialVisible`, `RegisterInMenu`, `DisplayName` auch aus dem Layout-Dokument, wenn das Schema sie nicht nennt. `<Formular>.Visible` als `ContextMenu` eines Elements: Rechtsklick schaltet das Fenster um, kein Menü. Ein früher gespeichertes „offen“ gilt weiter; einmal schließen genügt.
+**Tests:** `skinforms.rs` `only_proper_skin_windows_at_start`, `right_click_on_cover_toggles_visualization_frame` (neu: Muster-Skin `acs5_skin_forms_more`; Größe 286 × 286, Inhalt bei 13/13); `wayland.rs` `wayland_start_opens_only_proper_skin_windows` (neu: beim Start nur Hauptfenster und „Skin Settings“).
+
+## BUG-123 – Fortschrittsleiste im M5-Hauptfenster verschwunden
+
+**Status:** behoben in 0.14.3 (t143-n9).
+**Lösung (skin-text.md v0.27):** `BlendingModeOpacity` wirkt nur mit einem `BlendingMode` ≠ `bmNormal` (vorerst als Deckkraft bei normaler Mischung); ohne Modus bzw. mit `bmNormal` wird sie ignoriert.
+**Tests:** `text.rs` `blending_mode_opacity` (angepasst: Deckkraft nur mit `bmScreen`, ohne Modus und mit `bmNormal` voll deckend); Muster-Skin `acs5_skin_window` (Fläche mit Deckkraft 10 jetzt mit `bmScreen`).
+
+## BUG-124 – Visualisierung im M5-Hauptfenster zu tief
+
+**Status:** Rückschritt-Quelle beseitigt in 0.14.3 (t143-n9) [UNBESTÄTIGT mit echtem M5, Rückfrage 557].
+**Befund:** Die Regel aus BUG-116 (Inhalt eines `LayoutScrollView` zählt nicht zur Mindestgröße, Inhalt in eigener Höhe angeordnet) galt seit t143-n6 für alle Formulare, also auch für das Hauptfenster und seine eingebetteten Formulare: Enthält ein Hauptfenster-Layout einen `LayoutScrollView`, sanken seine Mindestgröße und die Höhe der umgebenden Container, und Elemente darunter rückten an andere Stellen (Muster-Skin: `skinwin_b116.rs`, ohne die Regel 1100 statt 394 Pixel Inhalt in der Mindestgröße). Ob das M5-Hauptfenster einen `LayoutScrollView` enthält, ist hier nicht zu sehen. Eine zweite mögliche Lesart ist der Inhalt von `VisualizationFrame` (BUG-122): Dessen Anfangsgröße ist die Mindestgröße (13 + 260 + 13), der Inhalt liegt bei (13, 13) – geprüft im Muster-Skin.
+**Lösung:** Die Regel gilt nur noch für eigene Fenster des Skins (`Form::set_scroll_content_free`, gesetzt beim Laden der eigenen Fenster); Hauptfenster und übrige Formulare ordnen wieder wie vor t143-n6 an.
+**Tests:** `skinwin_b116.rs` `scroll_view_content_not_in_initial_size` (angepasst: ohne Einschalten zählt der Inhalt wie vor BUG-116, eingeschaltet 314 × 526); `skinforms.rs` `right_click_on_cover_toggles_visualization_frame` (Lage des Inhalts).

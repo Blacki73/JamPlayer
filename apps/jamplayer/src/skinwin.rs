@@ -864,6 +864,19 @@ impl ActionHandler for Handler {
                         return true;
                     }
                 }
+                // BUG-119: Klick ins Suchfeld des Baums bzw. der Playlist
+                // (`<Liste>.QuickSearch`; `MLTable.QuickSearch` steht in `ML_ACTIONS`)
+                if let Some((list, pin)) = name.rsplit_once('.') {
+                    let canonical = match jam_skin_engine::SearchTarget::of_list(list) {
+                        Some(jam_skin_engine::SearchTarget::Tree) => "MLGroupingTree.QuickSearch",
+                        Some(jam_skin_engine::SearchTarget::Playlist) => "Playlist.QuickSearch",
+                        _ => "",
+                    };
+                    if !canonical.is_empty() && pin.trim().eq_ignore_ascii_case("QuickSearch") {
+                        self.0.push(Command::Action(canonical.to_owned()));
+                        return true;
+                    }
+                }
                 // H5d: `<Formular>.Visible`/`.Pin` als Fensterbefehl (ACS4, `winvis`)
                 if winvis::is_window_command(name) {
                     self.0.push(Command::Action(name.to_owned()));
@@ -2088,7 +2101,9 @@ impl WindowContent for FormWindow {
         // N0: `ScrollBar` der eingebetteten Bibliothek
         let ml_scrolled = self.ml_embedded_scroll();
         // Schnellsuche und Visualisierung (V4)
-        let search = self.sync_search() | ml_scrolled;
+        // BUG-119: Suchen der eingebetteten Bibliothek (z. B. nach `<Edit>.Cancel`)
+        let ml_search = self.ml_embedded() && self.ml_sync_search();
+        let search = self.sync_search() | ml_scrolled | ml_search;
         self.visual_mode_changed(resp.visual_mode);
         // Ablösen (U6): Ziehen an einer freien Fläche des eingebetteten Formulars
         if let PointerEvent::Pressed(x, y, PointerButton::Left) = event {
@@ -2449,7 +2464,8 @@ impl WindowContent for FormWindow {
     }
 
     fn wants_text(&self) -> bool {
-        self.menu.is_none() && (self.filter_open_now() || self.search_focused())
+        self.menu.is_none()
+            && (self.filter_open_now() || self.search_focused() || self.ml_embedded_search())
     }
 
     fn text_key(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
@@ -2458,6 +2474,16 @@ impl WindowContent for FormWindow {
             return self.filter_key(k, text);
         }
         let qfi = self.qfi_key();
+        // BUG-119: Suchfeld der eingebetteten Bibliothek (Tabelle bzw. Baum)
+        if let Some(t) = self
+            .ml_embedded_search()
+            .then(|| self.ml_search_focused())
+            .flatten()
+        {
+            let mut r = self.ml_search_key(t, k, text);
+            r.redraw |= qfi;
+            return r;
+        }
         let mut r = if self.wants_text() {
             self.search_key(k, text)
         } else {
