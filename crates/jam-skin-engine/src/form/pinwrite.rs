@@ -118,10 +118,7 @@ impl Form {
                 None => current.as_int() + 1,
             };
             self.scripts_log(format!("Pin „{source}.{pin}“ ← {new}"));
-            self.update_providers(|p| {
-                p.set_position(&source, new);
-            });
-            self.note_counter_change(&source);
+            self.write_counter(&source, new);
             return Some(true);
         }
         let target = self.pin_target(&source)?;
@@ -171,12 +168,63 @@ impl Form {
 
     /// Ist `source.pin` die `Position` eines Zählers des Skins (`LogicalOperatorCounter`,
     /// `ScriptableOperatorCounter` ohne Binding auf `Position`)?
+    /// `Position` eines Zählers des Skins. BUG-118: auch mit Binding auf `Position`
+    /// (`ScriptableOperatorCounter`, M5) – vorher wurde das Schreiben dort übergangen.
     fn is_counter_position(&self, source: &str, pin: &str) -> bool {
         pin.trim().eq_ignore_ascii_case("Position")
-            && self.skin_provider(source.trim()).is_some_and(|p| {
-                matches!(p.state, crate::providers::ProviderState::Counter { .. })
-                    && !(p.is_scriptable() && p.input("Position").is_some())
+            && self
+                .skin_provider(source.trim())
+                .is_some_and(|p| matches!(p.state, crate::providers::ProviderState::Counter { .. }))
+    }
+
+    /// Wert der Quelle des Bindings auf `Position` eines Zählers (`None` ohne Binding).
+    pub(super) fn counter_source_value(&self, name: &str) -> Option<i64> {
+        let p = self.skin_provider(name)?;
+        if !(p.is_scriptable() && p.input("Position").is_some()) {
+            return None;
+        }
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        Some(self.provider_input(p, "Position", &snapshot, 0)?.as_int())
+    }
+
+    /// BUG-118: Gebundene Zähler, deren Quelle sich seit dem Schreiben geändert hat, folgen
+    /// wieder der Quelle (die geschriebene Position verfällt).
+    pub(super) fn release_held_counters(&mut self) {
+        let held: Vec<(String, i64)> = self
+            .providers
+            .iter()
+            .filter_map(|p| match p.state {
+                crate::providers::ProviderState::Counter {
+                    held: Some(h),
+                    module,
+                    ..
+                } => Some((p.name.clone(), h.rem_euclid(module))),
+                _ => None,
             })
+            .collect();
+        for (name, h) in held {
+            let module = match self.providers.get(&name).map(|p| &p.state) {
+                Some(crate::providers::ProviderState::Counter { module, .. }) => *module,
+                _ => continue,
+            };
+            let now = self
+                .counter_source_value(&name)
+                .map(|v| v.rem_euclid(module));
+            if now != Some(h) {
+                self.providers.hold(&name, None);
+            }
+        }
+    }
+
+    /// Position `v` eines Zählers schreiben (BUG-118: bei gebundenem Zähler mit dem jetzigen
+    /// Wert der Quelle) und für die übrigen Formulare merken.
+    pub(super) fn write_counter(&mut self, name: &str, v: i64) {
+        let src = self.counter_source_value(name);
+        self.update_providers(|p| {
+            p.set_position(name, v);
+            p.hold(name, src);
+        });
+        self.note_counter_change(name);
     }
 
     /// Befehls-Pin `pin` des Elements bzw. Formulars `source`.
@@ -249,10 +297,7 @@ impl Form {
             let source = source.trim().to_owned();
             let v = value.as_int();
             self.scripts_log(format!("Pin „{source}.Position“ ← {v}"));
-            self.update_providers(|p| {
-                p.set_position(&source, v);
-            });
-            self.note_counter_change(&source);
+            self.write_counter(&source, v);
             return true;
         }
         if let Some(k) = self.local_index(source) {

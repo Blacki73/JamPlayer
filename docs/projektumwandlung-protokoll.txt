@@ -6478,3 +6478,21 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             private_use_without_font_draws_nothing, private_use_in_own_font_drawn,
             blending_mode_opacity, ui_menus.rs item_colors_over_texture_and_smooth_corners.
 2026-12-31 Spec-Team: N6 übernommen. M5 „Skin Settings“: 314×526 mittig, Symbole unsichtbar wie in der Referenz, Farbschema-Menü wie Referenz. Neu BUG-118: Knöpfe im ScrollView reagieren nicht, Menüwahl „Dark“ wirkte nicht.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N7 (t143-n7 ab 519798f, BUG-118). Muster-Skin
+            nach der beschriebenen M5-Struktur (Zusatzfenster, LayoutContainer31 ›
+            LayoutScrollView › Block › Panel › Radioknopf anchors 0,0,1,1 mit Accessibility/
+            Action/State an ThemeController.Position, Beschriftung, Leiste): mit
+            LogicalOperatorCounter wirken Klicks, auch nach dem Rollen und per XTEST; das
+            Farbschema-Menü per XTEST unter Xvfb ebenso (Testumgebung nicht die Ursache).
+            Ursache der Fehlerbilder bei gebundenem ScriptableOperatorCounter: Schreiben in
+            dessen Position wurde übergangen. Lösung: gebundene Zähler nehmen geschriebene
+            Positionen an (ProviderState::Counter::held, write_counter, hold,
+            release_held_counters in refresh_bindings), geteilte Änderungen und Speichern
+            auch für sie. Muster-Skin acs5_skin_window mit drei Radio-Blöcken, Marken,
+            Farbschema-Knopf und gebundenem ThemeController. Rückfrage 553. Version bleibt
+            0.14.3, keine neuen Systempakete.
+            Angepasste Tests: keine; neu: counter_b118.rs
+            bound_counter_takes_writes_until_source_changes, skinforms.rs
+            radio_buttons_in_scroll_view_react, themectl.rs
+            radio_buttons_in_skin_window_scroll_view, gui.rs skin_window_radio_buttons_x11.

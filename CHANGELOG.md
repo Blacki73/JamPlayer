@@ -38,6 +38,9 @@ Versionen übergehen die Felder.
   der Grundfarbe der Einträge (`ColorItem`) und runden Ecken; im M5-Menü also dunkle Schrift
   auf hellem Grund bzw. umgekehrt. Trennlinien („-“) und Häkchen-Einträge („Show more button“)
   erscheinen wie vorgesehen.
+- **Knöpfe in Skin-Fenstern (BUG-118):** Radioknöpfe und Menüeinträge, die einen Zähler des
+  Skins setzen, der an eine andere Quelle gebunden ist (wie in M5 „Skin Settings“: Layout,
+  Farbschema, Wiedergabe), wirken jetzt; die Wahl wird je Skin gespeichert.
 - **Größe und Lage der Skin-Fenster (BUG-116):** „Skin Settings“ in M5 öffnet in seiner
   vorgesehenen Größe (der rollbare Inhalt zählt nicht mit), mittig über dem Hauptfenster und
   ganz im Bildschirm, beim ersten Start sichtbar, sofern der Skin es nicht anders festlegt;

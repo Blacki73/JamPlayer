@@ -356,12 +356,144 @@ end;";
                     .child(place(0, 0, 80, 50))
                     .child(nested("Color", vec![prop("ID", "Test.Color.Bg")])),
             );
-        Element::new("layout").child(Element::new("controls").child(panel).child(button(
-            "OptClose",
-            (0, 0, 10, 10),
-            "opt",
-            "Visible",
-        )))
+        Element::new("layout")
+            .child(Element::new("controls").child(panel).child(button(
+                "OptClose",
+                (0, 0, 10, 10),
+                "opt",
+                "Visible",
+            )))
+            .child(Element::new("items").child(opt_scroll()))
+    }
+
+    fn container(name: &str, class: &str, props: Vec<Element>) -> Element {
+        let mut p = Element::new("properties");
+        p.children = props;
+        Element::new("item")
+            .attr("class", class)
+            .attr("name", name)
+            .child(p)
+    }
+
+    /// BUG-118 (wie M5 „Skin Settings“): `LayoutContainer31` (unter der Kopfzeile 10) ›
+    /// `LayoutScrollView` › `LayoutContainer17` (`laTop`, 0,60) bzw. `LayoutContainer33`
+    /// (0,60) › `Panel` (volle Breite, 60 hoch) › Radioknopf (`anchors` 0,0,1,1, rechts 7,
+    /// 26 × 26) mit `Accessibility` `Value <> N`, `Action` `N`, `State` `Value = N` an
+    /// `ThemeController.Position` (N = 2 bzw. 1), daneben die Beschriftung als `Button` nur
+    /// mit `Accessibility`; rechts die Leiste an `OptScroll.ScrollBarVert`. Inhalt 120 hoch in
+    /// einer Ansicht von 40.
+    fn opt_scroll() -> Element {
+        let radio = |name: &str, v: i64| {
+            let b = |pin: &str, expr: String| {
+                link("ThemeController", "Position", pin).attr("Expression", expr)
+            };
+            Element::new("control")
+                .attr("class", "Button")
+                .attr("name", name)
+                .child(
+                    Element::new("properties")
+                        .child(
+                            Element::new("property")
+                                .attr("name", "PlaceInfo")
+                                .attr("anchors", "0,0,1,1")
+                                // wie M5 (185,36,7,7 in einem 218 × 69 großen Panel): links
+                                // + Breite + rechts = Breite des Panels (74 × 60)
+                                .attr("margins", "41,4,7,30")
+                                .attr("Size", "26,26"),
+                        )
+                        .child(prop("Skin", "Skin.TextureEx.Skinopt"))
+                        .child(nested(
+                            "Bindings",
+                            vec![
+                                b("Accessibility", format!("Value <> {v}")),
+                                b("Action", v.to_string()),
+                                b("State", format!("Value = {v}")),
+                            ],
+                        )),
+                )
+        };
+        let label = |name: &str, v: i64| {
+            Element::new("control")
+                .attr("class", "Button")
+                .attr("name", name)
+                .child(
+                    Element::new("properties")
+                        .child(place(2, 2, 30, 20))
+                        .child(prop("Caption", name))
+                        .child(nested(
+                            "Bindings",
+                            vec![link("ThemeController", "Position", "Accessibility")
+                                .attr("Expression", format!("Value <> {v}"))],
+                        )),
+                )
+        };
+        let block = |name: &str, v: i64| {
+            let panel = Element::new("control")
+                .attr("class", "Panel")
+                .attr("name", format!("{name}Panel"))
+                .child(
+                    Element::new("properties").child(
+                        Element::new("property")
+                            .attr("name", "PlaceInfo")
+                            .attr("anchors", "1,1,1,0")
+                            .attr("margins", "0,0,0,0")
+                            .attr("Size", "60,60"),
+                    ),
+                )
+                .child(
+                    Element::new("controls")
+                        .child(radio(&format!("{name}Radio"), v))
+                        .child(label(&format!("{name}Label"), v)),
+                );
+            let mut c = container(
+                name,
+                "LayoutContainer",
+                vec![prop("Alignment", "laTop"), prop("SizeMinimal", "0,60")],
+            );
+            c.children.push(Element::new("controls").child(panel));
+            c
+        };
+        let mut view = container(
+            "OptScroll",
+            "LayoutScrollView",
+            vec![prop("Alignment", "laClient")],
+        );
+        view.children.push(
+            Element::new("items")
+                .child(block("LayoutContainer17", 2))
+                .child(block("LayoutContainer33", 1)),
+        );
+        let mut bar = container(
+            "OptBar",
+            "LayoutContainer",
+            vec![prop("Alignment", "laRight"), prop("SizeMinimal", "6,0")],
+        );
+        bar.children.push(
+            Element::new("controls").child(
+                Element::new("control")
+                    .attr("class", "ScrollBar")
+                    .attr("name", "OptScrollBar")
+                    .child(
+                        Element::new("properties")
+                            .child(place(0, 0, 6, 40))
+                            .child(nested(
+                                "Bindings",
+                                vec![link("OptScroll", "ScrollBarVert", "Action")],
+                            )),
+                    ),
+            ),
+        );
+        let mut c31 = container(
+            "LayoutContainer31",
+            "LayoutContainer",
+            vec![
+                prop("Alignment", "laClient"),
+                prop("AlignmentMargins", "0,10,0,0"),
+            ],
+        );
+        c31.children
+            .push(Element::new("items").child(bar).child(view));
+        c31
     }
 
     /// Antwort 548 und BUG-114 (wie M5): `ThemeSwitcherMenu` mit „(Auto)“, „Light“, „Dark“,
@@ -742,5 +874,73 @@ end;";
             "{:?}",
             w.commands.unknown()
         );
+    }
+
+    /// BUG-118: Mitte des Elements `name` im Formular `f`.
+    fn centre(f: &jam_skin_engine::Form, name: &str) -> (i32, i32) {
+        let r = f.find(name).unwrap_or_else(|| panic!("{name}")).rect;
+        (r.x + r.w / 2, r.y + r.h / 2)
+    }
+
+    /// BUG-118 (M5 „Skin Settings“): Radioknöpfe in einem `LayoutScrollView` des eigenen
+    /// Fensters reagieren auf Klicks (Aktion schreibt `ThemeController.Position`, der Knopf
+    /// sperrt sich danach über `Accessibility`); nach dem Rollen liegt der Treffer an der
+    /// verschobenen Stelle, die alte Stelle trifft den Knopf nicht mehr.
+    #[test]
+    fn radio_buttons_in_skin_window_scroll_view() {
+        use super::super::skinforms::key_of;
+        use jam_render::window::{PointerButton as MouseButton, PointerEvent};
+        let skin = theme_skin();
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(std::path::Path::new("/nirgends/Farben.jamps"), None);
+        w.render((100, 60));
+        w.update();
+        let key = key_of(0);
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        w.extra_windows(&ENV);
+        let size = (80, 50);
+        w.render_extra(key, size);
+        let click = |w: &mut FormWindow, (x, y): (i32, i32)| {
+            w.extra_pointer(key, PointerEvent::Moved(x, y));
+            w.extra_pointer(key, PointerEvent::Pressed(x, y, MouseButton::Left));
+            w.extra_pointer(key, PointerEvent::Released(x, y, MouseButton::Left));
+            w.render_extra(key, size);
+        };
+        let pos = |w: &FormWindow| match w.form.pin_value("ThemeController", "Position") {
+            Some(jam_skin_engine::ExprValue::Int(v)) => v,
+            other => panic!("{other:?}"),
+        };
+        let opt = |w: &FormWindow| w.pane_form(key).unwrap().clone();
+        let first = centre(&opt(&w), "LayoutContainer17Radio");
+        let view = opt(&w).find("OptScroll").unwrap().rect;
+        assert!(view.contains(first.0, first.1), "{first:?} in {view:?}");
+        assert_eq!(pos(&w), 0);
+        click(&mut w, first);
+        assert_eq!(pos(&w), 2, "Klick auf „Dark“ im ScrollView");
+        assert_eq!(pixel(&mut w), DARK, "Farbschema gewechselt");
+        // zweiter Knopf liegt unterhalb der Ansicht: rollen, dann an der neuen Stelle klicken
+        let before = centre(&opt(&w), "LayoutContainer33Radio");
+        assert!(
+            !view.contains(before.0, before.1),
+            "erst nach dem Rollen sichtbar"
+        );
+        let f = w.forms.custom[k].form.clone();
+        let vi = f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("OptScroll"))
+            .unwrap();
+        assert!(w.forms.custom[k].form.set_scroll_view_offset(vi, 60));
+        w.forms.custom[k].generation += 1;
+        w.render_extra(key, size);
+        let after = centre(&opt(&w), "LayoutContainer33Radio");
+        assert_eq!(after.1, before.1 - 60, "Knopf mitgerollt");
+        assert!(view.contains(after.0, after.1));
+        click(&mut w, after);
+        assert_eq!(pos(&w), 1, "Klick an der gerollten Stelle");
+        // die alte Lage des ersten Knopfs trifft ihn nicht mehr (weggerollt)
+        click(&mut w, first);
+        assert_eq!(pos(&w), 1, "weggerollter Knopf nicht getroffen");
     }
 }

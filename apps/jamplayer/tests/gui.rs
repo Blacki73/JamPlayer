@@ -6568,3 +6568,116 @@ fn skin_owned_window_x11() {
     drop(child);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// BUG-118 (M5 „Skin Settings“) unter X11 per XTEST: Im eigenen Fenster `opt` liegen
+/// Radioknöpfe in einem `LayoutScrollView` (`LayoutContainer31` › Ansicht › Block › `Panel` ›
+/// `Button`, `Action`/`State`/`Accessibility` an `ThemeController.Position`). Ein Klick auf
+/// den ersten Knopf setzt 1 (Marke 1 sichtbar); nach dem Rollen mit dem Mausrad trifft ein
+/// Klick den dritten Knopf an der verschobenen Stelle (2, Marke 2). Danach wählt das
+/// Farbschema-Menü des Skins (Rechtsklick auf den Knopf im Fenster, Klick auf „Light“ im
+/// Popup ohne Fensterverwaltung) wieder 1; die Position steht nach dem Beenden in
+/// `skin_counters`.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn skin_window_radio_buttons_x11() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-b118-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_skin_window()).unwrap();
+    let session = dir.join("sitzung.json");
+    jam_session::state::SessionState::default()
+        .save(&session)
+        .unwrap();
+    let (mut child, log) = spawn_with_commands(&dir, &skin, &session, "wait");
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let opt = wait_for(&mut child, &log, "kein Fenster „Skin Settings“", || {
+        find_titled(&conn, root, "Skin Settings")
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    let (ox, oy, _, _) = geometry(&conn, opt, root);
+    let click = |x: i32, y: i32| {
+        let (x, y) = ((ox + x) as i16, (oy + y) as i16);
+        fake(&conn, root, "move", x, y);
+        fake(&conn, root, "down", x, y);
+        fake(&conn, root, "up", x, y);
+    };
+    let mark = |k: usize| {
+        let (x, y, w, h) = testskin::SKINWIN_MARKS[k];
+        let c = testskin::SKINWIN_MARK_COLORS[k];
+        win_shot(&conn, opt, (x + w / 2, y + h / 2, 1, 1))[0] == [c[0], c[1], c[2]]
+    };
+    let (rx, ry, rw, rh) = testskin::SKINWIN_RADIO;
+    let bh = testskin::SKINWIN_BLOCK_H;
+    // erster Knopf (Wert 1)
+    click(rx + rw / 2, ry + rh / 2);
+    wait_for(
+        &mut child,
+        &log,
+        "Klick auf den ersten Knopf wirkt nicht",
+        || (mark(0) && !mark(1)).then_some(()),
+    );
+    // Mausrad über der Ansicht bis ans Ende, dann der dritte Knopf an der neuen Stelle
+    for _ in 0..20 {
+        fake_wheel(&conn, root, (ox + 25) as i16, (oy + 40) as i16, true);
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let off = 3 * bh - testskin::SKINWIN_SIZE.1 as i32;
+    click(rx + rw / 2, 2 * bh + ry + rh / 2 - off);
+    wait_for(
+        &mut child,
+        &log,
+        "Klick nach dem Rollen wirkt nicht",
+        || (mark(1) && !mark(0)).then_some(()),
+    );
+    // Farbschema-Menü des Skins: Rechtsklick auf den Knopf, „Light“ im Popup
+    let (tx, ty, tw, th) = testskin::SKINWIN_THEME;
+    let (bx, by) = ((ox + tx + tw / 2) as i16, (oy + ty + th / 2) as i16);
+    fake(&conn, root, "move", bx, by);
+    fake_right(&conn, root, bx, by, true);
+    fake_right(&conn, root, bx, by, false);
+    let (_, mx, my, _, _) = wait_for(&mut child, &log, "kein Menü", || {
+        override_windows(&conn, root).into_iter().next()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let items = vec![
+        jam_skin_engine::menu::MenuItem::new("custom:0", "Light"),
+        jam_skin_engine::menu::MenuItem::new("custom:1", "Dark"),
+    ];
+    let (lx, ly) = menu_row(items, mx as i16, my as i16, 0);
+    fake(&conn, root, "move", lx, ly);
+    std::thread::sleep(Duration::from_millis(150));
+    fake(&conn, root, "down", lx, ly);
+    fake(&conn, root, "up", lx, ly);
+    wait_for(&mut child, &log, "„Light“ im Menü wirkt nicht", || {
+        (mark(0) && !mark(1) && override_windows(&conn, root).is_empty()).then_some(())
+    });
+    // beenden wie per Signal (Sitzung wird gespeichert)
+    let _ = Command::new("kill").arg(child.0.id().to_string()).status();
+    let t = Instant::now();
+    while child.0.try_wait().unwrap().is_none() {
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        st.windows
+            .skin_counters
+            .get("fenster.acs5")
+            .and_then(|m| m.get("ThemeController")),
+        Some(&1),
+        "{:?}",
+        st.windows.skin_counters
+    );
+    let err = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
