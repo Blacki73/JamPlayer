@@ -6496,3 +6496,4 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             bound_counter_takes_writes_until_source_changes, skinforms.rs
             radio_buttons_in_scroll_view_react, themectl.rs
             radio_buttons_in_skin_window_scroll_view, gui.rs skin_window_radio_buttons_x11.
+2026-12-31 Spec-Team: N7 übernommen; mit echtem M5 Knöpfe weiterhin ohne Wirkung. Ursache: Rahmen-Panels mit HitTestMode=2 über den Blöcken. Antwort 553, skin-resources.md Nachtrag HitTestMode. Farbschema-Menü bestätigt.

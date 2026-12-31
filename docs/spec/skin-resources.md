@@ -266,3 +266,14 @@ die Benutzereinfärbung folgt mit den Einstellungen.
    `Color` Grün: Liberation Sans ppem 11, Grün, nicht fett. Ohne `Color`: Schwarz.
 7. (v0.2) Wie 6, aber `F1` und `F2` der Klasse `TACLResourceFont`, Element mit `ID` `F2` und
    `Color` Grün: Liberation Sans ppem 11, Grün, nicht fett. Ohne `Color`: Schwarz.
+
+## Nachtrag (2026-12-31): `HitTestMode` = 2 lässt Klicks durch (BUG-118)
+- Beobachtet mit M5 „Skin Settings“: Über jedem Einstellungsblock (`Panel` mit Knöpfen) liegt als
+  späteres Geschwister ein gleich großes `Panel` „…line“ (Rahmenbild, Skin mit
+  `HitTestMode="2" HitTestMask="0"`). In der Referenz sind die Knöpfe darunter bedienbar.
+- Regel: Ein Element, dessen `Skin`/`Texture` `HitTestMode` = 2 hat, nimmt die Maus nur dort an,
+  wo sein gezeichnetes Bild **nicht durchsichtig** ist (Alpha > 0) [UNBESTÄTIGT: Schwelle;
+  `HitTestMask` = 0 = Alphakanal des Bildes selbst]. Überall sonst geht der Klick (auch Hover,
+  Mausrad, Kontextmenü) an das darunterliegende Element. `HitTestMode` = 1: nie (immer durch-
+  lassen); 0 bzw. fehlend: wie bisher (ganzes Rechteck).
+
