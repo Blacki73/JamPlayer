@@ -1408,3 +1408,6 @@ Spec: `docs/spec/skin-kompatibilitaet.md`.
 
 ## Formatgrenzen (`skin-kompatibilitaet.md` §1), Stand t143-n10
 Nach Containerformat bzw. Dialekt verzweigen außerhalb der Umwandlung (`jam-skin-format`): (1) `skinwin.rs` `fold_docks` – Skins aus ACS4 (`compatibility_mode` 4) und `.jamps` starten mit eingeklappten Dock-Bereichen (R2c/BUG-058, Rückfragen 499–501, `jamps-format.md` §6); Kommentar mit Spec-Verweis ergänzt, aber Widerspruch zu K2 (Rückfrage 560); daran hängen `winvis.rs` (Auf-/Zuklappen, gemerkter Zustand) und `winlayout.rs` (Ablösen ändert die Fenstergröße). (2) `addonctl.rs` – nur der Hinweis „eingeschränkt“ beim Installieren von ACS2/ACS3. Die Engine verzweigt nicht nach Format. Offen in dieser Runde: Vergleichstests ACS3/ACS4/ACS5, BUG-125, BUG-126.
+- **BUG-129 – Charm: `FindObject` findet Elemente anderer Formulare nicht** (K7).
+- **BUG-130 – Charm: weiße Rechtecke statt Symbolen in der unteren Leiste** (K8).
+- **BUG-131 – M5: Titelzeilen im Infobereich fehlen** (Antwort 561: `TextFormat` an Bindungen, `StringOperatorConcatenatorNotificator`, `%UserTemplate4/5`).

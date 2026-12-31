@@ -3,7 +3,7 @@
 **Zweck:** Befunde aus dem Vergleich JamPlayer ↔ Referenz mit den Standard-Skins der Skin-Editoren
 V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 
-**Stand:** 2026-12-31 · Spec-Team · Version 0.1
+**Stand:** 2026-12-31 · Spec-Team · Version 0.2 (v0.2: K2 Ursache, K7, K8)
 
 ## Quellen
 - Standard-Skins der Editoren V3 (`NewSkin`, `NewSkinAllInOne`, ACS3), V4 (`BlissLite`,
@@ -40,3 +40,6 @@ V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 | K4 | Charm | `TextDisplayEx` mit `Template` `@Lng:27;` = „… revert to the [url=]old skin[/url].“, `Layout` MultiLine, `AutoSize` csHeight, `Alignment` taRightJustify, `FontColorForHyperlinks` (`Skin.Common.Color.HyperlinkText`), `HitTestByText` True, `OnHyperlinkClick` = Handler `ThemeBackToOldSkinHelper` (`ApplySkin('Bliss 4K')`). JamPlayer zeigt den Rohtext einzeilig abgeschnitten; Referenz: zweizeilig rechtsbündig, „old skin“ in Linkfarbe unterstrichen. BB-Codes kommen auch klein geschrieben und ohne `#` vor (`[color=FFFFFF]`), `[url=]` mit leerer Adresse ruft `OnHyperlinkClick` statt eine Adresse zu öffnen. Ergänzt `skin-templates.md` §5. | BUG-127 |
 | K5 | Charm | Skriptfehler „Zugriff auf nil (Set)“: `FindObject('Theme:ContextMenu').Set('CornerRadius.Value', 0)` und `.Set('Borders.All', 1)`. `Theme:<Gruppe>` bezeichnet eine Eigenschaftsgruppe des Schemas (`ContextMenu` = Abschnitt `menu`), Pfade mit Punkt setzen Untereigenschaften (`Borders.All` = alle vier Ränder) [UNBESTÄTIGT, aus dem Skript abgeleitet]. | BUG-128 |
 | K6 | Charm | „Skin Settings“ beim Start offen, 584×448 mittig mit schwarzem Rahmen: wie Referenz. | ok |
+| K2b | Messa (ACS4) frisch | Referenz ohne gespeicherten Zustand: 562×247 kompakt. Messa hat `InitialVisible` = False an `PlaylistFrame`/`MusicLibraryFrame`; BlissLite nicht. → Startsichtbarkeit nach `InitialVisible`, nicht nach Format (Antwort 560). | BUG-125 |
+| K7 | Charm | Skriptfehler „Zugriff auf nil“ bei `FindObject('mlTreeToolbar')`, `('pwToolbar')` usw.: Objekte aus **anderen** Formularen (`MusicLibraryWindow`, `PlaylistWindow`). Ein Skript eines Schema-Providers findet mit `FindObject` Elemente aller Formulare des Skins [Vorschlag: erst das eigene Formular, dann die übrigen]. | BUG-129 |
+| K8 | Charm | Untere Leiste rechts: weiße Rechtecke/Streifen statt Symbolen (Referenz: „−“, „···“, Raster, Pfeile, Lupe, Menü). | BUG-130 |
