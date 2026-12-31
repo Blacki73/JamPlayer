@@ -597,6 +597,8 @@ BUG-130 (Farbfläche nur mit `ifam` X = Y, v1.12), BUG-132 (`%UserTemplate1–3`
 (Wellenform-Leiste als Fläche mit Fortschritt, Übergang), BUG-129 Rest (Layout-Elemente anderer
 Formulare, `Color.ID`); `layout --playing` mit Bindungen und Providern (Auftrag 0.14.3/N14,
 t143-n14).
+BUG-129 Rest 2 (Elementnamen ab dem Laden in jedem Formular), BUG-133 `Waveform.Offsets`
+geprüft, Umwandlung schreibt `ifam` wie die Referenz (Antwort 569) (Auftrag 0.14.3/N15, t143-n15).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

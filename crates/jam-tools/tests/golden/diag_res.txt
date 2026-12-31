@@ -47,7 +47,6 @@ Bild Btn.Uni (96 dpi) | Aclimg32 | 13x6 | 2 Einzelbilder untereinander | Streckm
   Einzelbild 0 | 0,0,13,3 | einfarbig ja | Zeilen gleich ja | Spalten gleich ja | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
   Einzelbild 1 | 0,3,13,3 | einfarbig ja | Zeilen gleich ja | Spalten gleich ja | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
 # Ressource Btn.Uni
-Umwandlung | Stufe 4: fehlendes ifam ergänzt wie von der Umwandlung (X = Y bei einfarbigen Einzelbildern, v1.12)
 Kette | keine Verzeichnis-ID, als Bildname gelesen
 kein Bildsatz | Bild Btn.Uni
 Bild Btn.Uni (96 dpi) | Aclimg32 | 13x6 | 2 Einzelbilder untereinander | Streckmodus Center | A 0,0,0,0 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000001 | XDPI 96 | fram - | ifam A 0 B 2 (2 Paare)

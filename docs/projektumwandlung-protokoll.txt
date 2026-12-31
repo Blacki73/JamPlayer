@@ -6631,3 +6631,19 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             layout_v12.rs legacy_ifam_marks_uniform_frames, title_b131.rs
             charm_user_templates_1_to_3, waveform_b133.rs waveform_seekbar_area_with_progress,
             themectl.rs find_object_sets_color_of_layout_elements_elsewhere.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N15 (t143-n15 ab 772571f, Antworten 568/569).
+            BUG-129 Rest 2: FormLoader/Form::load geben jedem Formular (auch eingebetteten)
+            die Elementnamen aller Layout-Dokumente schon beim Laden (LoadCtx.element_names);
+            Formularskripte beim ersten Layout finden Elemente anderer Formulare. BUG-133:
+            Waveform.Offsets mit Test (wirkte schon). Antwort 569: migrate_skin schreibt ifam
+            wie die Referenz (SkinImage::reference_ifam) für ASEIMG32 und ACLIMG32 ohne ifam;
+            Engine-Ergänzung legacy_ifam entfernt, jam-theme res ohne Zeile „Umwandlung“.
+            Keine Rückfragen, keine neuen Systempakete.
+            Angepasste Tests: migrate.rs scrollbar_orientation_and_offsets (ifam ergänzt),
+            layout_v12.rs uniform_frame_fills_target (umgewandelt über reference_ifam;
+            legacy_ifam_marks_uniform_frames entfernt), diag_golden.rs res_golden (ACS4 über
+            reference_ifam, Golden-Datei ohne Zeile „Umwandlung“); neu: findobject_b129.rs
+            find_object_in_every_form_context, single_form_load_knows_other_documents,
+            waveform_b133.rs waveform_offsets_inset_area_and_progress, migrate.rs
+            conversion_writes_reference_ifam.

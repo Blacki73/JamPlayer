@@ -151,14 +151,25 @@ fn res_golden() {
     let ifam = res_report(&skin, "Skin.Button.Delete", Some((34, 34))).unwrap();
     out.push_str(&ifam);
     // N14 (BUG-130, v1.12): einfarbige Einzelbilder – Farbfläche nur mit ifam X = Y; ohne
-    // ifam bei ACS5 nach Streckmodus, bei umgewandelten ACS4-Skins wie von der Umwandlung
+    // ifam nach Streckmodus; nach der Umwandlung (ACS3/ACS4, Antwort 569) mit `reference_ifam`
     let mut skin = with_uniform_image(skin);
     let uni = res_report(&skin, "Btn.Uni", Some((34, 34))).unwrap();
     out.push_str(&uni);
     skin.resources.retain(|r| r.name != "Btn.Uni");
     skin.resources.push(uniform_resource(None));
     let acs5 = res_report(&skin, "Btn.Uni", Some((34, 34))).unwrap();
-    skin.compatibility_mode = Some(4);
+    let converted = {
+        let r = skin.resources.iter().find(|r| r.name == "Btn.Uni").unwrap();
+        let mut img = jam_skin_format::image::read_image(&r.data).unwrap();
+        img.ifam = Some(img.reference_ifam());
+        img
+    };
+    skin.resources.retain(|r| r.name != "Btn.Uni");
+    skin.resources.push(jam_skin_format::Resource {
+        kind: jam_skin_format::ResourceKind::Image,
+        name: "Btn.Uni".into(),
+        data: jam_skin_format::image::write_aclimg32(&converted).unwrap(),
+    });
     let acs4 = res_report(&skin, "Btn.Uni", Some((34, 34))).unwrap();
     out.push_str(&acs5);
     out.push_str(&acs4);
@@ -168,7 +179,6 @@ fn res_golden() {
     assert!(uni
         .contains("Ziel 34x34: Farbfläche (einfarbig, ifam X = Y) | ifam X #DCFCFCFC Y #DCFCFCFC"));
     assert!(!acs5.contains("Farbfläche"));
-    assert!(acs4.contains("Umwandlung | Stufe 4"));
     assert!(acs4.contains("Farbfläche (einfarbig, ifam X = Y)"));
     assert!(ifam.contains("| fram A 1 B 0 (2 Werte) | ifam A 0 B 2 (2 Paare)"));
     assert!(ifam.contains("| fram 2 | ifam X #FFF5622D Y #FFF5622D"));

@@ -828,9 +828,14 @@ fn scrollbar_orientation_and_offsets() {
     assert_eq!(b("Thumb"), [1, 2, 3, 4], "erstes Element gilt");
     assert_eq!(b("Cover"), [-1, 0, 2, 0]);
     assert_eq!(b("Tabs"), [0; 4], "TextOffsets bleibt unberührt");
+    // B schon gesetzt: unverändert bis auf `ifam`, das die Umwandlung ergänzt (Antwort 569)
+    let mut thumb2 = read_image(&m.skin.get(ResourceKind::Image, "Thumb2").unwrap().data).unwrap();
+    assert!(thumb2.ifam.is_some(), "ifam ergänzt");
+    thumb2.ifam = None;
+    thumb2.chunk_order.retain(|c| c != b"ifam");
     assert_eq!(
-        m.skin.get(ResourceKind::Image, "Thumb2").unwrap().data,
-        acl_set,
+        thumb2,
+        read_image(&acl_set).unwrap(),
         "B schon gesetzt: unverändert"
     );
     let msgs: Vec<&str> = m.warnings.iter().map(|w| w.message.as_str()).collect();
@@ -1007,4 +1012,78 @@ fn list_styles_in_layouts() {
         .unwrap();
     assert_eq!(bc.get_attr("ID"), Some("Dunkel"));
     assert_eq!(bc.get_attr("value"), None);
+}
+
+/// Antwort 569 (`skin-migration.md` §5, `skin-image-formats.md` §4.5 v1.12): Die Umwandlung
+/// ACS3/ACS4 → ACS5 schreibt `ifam` wie die Referenz – einfarbige Einzelbilder X = Y = Farbe
+/// (ARGB), sonst X = Y = Code der Deckkraft (0 durchsichtig, 1 teilweise, 2 deckend). Für
+/// ASEIMG32 (umgewandelt) und ACLIMG32 ohne `ifam`; ein vorhandenes `ifam` bleibt bytegleich.
+#[test]
+fn conversion_writes_reference_ifam() {
+    // 4 Einzelbilder je 2×1 nebeneinander: einfarbig deckend rot, einfarbig halbdurchsichtig,
+    // zweifarbig deckend (Code 2), ganz durchsichtig (einfarbig, Farbe 0)
+    let red = [0u8, 0, 255, 255];
+    let half = [0u8, 0, 128, 128];
+    let px: Vec<u8> = [
+        red,
+        red,
+        half,
+        half,
+        red,
+        [0, 255, 0, 255],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+    ]
+    .concat();
+    let acl = aclimg(&[
+        (b"bits", bits(3, 8, 1, &px)),
+        (b"layt", layt(0, 4, [0; 4], [0; 4], 0, [0; 4])),
+    ]);
+    let ase = legacy_img(
+        b"ASEIMG32",
+        8,
+        1,
+        4,
+        0,
+        [0; 4],
+        0,
+        [0; 4],
+        1,
+        &px,
+        &[2, 1, 2, 0],
+    );
+    let s = skin_of(
+        ContainerFormat::Acs4,
+        vec![
+            (ResourceKind::Image, "A.img", acl),
+            (ResourceKind::Image, "B.img", ase),
+        ],
+    );
+    let m = migrate_skin(&s).unwrap();
+    let expected = vec![
+        (0xFFFF_0000, 0xFFFF_0000),
+        (0x80FF_0000, 0x80FF_0000),
+        (2, 2),
+        (0, 0),
+    ];
+    for name in ["A", "B"] {
+        let img = read_image(&m.skin.get(ResourceKind::Image, name).unwrap().data).unwrap();
+        let f = img
+            .ifam
+            .as_ref()
+            .unwrap_or_else(|| panic!("{name}: ifam fehlt"));
+        assert_eq!(f.entries, expected, "{name}");
+        assert_eq!(f.b, 4);
+    }
+    // ASEIMG32: `fram` bleibt neben `ifam` (§5)
+    let b = read_image(&m.skin.get(ResourceKind::Image, "B").unwrap().data).unwrap();
+    assert!(b.fram.is_some());
+    // gemischte Deckkraft → Code 1
+    let mixed: Vec<u8> = [red, [0, 0, 0, 0]].concat();
+    let img = read_image(&aclimg(&[
+        (b"bits", bits(3, 2, 1, &mixed)),
+        (b"layt", layt(0, 1, [0; 4], [0; 4], 0, [0; 4])),
+    ]))
+    .unwrap();
+    assert_eq!(img.reference_ifam().entries, vec![(1, 1)]);
 }

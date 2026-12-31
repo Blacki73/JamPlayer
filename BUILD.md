@@ -245,8 +245,8 @@ Baumreihenfolge, Felder durch ` | ` getrennt (zum Kopieren in die Spec):
   füllt Höhe/Breite, 9-Slice, Tile Areas, ganzes Einzelbild nach Streckmodus) für die Zielgröße
   `B H` (Vorgabe: doppelte Größe des Einzelbilds). Dieselbe Entscheidung wie beim Zeichnen
   (`jam_skin_engine::draw_rule`): Farbfläche nur bei einfarbigem Einzelbild mit `ifam` X = Y
-  (v1.12); bei umgewandelten ACS3/ACS4-Skins ohne `ifam` wird es wie von der Umwandlung ergänzt
-  (Zeile „Umwandlung“). Keine ID im Verzeichnis: die Angabe gilt als Bildname.
+  (v1.12); umgewandelte ACS3/ACS4-Skins haben `ifam` aus der Umwandlung. Keine ID im Verzeichnis:
+  die Angabe gilt als Bildname.
 
 Golden-Tests: `crates/jam-tools/tests/diag_golden.rs` mit dem eigenen Muster
 `testdata/own/diagmuster`; nach gewollten Änderungen der Ausgabe neu schreiben mit
