@@ -3,7 +3,7 @@
 **Zweck:** Befunde aus dem Vergleich JamPlayer ↔ Referenz mit den Standard-Skins der Skin-Editoren
 V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 
-**Stand:** 2026-12-31 · Spec-Team · Version 0.7 (v0.7: K12 Equalizer-Fenster ACS3; v0.6: §4 Aufrufe an nil, M5-Layoutschalter; v0.5: §3 Layout-Umschaltung per Skript; v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
+**Stand:** 2026-12-31 · Spec-Team · Version 0.8 (v0.8: §6 Startvergleich Testbestand; v0.7: K12 Equalizer-Fenster ACS3; v0.6: §4 Aufrufe an nil, M5-Layoutschalter; v0.5: §3 Layout-Umschaltung per Skript; v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
 
 ## Quellen
 - Standard-Skins der Editoren V3 (`NewSkin`, `NewSkinAllInOne`, ACS3), V4 (`BlissLite`,
@@ -172,3 +172,54 @@ den Skin-Daten (Charm, Skriptquelle aus dem Editor-Export; M5 gleichartig):
   links/rechts (14) = Schattenbreite, um die die Fenster überlappen. `value` 1 (`TrayControlFlow`,
   margins 0,1,0,1): [unbekannt]. Gilt nur ohne gespeicherte Lage.
 - Startsichtbarkeit wie bei allen Formularen über `InitialVisible` (fehlt = sichtbar, Antwort 560).
+
+## 6. Startvergleich des Testbestands (2026-12-31, frisches Profil, Referenz vs. JamPlayer)
+Je Skin: sichtbare Fenster mit Größe nach dem ersten Start (Referenz ohne gespeicherten Zustand,
+JamPlayer mit leerem Profil).
+```
+Bliss 4K.acs5 | REF: AIMP=920x640;  | JAM: JAM|Player – Bliss 4K=920x640; 
+Pandemic.acs5 | REF: AIMP=369x640; EqualizerFrame=311x171; Music Library=640x476;  | JAM: JAM|Player – Pandemic=369x640; Equalizer=311x171; Musikbibliothek=640x476; 
+Bif.acs2 | REF: AIMP=170x347; EqualizerFrame=256x143;  | JAM: 
+Binary v1.5.acs2 | REF: AIMP=289x529; EqualizerFrame=233x211;  | JAM: 
+Black Reflection Style v1.04.acs2 | REF: AIMP=291x258; EqualizerFrame=254x128;  | JAM: 
+Breeze v1.2.1.acs2 | REF: AIMP=383x248; EqualizerFrame=254x123;  | JAM: 
+Color Dragon Mini v1.8.acs2 | REF: AIMP=289x227; EqualizerFrame=289x129;  | JAM: 
+WMP11Beta.acs4 | REF: AIMP=704x481;  | JAM: JAM|Player – WMP 11 Beta=704x481; 
+WMP8.acs4 | REF: AIMP=753x486;  | JAM: JAM|Player – WMP 8=753x486; 
+WMP9.acs4 | REF: AIMP=701x475;  | JAM: JAM|Player – WMP 9=701x475; 
+WMP11.acs4 | REF: AIMP=686x505;  | JAM: JAM|Player – WMP 11=686x505; 
+WMP12BetaX.acs4 | REF: AIMP=665x517;  | JAM: JAM|Player – WMP 12 Beta X=665x517; 
+M5.acs5 | REF: AIMP=752x511; Skin Settings=314x526;  | JAM: JAM|Player – M5=750x511; Skin Settings=314x526; 
+K-2.acs5 | REF: AIMP=1195x1355;  | JAM: JAM|Player – K-2=1195x1355; LidOpen=1x1; 
+Windows 8 Media Player AIO v1.0.acs3 | REF: AIMP=865x500;  | JAM: 
+Saturn AIO v1.0.acs3 | REF: AIMP=704x434;  | JAM: JAM|Player – Saturn AIO v1.0=704x434; Equalizer=1x1; 
+Amazonite v0.9.5.acs3 | REF: AIMP=820x430; EqualizerFrame=716x138;  | JAM: JAM|Player – Amazonite v0.9.5=820x66; Equalizer=716x138; 
+Amazonite (run string) v0.9.5.acs3 | REF: AIMP=820x430; EqualizerFrame=796x54;  | JAM: JAM|Player – Amazonite (run string) v0.9.5=820x66; Equalizer=796x54; 
+A-Graph v1.0.acs3 | REF: AIMP=460x589; EqualizerFrame=322x229;  | JAM: JAM|Player – A-Graph v1.0=460x229; Equalizer=322x229; 
+Gravity - New Year AIO.acs3 | REF: AIMP=752x446;  | JAM: JAM|Player – Gravity - New Year AIO=1x1; Equalizer=1x1; 
+Fantasy.acs5 | REF: AIMP=491x418;  | JAM: JAM|Player – Fantasy=491x418; 
+Obsidian AIO.acs3 | REF: AIMP=964x593;  | JAM: JAM|Player – Obsidian AIO=964x593; 
+Google Play Music V.acs3 | REF: AIMP=296x497; EqualizerFrame=314x214;  | JAM: JAM|Player – Google Play Music V=296x497; Equalizer=314x214; 
+Snow Pie.acs3 | REF: AIMP=318x500;  | JAM: JAM|Player – Snow Pie=318x500; 
+Gilly.acs3 | REF: AIMP=461x503; VIS=218x197;  | JAM: JAM|Player – Gilly=461x503; VIS=218x197; 
+Siveria.acs3 | REF: AIMP=366x348; EqualizerFrame=318x176;  | JAM: JAM|Player – Siveria=366x191; Equalizer=318x176; 
+EuphoriaLux_NY.acs4 | REF: AIMP=380x406; Equalizer=304x174;  | JAM: JAM|Player – Euphoria Lux New Year 2.3=380x406; Equalizer=304x174; 
+EuphoriaLux_Shine_NY.acs4 | REF: AIMP=380x406; Equalizer=304x174;  | JAM: JAM|Player – Euphoria Lux Shine New Year 2.3=380x406; Equalizer=304x174; 
+Deep_Dark.acs4 | REF: AIMP=712x202;  | JAM: JAM|Player – Deep Dark=712x202; 
+M5.acs5 | REF: AIMP=752x511; Skin Settings=314x526;  | JAM: JAM|Player – M5=750x511; Skin Settings=314x526; 
+Messa.acs4 | REF: AIMP=562x247;  | JAM: JAM|Player – Messa=562x247; 
+DONE
+```
+**Gleich:** Bliss 4K, Pandemic (inkl. Equalizer und Bibliothek), WMP 8/9/11/11 Beta/12 Beta X,
+Fantasy, Obsidian AIO, Google Play Music V (inkl. Equalizer), Snow Pie, Gilly (inkl. `VIS`),
+EuphoriaLux (beide, inkl. Equalizer), Deep Dark, Messa. M5: 750 statt 752 breit (2 px).
+
+**Abweichungen:**
+| Nr. | Skin | Befund | Status |
+|---|---|---|---|
+| K13 | alle `.acs2` (Bif, Binary, Black Reflection, Breeze, Color Dragon Mini) | JamPlayer öffnet **kein Fenster**; Referenz: Hauptfenster + `EqualizerFrame` offen (Antwort 581: Equalizer bei AIMP2-Skins beim ersten Start sichtbar). | BUG-147 |
+| K14 | Siveria, A-Graph, Amazonite (beide) – ACS3 | Hauptfenster zu niedrig (z. B. Siveria 366×191 statt 366×348): unsere Umwandlung legt `PlaylistFrameSite` an, **ohne** dass die Playlist eingebettet wird (Mindestgröße 0); AIMPs eigene Umwandlung derselben Skins (`Profile/Skins/<Name>.acs5`) ergibt mit unserer Engine genau die Referenzgröße (Dock-Bereich ohne Namen, Playlist eingebettet). Fehler in unserer Umwandlung. | BUG-148 |
+| K15 | Gravity - New Year AIO (ACS3) | Hauptfenster und Equalizer 1×1. | BUG-149 |
+| K16 | Windows 8 Media Player AIO (ACS3) | JamPlayer öffnet kein Fenster. | BUG-149 |
+| K17 | K-2 (ACS5), Saturn AIO (ACS3) | zusätzliches 1×1-Fenster (`LidOpen` bzw. `Equalizer`), Referenz ohne. | BUG-150 |
+| K18 | M5 | 750 statt 752 Pixel breit. | offen (klein) |
