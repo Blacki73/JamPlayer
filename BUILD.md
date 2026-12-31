@@ -213,7 +213,7 @@ anhalten, `m` Lesezeichen, `q` Ende. Alle Optionen: `jamplayer --help`.
 ```
 jam-theme build themes/jamdark target/themes                  # theme.xml → .jamps
 jam-theme preview SKIN FORMULAR bild.png [B H] [--scale=150]  # Formular als PNG
-jam-theme layout SKIN FORMULAR [B H] [--scale=150] [--playing] # Diagnose: Anordnung
+jam-theme layout SKIN FORMULAR [B H] [--scale=150] [--playing] [--counter Name=Wert]
 jam-theme res SKIN ID [B H]                                   # Diagnose: Bild hinter einer ID
 jam-theme --help
 ```
@@ -235,6 +235,9 @@ Baumreihenfolge, Felder durch ` | ` getrennt (zum Kopieren in die Spec):
   Je Element zusätzlich die übrigen Bindungen (`Ziel <- Quelle.Pin [Ausdruck] TextFormat … = Wert
   der Quelle`), am Ende je Provider Klasse, Eingänge mit Werten und `Result`. `--playing`: statt
   der Ruhewerte spielt ein eigener Testtitel (Jam Test Band – Morning Light, 1:00 von 4:00).
+  `--counter Name=Wert` (mehrfach möglich) stellt einen Zähler des Skins vor dem Layout wie
+  gespeichert, z. B. `--counter ThemeSettingLayout=1` (Charm/M5: Modern); Skripte der Zähler laufen
+  dann mit diesem Wert, per Skript abgedockte Formulare folgen am Ende als `(abgedockt)/[Formular]`.
 - **`res`**: Verweise auf die ID in allen Layouts (Element, Eigenschaft, Attribute an der
   Referenz), die Kette `link` → … → Bild mit den Attributen jeder Stufe, die zusammengeführten
   Attribute (`AllowColoration`, `Scalable`, `ColorMode`, `ColorID`, `HitTestMode`), Bildsatz mit

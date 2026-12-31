@@ -22,6 +22,11 @@
     </resources>
   </properties>
   <providers>
+    <provider name="dmLayout" class="LogicalOperatorCounter">
+      <properties>
+        <property name="Module" value="2"/>
+      </properties>
+    </provider>
     <provider name="dmNotificator" class="StringOperatorConcatenatorNotificator">
       <properties>
         <property name="Expression" value="%TextValue1"/>

@@ -192,6 +192,11 @@ impl FormWindow {
         let Some(name) = self.pl.as_ref().filter(|p| !p.open).map(|p| p.name.clone()) else {
             return Reaction::default();
         };
+        // BUG-137 (`skin-kompatibilitaet.md` §3): Dock-Bereich mit `Restriction` =
+        // `NoUndocking` – kein Abdocken per Ziehen (per Skript bzw. Menü weiter möglich)
+        if drag && self.form.undock_restricted(&name) {
+            return Reaction::default();
+        }
         // BUG-083: vor dem ersten Bild (Wiederherstellen beim Start) ist noch nichts angeordnet
         if self
             .form

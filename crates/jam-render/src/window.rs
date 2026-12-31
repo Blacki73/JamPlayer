@@ -438,6 +438,8 @@ pub trait WindowContent {
     }
     /// Lage des Hauptfensters (nach dem Öffnen und Verschieben, soweit abfragbar; U6).
     fn moved(&mut self, _pos: (i32, i32)) {}
+    /// BUG-137: Hauptfenster maximiert bzw. normal (nach jeder Größenänderung gemeldet).
+    fn window_state(&mut self, _maximized: bool) {}
     /// Wunschlage des Hauptfensters beim Öffnen (U6; unter Wayland ohne Wirkung).
     fn initial_position(&self) -> Option<(i32, i32)> {
         None
@@ -2486,6 +2488,7 @@ impl<C: WindowContent> App<C> {
             WindowEvent::SurfaceResized(_) => {
                 if let Some(o) = &self.open {
                     o.window.request_redraw();
+                    self.content.window_state(o.window.is_maximized());
                 }
             }
             WindowEvent::Moved(_) => {

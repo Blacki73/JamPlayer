@@ -457,7 +457,21 @@ impl Form {
             else {
                 continue;
             };
-            if !p.is_scriptable() || p.input("Position").is_none() {
+            if !p.is_scriptable() {
+                continue;
+            }
+            let key = p.name.to_ascii_lowercase();
+            // BUG-137 (`skin-kompatibilitaet.md` §3): ohne Binding auf `Position` (Charm/M5
+            // `ThemeSettingLayout`, gesetzt per Skript oder Bedienung) läuft das Skript bei
+            // jeder Änderung der Position und einmal beim Laden mit dem (gespeicherten) Wert
+            // [UNBESTÄTIGT, Vorschlag des Spec-Teams]
+            if p.input("Position").is_none() {
+                let target = *position;
+                let seq = match self.scripts.counter_positions.get(&key) {
+                    Some(&last) if last == target => vec![],
+                    _ => vec![target],
+                };
+                calls.push((key, p.name.clone(), script.clone(), target, seq));
                 continue;
             }
             let Some(target) = self
@@ -466,7 +480,6 @@ impl Form {
             else {
                 continue;
             };
-            let key = p.name.to_ascii_lowercase();
             let seq: Vec<i64> = match self.scripts.counter_positions.get(&key) {
                 None => {
                     let mut seq = Vec::new();
@@ -715,6 +728,13 @@ impl FormHost<'_> {
             Value::Int(i64::from(n.rect.y))
         } else if is("ClassName") {
             Value::str(&n.class)
+        } else if is("Tag") {
+            // BUG-137: `Tag` (Vorgabe 0), z. B. `ALayout := Sender.Get('Tag')`
+            Value::Int(
+                props::value(&n.properties, "Tag")
+                    .and_then(props::parse_int)
+                    .map_or(0, i64::from),
+            )
         } else {
             match props::value(&n.properties, prop) {
                 Some(v) => prop_to_value(v),
@@ -890,6 +910,11 @@ impl FormHost<'_> {
         if is("Enabled") || is("Interval") {
             self.form.restart_timer(name);
         }
+        // BUG-137: per Skript gesetzte Zählerstellung (Charm `ThemeClickHandler` im Fenster
+        // „Skin Settings“) gilt in allen Formularen und wird je Skin gemerkt
+        if is("Position") {
+            self.form.note_counter_change(name);
+        }
         self.changed();
         Ok(())
     }
@@ -1038,6 +1063,27 @@ fn docked_with_element<'f>(form: &'f mut Form, name: &str) -> Option<&'f mut For
 impl Form {
     /// BUG-129: Eigenschaft `prop` des Elements `name` (dieses oder ein eingebettetes Formular)
     /// auf `value` setzen, wie `Set` aus einem Skript; `true`, wenn es das Element gab.
+    /// BUG-137: Formular-Eigenschaft anwenden, soweit sie dieses Formular betrifft:
+    /// `RegisterInMenu` am eigenen Formular, `Visible` an einem hier eingebetteten (Dock-Bereich
+    /// zeigen bzw. verbergen). Liefert, ob sich etwas geändert hat.
+    pub(super) fn apply_form_write(&mut self, form: &str, prop: &str, value: &str) -> bool {
+        let on = props::parse_bool(value).unwrap_or(false);
+        if prop.eq_ignore_ascii_case("RegisterInMenu") && stem(&self.name) == stem(form) {
+            let text = if on { "True" } else { "False" };
+            if self.form_property("RegisterInMenu") == Some(text) {
+                return false;
+            }
+            set_prop(&mut self.form_props, "RegisterInMenu", text);
+            return true;
+        }
+        if prop.eq_ignore_ascii_case("Visible") {
+            if let Some(was) = self.set_docked_shown(form, on) {
+                return was != on;
+            }
+        }
+        false
+    }
+
     pub(super) fn apply_element_write(&mut self, name: &str, prop: &str, value: &str) -> bool {
         let v = match value {
             "True" => Value::Bool(true),
@@ -1067,6 +1113,62 @@ impl Form {
 }
 
 impl FormHost<'_> {
+    /// BUG-137 (`skin-kompatibilitaet.md` §3): `Set` an einem Formular-Objekt.
+    /// - eigenes Formular `Width`/`Height`: Größenwunsch an den Player (1 = Mindestgröße);
+    /// - `Visible`: ein hier eingebettetes Formular zeigt bzw. verbirgt seinen Dock-Bereich,
+    ///   sonst öffnet der Player das Fenster;
+    /// - `RegisterInMenu`: am eigenen Formular sofort, für alle Fenster über den Player;
+    /// - übrige: protokollieren und ignorieren.
+    fn set_form(&mut self, name: &str, prop: &str, value: &Value) -> Result<(), String> {
+        let is = |x: &str| prop.eq_ignore_ascii_case(x);
+        let own = stem(&self.form.name) == stem(name);
+        let text = match value {
+            Value::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
+            other => other.to_text(),
+        };
+        if is("Width") || is("Height") {
+            let v = u32::try_from(value.to_int()?.max(1)).unwrap_or(1);
+            let (w, h) = if is("Width") {
+                (Some(v), None)
+            } else {
+                (None, Some(v))
+            };
+            if own {
+                self.form.request_size(w, h);
+            } else {
+                // Formular eines anderen Fensters: über den Player
+                self.form.shared.note_form(name, prop, &v.to_string());
+                self.dirty = true;
+            }
+            self.note(format!("{name}.Set('{prop}', {v}) (an den Player)"));
+            return Ok(());
+        }
+        if is("Visible") || is("RegisterInMenu") {
+            if self.form.apply_form_write(name, prop, &text) {
+                self.changed();
+            }
+            self.form.shared.note_form(name, prop, &text);
+            self.dirty = true;
+            self.note(format!("{name}.Set('{prop}', {text})"));
+            return Ok(());
+        }
+        if is("Docked") {
+            let m = if value.to_bool()? { "Dock" } else { "Undock" };
+            return script::ScriptHost::call(
+                self,
+                &HostRef {
+                    kind: HostKind::Form,
+                    name: name.to_owned(),
+                },
+                m,
+                &[],
+            )
+            .map(|_| ());
+        }
+        self.note(format!("{name}.Set('{prop}', {text}) ignoriert"));
+        Ok(())
+    }
+
     /// BUG-129: `Set` an einem Element außerhalb dieses Formulars: eingebettet direkt, sonst
     /// (anderes Fenster) über die geteilten Änderungen.
     fn set_element_elsewhere(
@@ -1193,6 +1295,10 @@ impl script::ScriptHost for FormHost<'_> {
                     return Ok(Value::str(&obj.name));
                 }
                 let own = stem(&self.form.name) == stem(&obj.name);
+                // BUG-137: `WindowState` des Fensters (Charm: nur bei `wsNormal` verkleinern)
+                if prop.eq_ignore_ascii_case("WindowState") {
+                    return Ok(Value::str(self.form.window_state));
+                }
                 if own
                     && (prop.eq_ignore_ascii_case("Width") || prop.eq_ignore_ascii_case("Height"))
                 {
@@ -1261,9 +1367,9 @@ impl script::ScriptHost for FormHost<'_> {
                 self.note(format!("Theme:{}.Set('{prop}', {text})", obj.name));
                 Ok(())
             }
-            HostKind::Form | HostKind::Action | HostKind::Theme => {
-                // übrige Formulareigenschaften (`Restriction`, `RegisterInMenu` …):
-                // protokollieren und ignorieren
+            HostKind::Form => self.set_form(&obj.name.clone(), prop, value),
+            HostKind::Action | HostKind::Theme => {
+                // übrige Eigenschaften: protokollieren und ignorieren
                 self.note(format!(
                     "{}.Set('{prop}', {}) ignoriert",
                     obj.name,
@@ -1310,6 +1416,15 @@ impl script::ScriptHost for FormHost<'_> {
             }
             (HostKind::Action, "execute") => {
                 self.form.execute_action(&obj.name);
+                Ok(Value::Nil)
+            }
+            (HostKind::Form, "dock" | "undock") if self.form.actions.is_some() => {
+                // BUG-137: mit Player führt er das Ab-/Andocken aus (eigenes Fenster, Größe des
+                // Hauptfensters, auch für Formulare anderer Fenster)
+                let method = if m == "dock" { "Dock" } else { "Undock" };
+                self.form.shared.note_form_call(&obj.name, method);
+                self.note(format!("{}.{method} (an den Player)", obj.name));
+                self.dirty = true;
                 Ok(Value::Nil)
             }
             (HostKind::Form, "dock" | "undock") => {

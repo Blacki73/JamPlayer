@@ -9,6 +9,10 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Layout-Wahl in Charm und M5 (BUG-137, Teil 1):** Standard, Modern und Classic in „Skin
+  Settings“ wechseln die sichtbaren Teile des Hauptfensters, docken die Bibliothek an bzw. ab und
+  verkleinern das Fenster auf die Mindestgröße des neuen Layouts; die Wahl bleibt nach einem
+  Neustart erhalten. Die abgedockte Bibliothek als eigenes Fenster folgt.
 - **M5-Visualisierung bei Radio und Podcasts (BUG-134):** Rechtsklick auf das runde bzw. eckige
   Cover-Feld schaltet die Visualisierung auch ohne Cover um.
 - **Verweis „old skin“ in Charm (BUG-135):** Skins können per Skript auf einen anderen

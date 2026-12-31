@@ -667,4 +667,93 @@ mod tests {
         );
         assert_eq!(find("Messa"), None);
     }
+
+    /// BUG-137 (`skin-kompatibilitaet.md` §3): Layout-Umschaltung per Skript wie Charm/M5 –
+    /// Klick im Fenster „Skin Settings“ (`Tag`, `ThemeClickHandler`) stellt
+    /// `ThemeSettingLayout`, dessen Skript (`Execute(var ALayout)`) läuft im Hauptformular:
+    /// sichtbare Teile wechseln, Modern verbietet das Abdocken (`Restriction`), Classic dockt
+    /// die Bibliothek ab (`Undock`, `RegisterInMenu`), Standard dockt sie wieder an; das
+    /// Hauptfenster schrumpft auf die Mindestgröße des neuen Layouts (`Width`/`Height` = 1).
+    /// Nach einem Neustart gilt das gespeicherte Layout.
+    #[test]
+    fn layout_switch_by_script() {
+        let path = std::path::Path::new("/nirgends/Wechsel.acs5");
+        let open = || {
+            let (skin, _) = super::super::load_skin(&testskin::acs5_layout_switch()).unwrap();
+            let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+            w.set_skin(path, None);
+            w
+        };
+        let mut w = open();
+        w.render(w.size);
+        w.update();
+        let vis = |w: &FormWindow, n: &str| w.form.find(n).unwrap().visible;
+        assert!(
+            w.form.docked_form_named("Lib").is_some(),
+            "Standard: angedockt"
+        );
+        assert!(!vis(&w, "ModernPane") && !vis(&w, "ClassicBar"));
+        assert!(
+            w.take_script_resize().is_none(),
+            "beim Laden keine Größenänderung"
+        );
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        w.render_extra(key_of(k), (120, 40));
+        let choose = |w: &mut FormWindow, b: i32| {
+            let (x, y) = (b * 40 + 20, 20);
+            w.extra_pointer(key_of(k), PointerEvent::Moved(x, y));
+            w.extra_pointer(key_of(k), PointerEvent::Pressed(x, y, PointerButton::Left));
+            w.extra_pointer(key_of(k), PointerEvent::Released(x, y, PointerButton::Left));
+            w.update();
+            let r = w.external();
+            if let Some(s) = r.resize {
+                w.render(s);
+            } else {
+                w.render(w.size);
+            }
+            w.update();
+            r.resize
+        };
+        let [std_min, modern_min, classic_min] = testskin::LAYOUT_SWITCH_MIN;
+        // Modern
+        assert_eq!(choose(&mut w, 1), Some(modern_min), "auf die Mindestgröße");
+        assert!(vis(&w, "ModernPane") && !vis(&w, "ClassicBar"));
+        assert!(w.form.docked_form_named("Lib").is_some());
+        assert!(w.form.undock_restricted("Lib"), "Modern: kein Abdocken");
+        // Classic
+        assert_eq!(choose(&mut w, 2), Some(classic_min));
+        assert!(vis(&w, "ClassicBar") && !vis(&w, "ModernPane"));
+        let lib = w.form.undocked_form("Lib").expect("Classic: abgedockt");
+        assert_eq!(lib.form_property("RegisterInMenu"), Some("True"));
+        assert!(!w.form.undock_restricted("Lib"));
+        assert_eq!(
+            w.skin_counters_now()
+                .get("wechsel.acs5")
+                .and_then(|m| m.get("ThemeSettingLayout")),
+            Some(&2),
+            "gemerkt je Skin"
+        );
+        // Neustart mit gespeichertem Zustand: Classic
+        let saved = w.window_layout();
+        let mut w2 = open();
+        w2.restore_layout(&saved);
+        w2.render(w2.size);
+        w2.update();
+        assert!(
+            w2.form.undocked_form("Lib").is_some(),
+            "nach Neustart abgedockt"
+        );
+        assert!(vis(&w2, "ClassicBar"));
+        // zurück zu Standard: wieder angedockt
+        // (größer als bisher: die Mindestgröße des Formulars vergrößert das Fenster schon)
+        let r0 = choose(&mut w, 0);
+        assert_eq!(r0.unwrap_or(w.size), std_min);
+        assert!(w.form.docked_form_named("Lib").is_some());
+        assert!(!vis(&w, "ModernPane") && !vis(&w, "ClassicBar"));
+        // maximiert: kein Verkleinern (Charm prüft `WindowState`)
+        w.window_state(true);
+        assert_eq!(choose(&mut w, 1), None);
+        assert!(vis(&w, "ModernPane"));
+    }
 }

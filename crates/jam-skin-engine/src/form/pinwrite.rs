@@ -318,7 +318,7 @@ impl Form {
 
 impl Form {
     /// BUG-112: neue Position des Zählers `name` für die übrigen Formulare merken.
-    fn note_counter_change(&mut self, name: &str) {
+    pub(super) fn note_counter_change(&mut self, name: &str) {
         let pos = self.providers().get(name).and_then(|p| match p.state {
             crate::providers::ProviderState::Counter { position, .. } => Some(position),
             _ => None,

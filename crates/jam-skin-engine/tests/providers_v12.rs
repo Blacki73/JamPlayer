@@ -381,7 +381,8 @@ fn script_calls_are_logged() {
             &[("Module", "4"), ("PositionDefault", "3"), ("Script", "s3")],
             vec![link("One", "Visibility", "Position", "Value * 3")],
         ),
-        // ohne Binding: kein Aufruf
+        // ohne Binding: BUG-137 (`skin-kompatibilitaet.md` §3, Vorschlag) einmal beim Laden mit
+        // der Position (Vorgabe 2), danach bei jeder Änderung
         provider(
             "Free",
             "ScriptableOperatorCounter",
@@ -413,18 +414,27 @@ fn script_calls_are_logged() {
         .map(String::as_str)
         .filter(|l| !l.contains("Execute"))
         .collect();
-    assert_eq!(out, ["Formular Main", "s1 1", "s3 0", "s3 3"]);
+    assert_eq!(out, ["Formular Main", "s1 1", "s3 0", "s3 3", "free 2"]);
     let calls: Vec<&String> = f
         .script_log()
         .iter()
         .filter(|w| w.contains("Execute"))
         .collect();
-    assert_eq!(calls.len(), 4, "{calls:?}");
+    assert_eq!(calls.len(), 5, "{calls:?}");
     assert!(calls[0].contains("„Main“") && calls[0].contains("Formularskript"));
     assert!(calls
         .iter()
         .any(|w| w.contains("„S1“") && w.contains("State = 1")));
-    assert!(!calls
+    assert!(!calls.iter().any(|w| w.contains("„S0“")));
+    assert!(calls
         .iter()
-        .any(|w| w.contains("„S0“") || w.contains("„Free“")));
+        .any(|w| w.contains("„Free“") && w.contains("State = 2")));
+    // erneutes Layout ohne Änderung: kein weiterer Aufruf
+    f.layout((120, 100));
+    let n = f
+        .script_log()
+        .iter()
+        .filter(|w| w.contains("Execute"))
+        .count();
+    assert_eq!(n, 5);
 }
