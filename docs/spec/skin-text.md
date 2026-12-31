@@ -505,13 +505,15 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
   in M5 „Skin Settings“ an diesen Stellen nichts; JamPlayer zeichnete große schwarze Symbole aus
   einer Ersatzschrift über die Beschriftungen.
 - `BlendingModeOpacity` (0–255, Vorgabe 255) an Elementen (TextDisplay, Panel, Button …):
-  **Berichtigung v0.27 (2026-12-31):** Die Deckkraft wirkt **nur zusammen mit einem
-  `BlendingMode` ≠ `bmNormal`** (M5: `bmGrayscale`, `bmScreen`, `bmAddition`) [UNBESTÄTIGT: genaue
-  Mischung je Modus; vorerst Deckkraft = Wert/255 mit normaler Mischung]. Fehlt `BlendingMode` oder
-  ist es `bmNormal`, wird `BlendingModeOpacity` **ignoriert**. Beleg: M5-Hauptfenster hat
-  `SeekBar`-Elemente mit `BlendingModeOpacity` 10 bzw. 0 ohne `BlendingMode`; die Fortschritts-
-  leiste ist im Original sichtbar, in JamPlayer seit v0.25 verschwunden (BUG-123). Die
-  Symbole in „Skin Settings“ (BUG-117) bleiben unsichtbar, weil ihre Schrift fehlt (PUA-Regel).
+  **v0.28 (2026-12-31) – v0.27 zurückgenommen:** Die Deckkraft gilt **immer** (Wert/255), auch ohne
+  `BlendingMode`; mit `BlendingMode` ≠ `bmNormal` zusätzlich die Mischart [UNBESTÄTIGT, vorerst
+  normale Mischung]. Neue Belege aus den M5-Daten: Die Schieber mit Deckkraft 10 bzw. 0 liegen
+  in den **Wellenform-Seiten** als halbdurchsichtige bzw. unsichtbare Bedienfläche über einer
+  `mwSeekBarWaveform…` (ohne Deckkraft); die sichtbare Leiste im Modus „Slider“ ist `SeekBar3`
+  (ohne Deckkraft, Seite `sliderseek` von `LayoutTabbedGroup7`). Die Symbole in „Skin Settings“
+  kommen aus einer **im Skin eingebetteten** Symbolschrift und sind mit Deckkraft 10 nur ein
+  Hauch – in der Referenz praktisch unsichtbar. Die fehlende Fortschrittsleiste (BUG-123) hat eine
+  andere Ursache (Seitenwahl/Sichtbarkeit, siehe BUGS.md BUG-123 Nachtrag).
 
 ## Nachtrag v0.26 (2026-12-31): Ersatz für Segoe UI = Selawik (Entscheidung Projektinhaber/Spec-Team)
 - Für die Familien `Segoe UI`, `Segoe UI Light`, `Segoe UI Semilight`, `Segoe UI Semibold`,
