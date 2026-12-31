@@ -6786,3 +6786,174 @@ fn layout_switch_resizes_real_main_window() {
     drop(child);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Anzahl sichtbarer Fenster direkt unter der Wurzel (Menüs sind eigene Fenster).
+fn viewable_top_windows(conn: &RustConnection, root: Window) -> usize {
+    let Some(tree) = conn.query_tree(root).ok().and_then(|c| c.reply().ok()) else {
+        return 0;
+    };
+    tree.children
+        .iter()
+        .filter(|&&c| {
+            conn.get_window_attributes(c)
+                .ok()
+                .and_then(|x| x.reply().ok())
+                .is_some_and(|a| a.map_state == MapState::VIEWABLE)
+        })
+        .count()
+}
+
+/// BUG-146 (Muster aus N18/N19 mit Kopf- und Fußleiste der Bibliothek): Nach dem Wechsel auf
+/// Classic per Klick in „Skin Settings“ ist das Fenster der per Skript abgedockten Bibliothek
+/// ganz bedienbar – Ziehen am Kopf verschiebt es, Ziehen am Rand ändert die Größe, der
+/// Menüknopf öffnet sein Menü, Tippen ins Suchfeld zeigt den Text, Schließen blendet es aus.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn undocked_library_window_controls() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-b146-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("wechsel.acs5");
+    std::fs::write(&skin, testskin::acs5_layout_switch_lib_controls()).unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .arg("--new-instance")
+        .arg("--no-session")
+        .arg("--skin")
+        .arg(&skin)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_for = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let opt = {
+        let t = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, "Skin Settings") {
+                break w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(t.elapsed() < TIMEOUT, "kein „Skin Settings“\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    // Classic (Tag 2, 80…120)
+    let (ox, oy) = origin(&conn, opt, root);
+    for ev in ["move", "down", "up"] {
+        fake(&conn, root, ev, ox + 100, oy + 20);
+    }
+    let lib = {
+        let t = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, "Library") {
+                break w;
+            }
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "kein Bibliotheksfenster\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    // Ziehen am Kopf (freie Fläche) verschiebt
+    let (x0, y0, w0, h0) = geometry(&conn, lib, root);
+    let (hx, hy) = testskin::LIBC_HEAD_FREE;
+    drag_by(&conn, root, (x0 + hx, y0 + hy), (40, 30));
+    wait_for("Kopf ziehen verschiebt nicht", &|| {
+        let (x, y, _, _) = geometry(&conn, lib, root);
+        (x, y) == (x0 + 40, y0 + 30)
+    });
+    let (x1, y1, _, _) = geometry(&conn, lib, root);
+    // Ziehen am rechten Rand (gleich innerhalb des durchsichtigen Rahmens von 9 px)
+    drag_by(
+        &conn,
+        root,
+        (x1 + w0 as i32 - 10, y1 + h0 as i32 / 2),
+        (50, 0),
+    );
+    wait_for("Rand ändert die Größe nicht", &|| {
+        let (_, _, w, _) = geometry(&conn, lib, root);
+        w >= w0 + 40
+    });
+    let (_, _, w1, h1) = geometry(&conn, lib, root);
+    eprintln!("test-gui B146: verschoben, Größe {w0}×{h0} → {w1}×{h1}");
+    // Suchfeld: Klick, dann Tippen – der Text erscheint im Feld
+    let (sx, sw, sh) = testskin::LIBC_SEARCH;
+    let sy = h1 as i32 - 9 - 20 + 2;
+    let field = (sx, sy, sw, sh);
+    let shot = || win_shot(&conn, lib, field);
+    for ev in ["move", "down", "up"] {
+        fake(
+            &conn,
+            root,
+            ev,
+            (x1 + sx + sw / 2) as i16,
+            (y1 + sy + sh / 2) as i16,
+        );
+    }
+    // ohne Fensterverwaltung (Xvfb) den Tastaturfokus selbst setzen
+    conn.set_input_focus(xproto::InputFocus::PARENT, lib, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let empty = shot();
+    for k in [0x62u32, 0x65, 0x6e] {
+        fake_key(&conn, root, k, true);
+        fake_key(&conn, root, k, false);
+    }
+    wait_for("Tippen ins Suchfeld zeigt keinen Text", &|| shot() != empty);
+    // Menüknopf öffnet ein Menü (eigenes Fenster), Escape schließt es
+    let before = viewable_top_windows(&conn, root);
+    let (mx, my, mw, mh) = testskin::LIBC_MENU;
+    for ev in ["move", "down", "up"] {
+        fake(
+            &conn,
+            root,
+            ev,
+            (x1 + mx + mw / 2) as i16,
+            (y1 + my + mh / 2) as i16,
+        );
+    }
+    wait_for("Menüknopf öffnet kein Menü", &|| {
+        viewable_top_windows(&conn, root) > before
+    });
+    fake_key(&conn, root, 0xff1b, true);
+    fake_key(&conn, root, 0xff1b, false);
+    wait_for("Menü bleibt offen", &|| {
+        viewable_top_windows(&conn, root) == before
+    });
+    // Schließen (rechts im Kopf) blendet das Fenster aus
+    let cx = x1 + w1 as i32 - testskin::LIBC_CLOSE_RIGHT + 8;
+    for ev in ["move", "down", "up"] {
+        fake(&conn, root, ev, cx as i16, (y1 + 9 + 10) as i16);
+    }
+    wait_for("Schließen blendet nicht aus", &|| {
+        find_titled(&conn, root, "Library").is_none()
+    });
+    assert!(child.0.try_wait().unwrap().is_none(), "läuft weiter");
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}

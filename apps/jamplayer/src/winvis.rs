@@ -141,6 +141,13 @@ impl FormWindow {
                 let open = !self.infobox_open();
                 r.redraw |= self.set_infobox_open(open);
             }
+            // BUG-146: per Skript abgedockte Bibliothek unter anderem Namen – ihr Fenster
+            // ein- bzw. ausblenden, nicht das eigene Bibliotheksfenster öffnen
+            Some(Known::Library) if self.ml_undocked_name().is_some() => {
+                if let Some(n) = self.ml_undocked_name() {
+                    r.redraw |= self.set_undock_open(&n, false);
+                }
+            }
             // N7 (BUG-082): eingebettete Bibliothek unter anderem Namen (M5: `ml`)
             Some(Known::Library) if self.form.toggle_docked(&self.ml_docked_name()).is_some() => {
                 r.redraw = true;

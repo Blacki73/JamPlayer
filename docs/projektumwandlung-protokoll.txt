@@ -6797,3 +6797,15 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             testskin::acs3_eq_placement mit NewSkin-Struktur, Mindestgröße 353×475).
 
 2026-12-31 Spec-Team: N26/N27 übernommen; NewSkin 353×475 + EQ (339,11), Charm-Layouts und Bliss unverändert = Referenz; M5-Optionsknöpfe wie Referenz. Prüfliste 6. Runde ergänzt, Pakete neu gebaut.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N28 (t143-n28 ab a3dcb72). BUG-146: Im
+            Fenster der per Skript abgedockten Bibliothek gingen die Ereignisse, die der
+            Listen-Controller nicht selbst bedient, an das Formular des eigenen
+            Bibliotheksfensters; jetzt an das abgedockte Formular (Knöpfe, Menüs, Ziehen,
+            SearchEdit mit Fokus und Filter). Bibliotheks-`Visible` blendet dann dessen Fenster
+            aus. Keine Rückfragen. Keine neuen Systempakete.
+            Angepasste Tests: keine; neu: mlwin.rs script_undocked_library_controls_work,
+            gui.rs undocked_library_window_controls, wayland.rs
+            wayland_undocked_library_close_and_search (Muster
+            testskin::acs5_layout_switch_lib_controls).
+

@@ -630,6 +630,8 @@ BUG-143: Equalizer-Fenster des Skins beim ersten Start nach `InitialVisible`, er
 `Placement` value 2; BUG-144 Einzelbildgruppen nach §5 v0.11 (Auftrag 0.14.3/N26, t143-n26).
 BUG-145: Dock-`SizeMinimal` zählt nicht (Regel aus N11 zurückgenommen, Antwort 559 berichtigt);
 `Placement` value 2 nach Messung (Auftrag 0.14.3/N27, t143-n27).
+BUG-146: abgedockte Bibliothek (Classic) ganz bedienbar – übrige Ereignisse an das abgedockte
+Formular (Auftrag 0.14.3/N28, t143-n28).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor
