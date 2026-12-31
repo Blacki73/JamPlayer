@@ -1795,6 +1795,16 @@ pub fn acs5_skin_window() -> Vec<u8> {
     s.resources.push(opt.remove(0));
     s.resources
         .push(image("OptBg", w, h, 1, |_, _, _| SKINWIN_BG));
+    let (lw, lh) = (50u32, SKINWIN_BLOCK_H as u32);
+    let b = SKINWIN_LINE as u32;
+    s.resources
+        .push(image("OptLine", lw, lh, 1, move |_, x, y| {
+            if x < b || y < b || x >= lw - b || y >= lh - b {
+                SKINWIN_LINE_COLOR
+            } else {
+                [0; 4]
+            }
+        }));
     for r in &mut s.resources {
         if r.kind == ResourceKind::Layout && r.name == "Schema" {
             let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
@@ -1830,6 +1840,10 @@ pub const SKINWIN_RADIOS: [(&str, i64); 3] = [
 ];
 /// BUG-118: Radioknopf eines Blocks (relativ zum Block; `anchors` 0,0,1,1 wie M5).
 pub const SKINWIN_RADIO: (i32, i32, i32, i32) = (17, 4, 26, 26);
+/// BUG-118: Breite des Rahmens „…line“ über jedem Block (deckend; innen durchsichtig).
+pub const SKINWIN_LINE: i32 = 6;
+/// BUG-118: Farbe des Rahmens.
+pub const SKINWIN_LINE_COLOR: [u8; 4] = px(200, 200, 200);
 /// BUG-118: Höhe eines Blocks.
 pub const SKINWIN_BLOCK_H: i32 = 60;
 /// BUG-118: Marke für `ThemeController.Position` = 1 bzw. 2 im Fenster `opt`.
@@ -1908,7 +1922,25 @@ fn radio_block(name: &str, v: i64) -> Element {
             prop("SizeMinimal", &format!("0,{ph}")),
         ],
     );
-    block.children.push(Element::new("controls").child(panel));
+    // BUG-118 (wie M5 „…line“): späteres, gleich großes Geschwister-Panel mit Rahmenbild
+    // (innen durchsichtig), `HitTestMode="2" HitTestMask="0"`
+    let line = Element::new("control")
+        .attr("class", "Panel")
+        .attr("name", format!("{name}line"))
+        .child(
+            Element::new("properties")
+                .child(place("1,1,0,0", "0,0,0,0".into(), format!("{pw},{ph}")))
+                .child(
+                    Element::new("property")
+                        .attr("name", "Skin")
+                        .attr("value", "OptLine")
+                        .attr("HitTestMask", "0")
+                        .attr("HitTestMode", "2"),
+                ),
+        );
+    block
+        .children
+        .push(Element::new("controls").child(panel).child(line));
     block
 }
 

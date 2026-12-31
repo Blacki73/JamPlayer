@@ -288,8 +288,10 @@ mod tests {
     }
 
     /// BUG-118 (M5 „Skin Settings“): Radioknöpfe im ScrollView des eigenen Fensters
-    /// (`LayoutContainer31` › `LayoutScrollView` › Block › `Panel` › `Button`) reagieren auf
-    /// Klicks; nach dem Rollen mit dem Mausrad liegt der Treffer an der verschobenen Stelle.
+    /// (`LayoutContainer31` › `LayoutScrollView` › Block › `Panel` › `Button`, darüber das
+    /// Rahmen-Panel „…line“ mit `HitTestMode` 2) reagieren auf Klicks ins durchsichtige Innere,
+    /// nicht auf Klicks auf den deckenden Rahmen; nach dem Rollen mit dem Mausrad liegt der
+    /// Treffer an der verschobenen Stelle.
     /// Die Marken für Position 1 bzw. 2 zeigen das Ergebnis im Fenster.
     #[test]
     fn radio_buttons_in_scroll_view_react() {
@@ -318,7 +320,12 @@ mod tests {
         let (rx, ry, rw, rh) = testskin::SKINWIN_RADIO;
         let bh = testskin::SKINWIN_BLOCK_H;
         let radio = |k: i32, off: i32| (rx + rw / 2, k * bh + ry + rh / 2 - off);
-        // erster Block (Wert 1) ohne Rollen
+        // BUG-118: der deckende Rahmen „…line“ (`HitTestMode` 2) über dem Knopf fängt den Klick
+        let border = (rx + rw / 2, testskin::SKINWIN_LINE - 1);
+        assert!(border.1 >= ry, "Rahmen liegt über dem Knopf");
+        click(&mut w, border);
+        assert_eq!(pos(&w), Some(jam_skin_engine::ExprValue::Int(0)), "Rahmen");
+        // erster Block (Wert 1) ohne Rollen: durch das durchsichtige Innere des Rahmens
         let s = click(&mut w, radio(0, 0));
         assert_eq!(pos(&w), Some(jam_skin_engine::ExprValue::Int(1)));
         assert!(mark(&s, 0) && !mark(&s, 1), "Marke 1");

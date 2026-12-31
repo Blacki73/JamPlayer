@@ -3414,6 +3414,27 @@ impl Form {
         }
     }
 
+    /// Einzelbild der Haupttextur von Objekt `i` (Knopfzustand, `Animator`, gebundenes bzw.
+    /// festes Einzelbild).
+    pub(in crate::form) fn image_frame(&self, i: usize, img: &SkinImage) -> u32 {
+        let n = &self.nodes[i];
+        let is = |c: &str| n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case(c);
+        if n.kind == NodeKind::Control && is_button_class(&n.class) {
+            button_frame(n, img.frame_count())
+        } else if is("Animator") {
+            // Zeittakt (`skin-script-runtime.md` §2.2, T6)
+            self.animator_frame(i)
+        } else {
+            match n.bound_frame {
+                Some(v) => {
+                    let last = i64::from(img.frame_count().max(1) - 1);
+                    v.clamp(0, last) as u32
+                }
+                None => n.frame,
+            }
+        }
+    }
+
     /// Zeichnet Objekt `i` selbst (ohne Kinder) mit seiner Deckkraft `BlendingModeOpacity`
     /// (BUG-117, `skin-text.md` v0.25: 0–255, Vorgabe 255; `BlendingMode` ≠ `bmNormal` wie
     /// `bmNormal` [UNBESTÄTIGT]).
@@ -3464,20 +3485,7 @@ impl Form {
             return;
         } else if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
-                let frame = if n.kind == NodeKind::Control && is_button_class(&n.class) {
-                    button_frame(n, img.frame_count())
-                } else if is("Animator") {
-                    // Zeittakt (`skin-script-runtime.md` §2.2, T6)
-                    self.animator_frame(i)
-                } else {
-                    match n.bound_frame {
-                        Some(v) => {
-                            let last = i64::from(img.frame_count().max(1) - 1);
-                            v.clamp(0, last) as u32
-                        }
-                        None => n.frame,
-                    }
-                };
+                let frame = self.image_frame(i, img);
                 match self.tint_color(&tex) {
                     Some((mode, color)) => {
                         let tinted = tint_image(img, mode, color);
