@@ -3059,15 +3059,16 @@ impl Form {
         let bg = n.background.unwrap_or_default();
         let tex = self.image_size(i);
         let min = bg.size_min.unwrap_or((0, 0));
-        // Dock-Bereich mit eingebettetem Formular (§7.12 v0.12): dessen Mindestgröße im
-        // angedockten Zustand minus ContentExtends; SizeMinimal und Textur zählen dann nicht
-        // BUG-125 (Antwort 559, BlissLite 450×607): das `SizeMinimal` des Dock-Bereichs zählt
-        // zusätzlich, maßgeblich ist das Größere [Vorschlag]
+        // Dock-Bereich mit eingebettetem Formular (§7.12 v0.12/v0.13): dessen Mindestgröße im
+        // angedockten Zustand minus ContentExtends; SizeMinimal und Textur zählen dann nicht.
+        // BUG-145: die Regel aus BUG-125 (SizeMinimal zählt zusätzlich, Antwort 559) ist
+        // zurückgenommen – Antwort 559 berichtigt (ACS3 `NewSkin`: Dock 353,333, Formular
+        // 353×307, Referenz 168 + 307 = 475)
         if let Some(d) = self.docked.iter().find(|d| d.node == i) {
             let [l, t, r, b] = self.content_extends(i);
             return (
-                (d.docked_min.0 - l - r).max(min.0).max(0),
-                (d.docked_min.1 - t - b).max(min.1).max(0),
+                (d.docked_min.0 - l - r).max(0),
+                (d.docked_min.1 - t - b).max(0),
             );
         }
         let (cw, ch) = self.children_size(i);
