@@ -6686,3 +6686,103 @@ fn skin_window_radio_buttons_x11() {
     drop(child);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Sichtbare Fenster mit „JAM|Player“ im Titel (rekursiv unter der Wurzel): (Fenster, Titel).
+fn player_windows(conn: &RustConnection, w: Window, out: &mut Vec<(Window, String)>) {
+    let Some(tree) = conn.query_tree(w).ok().and_then(|c| c.reply().ok()) else {
+        return;
+    };
+    for &c in &tree.children {
+        let viewable = conn
+            .get_window_attributes(c)
+            .ok()
+            .and_then(|x| x.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        let t = title(conn, c);
+        if viewable && t.contains("JAM|Player") {
+            out.push((c, t));
+        }
+        player_windows(conn, c, out);
+    }
+}
+
+/// BUG-142 (Antwort 578): Die Layout-Wahl per Klick im zweiten Fenster („Skin Settings“)
+/// vergrößert das **echte** Hauptfenster auf die Mindestgröße des neuen Layouts – abgefragt
+/// beim X-Server, nicht aus dem internen Wert. Muster: Hauptfenster 320 breit, Modern
+/// braucht 450×278; der Handler setzt keine Größe (nur die Untergrenze wirkt).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn layout_switch_resizes_real_main_window() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-b142-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("wechsel.acs5");
+    std::fs::write(&skin, testskin::acs5_layout_switch_no_resize()).unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .env("JAMPLAYER_DEBUG", "1")
+        .arg("--new-instance")
+        .arg("--no-session")
+        .arg("--skin")
+        .arg(&skin)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    // Hauptfenster und „Skin Settings“ (beim ersten Start offen)
+    let (main, opt) = loop {
+        let mut all = Vec::new();
+        player_windows(&conn, root, &mut all);
+        let opt = all.iter().find(|(_, t)| t.starts_with("Skin Settings"));
+        let main = all.iter().find(|(_, t)| !t.starts_with("Skin Settings"));
+        if let (Some(m), Some(o)) = (main, opt) {
+            break (m.0, o.0);
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "Fenster fehlen: {all:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    let (_, _, w0, h0) = geometry(&conn, main, root);
+    assert_eq!(w0, 320, "Anfangsbreite ({w0}×{h0})");
+    // Klick auf „Modern“ (Tag 1, 40…80) im zweiten Fenster
+    let (ox, oy) = origin(&conn, opt, root);
+    for ev in ["move", "down", "up"] {
+        fake(&conn, root, ev, ox + 60, oy + 20);
+    }
+    let t = Instant::now();
+    loop {
+        let (_, _, w, h) = geometry(&conn, main, root);
+        if (w, h) == (450, 278) {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "echtes Hauptfenster {w}×{h} statt 450×278:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // bleibt so (keine weitere Anforderung, kein Zurückspringen)
+    std::thread::sleep(Duration::from_millis(1500));
+    let (_, _, w, h) = geometry(&conn, main, root);
+    assert_eq!((w, h), (450, 278), "nach 1,5 s");
+    assert!(child.0.try_wait().unwrap().is_none());
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}

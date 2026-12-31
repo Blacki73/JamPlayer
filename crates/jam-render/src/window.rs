@@ -324,6 +324,12 @@ pub trait WindowContent {
     fn dropped_at(&mut self, paths: Vec<std::path::PathBuf>, _at: (i32, i32)) -> Reaction {
         self.dropped(paths)
     }
+    /// BUG-142 (Antwort 578): Größe des Hauptfensters (logisch), wie das Fenstersystem sie
+    /// bestätigt – beim Öffnen, bei jedem Größenereignis (X11 `ConfigureNotify`, Wayland
+    /// `configure`) und wenn eine Anforderung sofort gilt. Die Größe beim Zeichnen
+    /// ([`WindowContent::render`]) ist mindestens die Mindestgröße und kann größer sein als
+    /// das Fenster; sie taugt daher nicht als Bestätigung.
+    fn surface_resized(&mut self, _size: (u32, u32)) {}
     /// Im Takt aufgerufen: Aufträge von außen (Desktop, zweite Instanz; U1). Ausgewertet
     /// werden `redraw`, `raise`, `minimize` und `close`.
     fn external(&mut self) -> Reaction {
@@ -2103,7 +2109,14 @@ impl<C: WindowContent> App<C> {
             o.window.set_min_surface_size(Some(sized(l.min.0, l.min.1)));
             o.window
                 .set_max_surface_size(l.max.map(|m| sized(m.0, m.1)));
-            let _ = o.window.request_surface_size(sized(l.inner.0, l.inner.1));
+            // winit: `Some` = sofort übernommen (dann kommt kein Größenereignis)
+            if o.window
+                .request_surface_size(sized(l.inner.0, l.inner.1))
+                .is_some()
+            {
+                let ls = o.window.lsize();
+                self.content.surface_resized((ls.width, ls.height));
+            }
             o.frame = None;
             o.window.request_redraw();
         }
@@ -2435,6 +2448,8 @@ impl<C: WindowContent> App<C> {
                 if let Some(p) = content_pos(&*o.window) {
                     self.content.moved(p);
                 }
+                let ls = o.window.lsize();
+                self.content.surface_resized((ls.width, ls.height));
                 self.open = Some(o);
                 self.check_scale(None);
                 self.sync_extras(el);
@@ -2489,6 +2504,8 @@ impl<C: WindowContent> App<C> {
                 if let Some(o) = &self.open {
                     o.window.request_redraw();
                     self.content.window_state(o.window.is_maximized());
+                    let ls = o.window.lsize();
+                    self.content.surface_resized((ls.width, ls.height));
                 }
             }
             WindowEvent::Moved(_) => {
