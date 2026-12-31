@@ -6691,3 +6691,13 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: keine (Muster acs5_layout_switch erweitert: ContentExtends,
             Rahmen, MLTable; layout_switch_by_script unverändert); neu: skinforms.rs
             classic_library_gets_own_window, diag_golden.rs layout_lists_undocked_window_size.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N19 (t143-n19 ab cc0f586), BUG-137 Nachtrag.
+            (a) take_script_resize: Mindestgröße bei der Zielgröße iterativ (AutoHide, Charm
+            mwCompactNavigationHost), gleich jam-theme layout 1 1. (b) Bibliothek im Fenster
+            eines per Skript abgedockten Formulars: ml_undocked_name/ml_window_key – Daten
+            (ml_visible), ml_host(_mut), Lage, Maus (undock_pointer → ml_pointer), Tasten,
+            Menü- und Filterfenster. Keine Rückfragen, keine neuen Systempakete.
+            Angepasste Tests: skinforms.rs layout_switch_by_script (Muster um Nav/CompactHost
+            erweitert, neue Mindestgrößen, Vergleich mit jam-theme-Weg); neu: mlwin.rs
+            script_undocked_library_shows_titles.

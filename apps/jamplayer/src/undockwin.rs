@@ -124,6 +124,11 @@ impl FormWindow {
             Some(k) => self.undock_wins[k] = win,
             None => self.undock_wins.push(win),
         }
+        // BUG-137 Nachtrag (b): abgedockte Bibliothek mit ihren Daten
+        if self.ml_undocked_name().is_some() {
+            self.forms.ml.invalidate();
+            self.update();
+        }
     }
 
     /// Das Formular `form` wurde wieder angedockt: Fenster entfernen, Lage und Größe merken.
@@ -225,6 +230,15 @@ impl FormWindow {
         else {
             return Reaction::default();
         };
+        // BUG-137 Nachtrag (b): die Bibliothek bedient der Listen-Controller (wie im
+        // Bibliotheksfenster bzw. eingebettet)
+        if self.ml_undocked_name().as_deref() == Some(name.as_str()) {
+            let r = self.ml_pointer(event);
+            if r.redraw {
+                self.undock_touch();
+            }
+            return r;
+        }
         let Some(f) = self.form.undocked_form_mut(&name) else {
             return Reaction::default();
         };

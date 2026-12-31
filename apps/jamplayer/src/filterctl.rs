@@ -9,7 +9,7 @@
 use jam_render::window::{Anchor, AnchorSide, Key, PointerEvent, PopupEnv, PopupSpec, Reaction};
 use jam_render::Surface;
 
-use super::mlwin::{filter_kind, FilterKind, ML_KEY};
+use super::mlwin::{filter_kind, FilterKind};
 use super::FormWindow;
 use crate::filterwin::{Action, Filter, FilterPane, Kind};
 
@@ -20,7 +20,7 @@ impl FormWindow {
         if !self.ml_filter_open(c) {
             return false;
         }
-        let parent = (!self.ml_embedded()).then_some(ML_KEY);
+        let parent = self.ml_window_key();
         if let Some(p) = self.forms.ml.filter_pane.as_mut() {
             p.at = at;
             p.parent = parent;

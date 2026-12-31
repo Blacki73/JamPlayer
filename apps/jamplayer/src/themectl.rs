@@ -13,6 +13,9 @@ use jam_skin_engine::SharedChanges;
 
 use super::FormWindow;
 
+/// BUG-137 Nachtrag (a): höchstens so viele Runden für die Mindestgröße bei der Zielgröße.
+const MIN_SIZE_ROUNDS: usize = 6;
+
 /// Zählerpositionen je Skin (Dateiname klein → Zähler → Position).
 pub type SkinCounters = BTreeMap<String, BTreeMap<String, i64>>;
 
@@ -140,15 +143,29 @@ impl FormWindow {
         let mut size = self.pending_resize.take();
         if let Some((w, h)) = self.form.take_size_request() {
             let (cw, ch) = size.unwrap_or(self.size);
-            self.form.layout((cw, ch));
-            let min = self.form.min_size();
             let pick = |v: Option<u32>, cur: u32, lo: u32| match v {
                 Some(1) => lo,
                 Some(v) => v,
                 None => cur,
             };
-            let want = (pick(w, cw, min.0), pick(h, ch, min.1));
-            size = Some(super::winlayout::clamp_to(&self.form, want));
+            // BUG-137 Nachtrag (a): die Mindestgröße hängt von der Größe ab (`AutoHide`; Charm
+            // `mwNavigation` < 720 → `mwCompactNavigationHost` 48 hoch) – bei der Zielgröße
+            // neu berechnen, bis sie sich nicht mehr ändert (wie `jam-theme layout 1 1`)
+            let mut want = (cw, ch);
+            for _ in 0..MIN_SIZE_ROUNDS {
+                self.form.layout(want);
+                let min = self.form.min_size();
+                let next = super::winlayout::clamp_to(
+                    &self.form,
+                    (pick(w, cw, min.0), pick(h, ch, min.1)),
+                );
+                if next == want {
+                    break;
+                }
+                want = next;
+            }
+            self.form.layout(want);
+            size = Some(want);
         }
         let s = size.filter(|&s| s != self.size)?;
         Some(jam_render::window::Reaction {

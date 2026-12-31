@@ -756,8 +756,19 @@ mod tests {
         assert!(vis(&w, "ModernPane") && !vis(&w, "ClassicBar"));
         assert!(w.form.docked_form_named("Lib").is_some());
         assert!(w.form.undock_restricted("Lib"), "Modern: kein Abdocken");
-        // Classic
+        // Classic (BUG-137 Nachtrag a: mit `CompactHost`, wie `jam-theme layout 1 1 --counter`)
         assert_eq!(choose(&mut w, 2), Some(classic_min));
+        let (skin, _) = super::super::load_skin(&testskin::acs5_layout_switch()).unwrap();
+        let tool = jam_tools::diag::settled_form_with(
+            &skin,
+            super::super::MAIN_FORM,
+            Some((1, 1)),
+            false,
+            &[("ThemeSettingLayout".into(), 2)],
+        )
+        .unwrap();
+        assert_eq!(tool.min_size(), classic_min, "Player = jam-theme layout");
+        assert!(vis(&w, "CompactHost"), "schmal: Ersatzzeile sichtbar");
         assert!(vis(&w, "ClassicBar") && !vis(&w, "ModernPane"));
         let lib = w.form.undocked_form("Lib").expect("Classic: abgedockt");
         assert_eq!(lib.form_property("RegisterInMenu"), Some("True"));

@@ -3557,6 +3557,10 @@ pub fn acs5_layout_switch() -> Vec<u8> {
     let main = format!(
         r#"<layout><items>
   <item class="LayoutContainer" name="Head"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="200,30"/></properties></item>
+  <item class="LayoutContainer" name="Nav"><properties><property name="Alignment" value="laLeft"/><property name="SizeMinimal" value="0,0"/>
+    <property name="AutoHide" value="True"/><property name="AutoHideParentSizeThreshold" value="400"/></properties></item>
+  <item class="LayoutContainer" name="CompactHost"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="0,48"/>
+    <property name="Bindings"><link Source="Nav" SourcePin="Visibility" TargetPin="Visibility" Expression="NOT Value"/></property></properties></item>
   <item class="LayoutContainer" name="ModernPane"><properties><property name="Alignment" value="laLeft"/><property name="SizeMinimal" value="150,0"/>{}</properties></item>
   <item class="LayoutContainer" name="ClassicBar"><properties><property name="Alignment" value="laBottom"/><property name="SizeMinimal" value="0,40"/>{}</properties></item>
   <item class="LayoutDockSite" name="LibSite"><properties><property name="Alignment" value="laClient"/><property name="ContentExtends" value="9,9,9,9"/>
@@ -3646,4 +3650,7 @@ end;";
 
 /// Mindestgrößen des Hauptformulars von [`acs5_layout_switch`] je Layout (Standard, Modern,
 /// Classic mit abgedockter Bibliothek).
-pub const LAYOUT_SWITCH_MIN: [(u32, u32); 3] = [(300, 230), (450, 230), (200, 70)];
+/// BUG-137 Nachtrag (a): wie Charm `mwNavigation`/`mwCompactNavigationHost` blendet sich `Nav`
+/// unter 400 Pixeln Breite aus, dann erscheint `CompactHost` (48 hoch) – in Standard (300) und
+/// Classic (200), nicht in Modern (450).
+pub const LAYOUT_SWITCH_MIN: [(u32, u32); 3] = [(300, 278), (450, 230), (200, 118)];
