@@ -9,11 +9,14 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Startgröße mit eingebetteter Playlist (BUG-145):** Skins wie der Editor-V3-Standardskin
+  starten wieder in ihrer richtigen Größe (353×475 statt 353×501); die Vorgabegröße des
+  Dock-Bereichs zählt nicht, nur die Mindestgröße der eingebetteten Playlist.
 - **Optionsknöpfe in M5 „Skin Settings“ (BUG-144):** Playlist tabs, Cover art und die übrigen
   Optionen zeigen den richtigen Zustand (gewählte Option als oranger Kreis).
 - **Equalizer-Fenster beim ersten Start (BUG-143):** Skins, deren Equalizer-Fenster beim Start
   sichtbar sein soll (kein `InitialVisible` = False), zeigen es beim ersten Start; mit
-  `Placement` rechts neben dem Hauptfenster (Editor-V3-Standardskin).
+  `Placement` rechts neben dem Hauptfenster (Editor-V3-Standardskin), Schatten überlappend.
 - **Fenstergröße nach der Layout-Wahl (BUG-142):** Nach dem Wechsel auf ein Layout mit
   größerer Mindestgröße (M5 Modern) wird das Hauptfenster immer mindestens so groß, auch wenn
   die Layout-Wahl der erste Klick nach dem Start ist; der Inhalt wird nicht mehr abgeschnitten.

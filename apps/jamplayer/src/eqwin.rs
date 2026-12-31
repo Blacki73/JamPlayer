@@ -39,11 +39,10 @@ pub struct EqPane {
     pub insets: jam_render::dock::Insets,
 }
 
-/// BUG-143 (`skin-kompatibilitaet.md` §5, K12) [UNBESTÄTIGT, aus einem Bild]: erste Lage nach
+/// BUG-143 (`skin-kompatibilitaet.md` §5, K12, Antwort 580 gemessen): erste Lage nach
 /// `Placement` des Formulars relativ zum Hauptfenster (`main` = Lage, `size` = Größe).
-/// `value` 2 = rechts daneben: Oberkante = die des Hauptfensters + `margins` oben; waagerecht
-/// anschließend, um die Schattenränder (`margins` links + rechts) überlappend. Andere Werte:
-/// `None` (Vorgabe des Players).
+/// `value` 2 = rechts daneben: x = x(Haupt) + Breite − `margins` rechts, y = y(Haupt) +
+/// `margins` oben. Andere Werte: `None` (Vorgabe des Players).
 pub(super) fn placement_pos(form: &Form, main: (i32, i32), size: (u32, u32)) -> Option<(i32, i32)> {
     let value = form
         .form_property("Placement")?
@@ -61,7 +60,7 @@ pub(super) fn placement_pos(form: &Form, main: (i32, i32), size: (u32, u32)) -> 
         })
         .unwrap_or([0; 4]);
     match value {
-        2 => Some((main.0 + size.0 as i32 - m[0] - m[2], main.1 + m[1])),
+        2 => Some((main.0 + size.0 as i32 - m[2], main.1 + m[1])),
         _ => None,
     }
 }
@@ -361,7 +360,7 @@ mod tests {
 
     /// BUG-143 (`skin-kompatibilitaet.md` §5, K12): ACS3-Skin mit `EqualizerFrame` ohne
     /// `InitialVisible` und `Placement` value 2 (margins 14,11,14,0): beim ersten Start offen,
-    /// rechts neben dem Hauptfenster – Oberkante + 11, waagerecht um 14 + 14 überlappend. Mit
+    /// rechts neben dem Hauptfenster – Oberkante + 11, x + Breite − 14 (Antwort 580). Mit
     /// `InitialVisible` = False zu; eine gespeicherte Lage hat Vorrang. `Placement` übersteht
     /// die Umwandlung ACS3 → ACS5 unverändert.
     #[test]
@@ -375,7 +374,13 @@ mod tests {
             w
         };
         let w = open(None, &WindowLayout::default());
-        assert_eq!(w.size, testskin::EQP_MAIN);
+        // BUG-145: 168 + 307 (Mindestgröße des eingebetteten Formulars), nicht 168 + 333
+        assert_eq!(
+            testskin::EQP_MAIN.1,
+            testskin::EQP_TOP_H + testskin::EQP_PL_MIN_H
+        );
+        assert_eq!(w.size, testskin::EQP_MAIN, "wie NewSkin 353×475");
+        assert_eq!(w.form.docked_shown("PlaylistFrame"), Some(true));
         assert!(w.has_equalizer_window());
         assert!(
             w.equalizer_open(),
@@ -389,11 +394,12 @@ mod tests {
         );
         let spec = w.eq_specs(&ENV).pop().expect("Fenster");
         assert_eq!(spec.size, testskin::EQP_EQ);
-        let [l, t, r, _] = testskin::EQP_MARGINS;
+        let [_, t, r, _] = testskin::EQP_MARGINS;
         let want = (
-            ENV.origin.0 + testskin::EQP_MAIN.0 as i32 - l - r,
+            ENV.origin.0 + testskin::EQP_MAIN.0 as i32 - r,
             ENV.origin.1 + t,
         );
+        assert_eq!(want, (100 + 339, 100 + 11), "gemessen: + 339, + 11");
         assert_eq!(spec.pos, Some(want), "rechts neben dem Hauptfenster");
         // `InitialVisible` = False: zu
         let w = open(Some("False"), &WindowLayout::default());

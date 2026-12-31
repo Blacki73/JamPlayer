@@ -3161,12 +3161,22 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
 pub const EQP_MAIN: (u32, u32) = (353, 475);
 /// BUG-143: Größe von `EqualizerFrame` in [`acs3_eq_placement`].
 pub const EQP_EQ: (u32, u32) = (282, 144);
+/// BUG-145: Höhe des Kopfs (`MainTop`) in [`acs3_eq_placement`].
+pub const EQP_TOP_H: u32 = 168;
+/// BUG-145: `SizeMinimal`-Höhe des Dock-Bereichs `PlaylistFrameSite` (zählt nicht).
+pub const EQP_SITE_MIN_H: u32 = 333;
+/// BUG-145: Mindesthöhe des eingebetteten `PlaylistFrame`.
+pub const EQP_PL_MIN_H: u32 = 307;
 /// BUG-143: `margins` von `Placement` in [`acs3_eq_placement`] (links, oben, rechts, unten).
 pub const EQP_MARGINS: [i32; 4] = [14, 11, 14, 0];
 
 /// BUG-143 (`skin-kompatibilitaet.md` §5, K12; eigener Nachbau der genannten Struktur): ACS3
 /// Variante B mit Hauptformular ([`EQP_MAIN`]) und `EqualizerFrame` ([`EQP_EQ`],
 /// `master="AIMPMainForm"`) mit `<property name="Placement" margins="14,11,14,0" value="2"/>`.
+/// BUG-145 (Antwort 559 berichtigt): Hauptformular wie `NewSkin` ohne `InitialSize` – oben
+/// `MainTop` (laTop, 168 hoch), darunter `PlaylistFrameSite` (laClient, `SizeMinimal` 353,333,
+/// `ControlName` `PlaylistFrame`) mit eingebettetem `PlaylistFrame` (Mindestgröße 353×307):
+/// Mindestgröße 353 × (168 + 307), das `SizeMinimal` des Docks zählt nicht.
 /// `initial_visible`: Wert von `InitialVisible` am `EqualizerFrame` (`None` = fehlt).
 pub fn acs3_eq_placement(initial_visible: Option<&str>) -> Vec<u8> {
     use crate::skin_bytes::{acs3_file, archive, info_block, legacy_img, zlib, Variant};
@@ -3190,11 +3200,8 @@ pub fn acs3_eq_placement(initial_visible: Option<&str>) -> Vec<u8> {
     }
     let schema = Element::new("skin").child(
         Element::new("forms")
-            .child(
-                Element::new("form")
-                    .attr("name", "AIMPMainForm")
-                    .child(Element::new("properties").child(size(EQP_MAIN))),
-            )
+            .child(Element::new("form").attr("name", "AIMPMainForm"))
+            .child(Element::new("form").attr("name", "PlaylistFrame"))
             .child(
                 Element::new("form")
                     .attr("name", "EqualizerFrame")
@@ -3203,9 +3210,40 @@ pub fn acs3_eq_placement(initial_visible: Option<&str>) -> Vec<u8> {
             ),
     );
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let (mw, _) = EQP_MAIN;
+    let main = layout(vec![
+        item(
+            "LayoutContainer",
+            "MainTop",
+            vec![
+                prop("Alignment", "laTop"),
+                prop("SizeMinimal", &format!("0,{EQP_TOP_H}")),
+                prop("Texture", "MainBody.img"),
+            ],
+        ),
+        item(
+            "LayoutDockSite",
+            "PlaylistFrameSite",
+            vec![
+                prop("Alignment", "laClient"),
+                prop("SizeMinimal", &format!("{mw},{EQP_SITE_MIN_H}")),
+                prop("ControlName", "PlaylistFrame"),
+            ],
+        ),
+    ]);
+    let playlist = layout(vec![item(
+        "LayoutContainer",
+        "PLBody",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("SizeMinimal", &format!("{mw},{EQP_PL_MIN_H}")),
+            prop("Texture", "EqBody.img"),
+        ],
+    )]);
     for (name, doc) in [
         ("Schema", schema),
-        ("AIMPMainForm", body("MainBody", "MainBody.img")),
+        ("AIMPMainForm", main),
+        ("PlaylistFrame", playlist),
         ("EqualizerFrame", body("EqBody", "EqBody.img")),
     ] {
         entries.push((
@@ -3253,14 +3291,15 @@ pub enum BlissFormat {
     Acs5,
 }
 
-/// BUG-125: erwartete Anfangsgröße von [`bliss_like`] (Antwort 559: 6 + 195 + 400 + 6).
+/// BUG-125: erwartete Anfangsgröße von [`bliss_like`] (6 + 195 + 400 + 6; BUG-145: die 400
+/// kommen aus dem eingebetteten Formular, 412 − 2 · 6).
 pub const BLISS_SIZE: (u32, u32) = (450, 607);
 
 /// BUG-125 (`skin-kompatibilitaet.md` K2, Antwort 559, eigener Nachbau der genannten Struktur
 /// von BlissLite): `mfShadow` (laClient, `SizeMinimal` 450,26, Textur) › `mfContent` (laClient,
 /// `AlignmentMargins` 6,6,6,6) › `mfCaptionArea` (laTop, `SizeMinimal` 0,195, Textur) und der
-/// Dock-Bereich `liPlaylistPane` (laClient, `SizeMinimal` 320,400, `ContentExtends` 6,6,6,6,
-/// Playlist eingebettet); dazu `MusicLibraryFrame` als eigenes Fenster (kein Dock-Bereich).
+/// Dock-Bereich `liPlaylistPane` (laClient, `SizeMinimal` 320,400 – zählt nicht, BUG-145 –,
+/// `ContentExtends` 6,6,6,6, Playlist eingebettet, Mindestgröße 332×412); dazu `MusicLibraryFrame` als eigenes Fenster (kein Dock-Bereich).
 /// Keine Angabe `InitialVisible`: alles beim ersten Start sichtbar.
 pub fn bliss_like(format: BlissFormat) -> Vec<u8> {
     use crate::skin_bytes::{acs3_file, archive, info_block, legacy_img, zlib, Variant};
@@ -3352,7 +3391,9 @@ pub fn bliss_like(format: BlissFormat) -> Vec<u8> {
     let docs = [
         ("Schema", schema),
         ("AIMPMainForm", main),
-        ("PlaylistFrame", body("PLBody", "PLBody", "100,50")),
+        // BUG-145 (Antwort 559 berichtigt): Mindestgröße des eingebetteten Formulars 332×412
+        // einschließlich `ContentExtends` 6 → Dock 320×400; `SizeMinimal` des Docks zählt nicht
+        ("PlaylistFrame", body("PLBody", "PLBody", "332,412")),
         ("MusicLibraryFrame", body("MLBody", "MLBody", "300,200")),
     ];
     if acs4 {

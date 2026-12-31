@@ -1677,3 +1677,15 @@ Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit 
 
 - **BUG-145 – Rückschritt aus N11 (Antwort 559 war falsch): Dock-Bereich-`SizeMinimal` zählt nicht.** ACS3 `NewSkin`: Referenz 353×475, JamPlayer seit N11 353×501. `PlaylistFrameSite` hat `SizeMinimal` 353,333 (auch in AIMPs eigener Umwandlung), das eingebettete `PlaylistFrame` aber Mindestgröße 353×307 (ohne eigene Titelzeile) → Referenz nimmt **307**, also die Mindestgröße des eingebetteten Formulars, nicht das `SizeMinimal` des Dock-Bereichs (wie skin-layout.md §7.12 v0.13 „Dock ohne Untergrenze“). Gegenprobe BlissLite: eingebettetes Formular 332×412 inkl. `ContentExtends` 6 → Dock 400 → 450×607 wie Referenz; Bliss4k ebenso. Regel aus N11 zurücknehmen.
 - **BUG-143 Nachtrag:** gemessen x(EQ) − x(Haupt) = 339 = Breite − `margins` rechts (nicht −28); JamPlayer setzt 325.
+
+## BUG-145 – Dock-`SizeMinimal` zählte zur Mindestgröße (Rückschritt aus N11) – t143-n27
+
+**Status:** behoben.
+**Ursache:** Mit BUG-125 (N11, Antwort 559) zählte das `SizeMinimal` eines Dock-Bereichs mit eingebettetem Formular zusätzlich zur Mindestgröße (das Größere aus beiden). Antwort 559 ist berichtigt: maßgeblich ist nur die Mindestgröße des eingebetteten Formulars (minus `ContentExtends`), wie `skin-layout.md` §7.12 v0.13. ACS3 `NewSkin`: `PlaylistFrameSite` `SizeMinimal` 353,333, `PlaylistFrame` 353×307 → Referenz 353×475 (168 + 307), bei uns seit N11 353×501.
+**Behebung:** Regel aus N11 zurückgenommen (`Form::preferred_size`).
+**Tests:** `layout_v13.rs` `case27_dock_without_lower_bound` wieder 100×150; `eqwin.rs` `acs3_equalizer_placement_at_first_start` mit NewSkin-Struktur (353×475; mit der N11-Regel 353×501); `winvis.rs` `bliss_structure_same_in_acs4_and_acs5` mit BlissLite-Struktur (eingebettetes Formular 332×412 einschließlich `ContentExtends` 6 → Dock 400, 450×607).
+
+## BUG-143 Nachtrag (Antwort 580) – t143-n27
+
+**Status:** behoben. `Placement` value 2: x = x(Haupt) + Breite − `margins` rechts (gemessen + 339 bei 353 Breite), y = y(Haupt) + `margins` oben (+ 11); vorher − (links + rechts) = + 325.
+
