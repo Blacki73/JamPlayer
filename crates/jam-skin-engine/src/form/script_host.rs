@@ -1121,6 +1121,13 @@ impl FormHost<'_> {
 }
 
 impl script::ScriptHost for FormHost<'_> {
+    fn apply_skin(&mut self, name: &str) -> bool {
+        self.form
+            .actions
+            .as_ref()
+            .is_some_and(|a| a.apply_skin(name))
+    }
+
     fn find_object(&mut self, name: &str) -> Option<HostRef> {
         // BUG-128: `Theme:<Gruppe>` – Eigenschaftsgruppe des Schemas
         if let Some(group) = name

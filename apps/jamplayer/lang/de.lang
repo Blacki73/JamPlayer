@@ -212,6 +212,8 @@ about.cleanroom = Cleanroom-Umsetzung: geschrieben nach eigenen Beschreibungen v
 
 # Meldungen
 msg.skin_failed = Skin nicht ladbar
+msg.skin_not_installed = Skin nicht installiert
+msg.skin_not_installed.text = Der Skin „{skin}“ ist nicht installiert. Skins installieren: Menü „Skins“ › „Skin installieren …“.
 msg.skin_unreadable = Skin „{skin}“ nicht lesbar: {error}
 msg.skin_unloadable = Skin „{skin}“ nicht ladbar: {error}
 msg.skin_no_main_form = Skin „{skin}“: Hauptformular nicht ladbar: {error}

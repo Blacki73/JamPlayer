@@ -21,6 +21,7 @@
     <color id="High" value="#E0443A"/>
     <color id="Selected" value="#3A2A24"/>
     <color id="Playing" value="#1F2E29"/>
+    <color id="Rec" value="#E04040"/>
   </colors>
   <preview svg="preview.svg"/>
   <layout name="Schema" file="Schema.xml"/>

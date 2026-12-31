@@ -20,6 +20,8 @@ mod filterwin;
 mod i18n;
 mod infowin;
 mod keys;
+#[cfg(test)]
+mod listbar_check;
 mod lyricsync;
 mod msgwin;
 mod namewin;

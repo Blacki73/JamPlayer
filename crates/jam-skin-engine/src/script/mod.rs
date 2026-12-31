@@ -37,6 +37,11 @@ pub trait ScriptHost {
         expression: &str,
         text_format: &str,
     ) -> Result<Value, String>;
+    /// BUG-135: `ApplySkin(Name)` (`skin-script-runtime.md` §4.1) – installierten Skin
+    /// anwenden; `false` = nicht angenommen.
+    fn apply_skin(&mut self, _name: &str) -> bool {
+        false
+    }
     /// `BeginUpdateResources`.
     fn begin_update_resources(&mut self) {}
     /// `EndUpdateResources`.

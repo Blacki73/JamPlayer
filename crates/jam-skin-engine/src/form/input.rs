@@ -539,12 +539,27 @@ impl Form {
                     }
                     // BUG-122 (M5 Cover → `VisualizationFrame.Visible` → `ContextMenu`):
                     // `<Formular>.Visible` als Kontextmenü schaltet das Fenster um, kein Menü
-                    let toggle = f.nodes[t.node].bindings.iter().find_map(|b| {
-                        (b.target_pin.eq_ignore_ascii_case("ContextMenu")
-                            && (b.source_pin.trim().eq_ignore_ascii_case("Visible")
-                                || b.source_pin.trim().eq_ignore_ascii_case("Visibility")))
-                        .then(|| format!("{}.Visible", b.source.trim()))
-                    });
+                    // BUG-134: auch an den Eltern des getroffenen Elements (M5 `ROUNDED`/`CIRCLE`:
+                    // die Bindung steht am Panel, getroffen wird ein Kind darüber), außer das
+                    // getroffene Element ist ein Knopf mit eigenem Menü
+                    let toggle_of = |k: usize| {
+                        f.nodes[k].bindings.iter().find_map(|b| {
+                            (b.target_pin.eq_ignore_ascii_case("ContextMenu")
+                                && (b.source_pin.trim().eq_ignore_ascii_case("Visible")
+                                    || b.source_pin.trim().eq_ignore_ascii_case("Visibility")))
+                            .then(|| format!("{}.Visible", b.source.trim()))
+                        })
+                    };
+                    let own_menu = is_button(&f.nodes[t.node])
+                        && f.nodes[t.node].available
+                        && (f.custom_menu_of(t.node).is_some() || f.has_action_binding(t.node));
+                    let mut toggle = toggle_of(t.node);
+                    let mut up = f.nodes[t.node].parent;
+                    while toggle.is_none() && !own_menu {
+                        let Some(k) = up else { break };
+                        toggle = toggle_of(k);
+                        up = f.nodes[k].parent;
+                    }
                     if let Some(a) = toggle {
                         f.execute_action(&a);
                         r.acted = true;

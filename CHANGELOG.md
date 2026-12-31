@@ -9,6 +9,14 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **M5-Visualisierung bei Radio und Podcasts (BUG-134):** Rechtsklick auf das runde bzw. eckige
+  Cover-Feld schaltet die Visualisierung auch ohne Cover um.
+- **Verweis „old skin“ in Charm (BUG-135):** Skins können per Skript auf einen anderen
+  installierten Skin wechseln (Suche über den Namen in allen Skin-Ordnern); fehlt er, erscheint
+  ein Hinweis.
+- **Bildlaufleisten (BUG-136):** Die Listen im Podcast-Fenster, in „Podcast suchen und
+  abonnieren“, im Radio-Browser, in der Filterliste der Bibliothek und in den Aufklapplisten der
+  Einstellungen haben eine Bildlaufleiste (Mausrad, Ziehen, Klick in die Bahn).
 - **Charm-Navigationsknöpfe (BUG-126):** Wiedergabe, Stopp, Vor und Zurück liegen mittig in
   der Kopfzeile des Hauptfensters statt oberhalb des Fensters.
 - **Charm-Symbole (BUG-130):** Die Symbole der unteren Leiste erscheinen als kleine Zeichen
@@ -104,6 +112,8 @@ Versionen übergehen die Felder.
 
 ### Neu
 
+- **JAM Dark: Aufnahmeanzeige (W-8):** Während einer Aufnahme blinkt unter der Zeitanzeige ein
+  rotes „recording“ – auch im ACS5-Export.
 - **Skin-Diagnose (`jam-theme layout`, `jam-theme res`):** Das Skin-Werkzeug listet die
   Anordnung eines Formulars (Rechtecke, Sichtbarkeit mit Grund, Mindestgrößen) und den Weg
   einer Verzeichnis-ID bis zum Bild samt Zeichenregel; für Fehlerberichte zu fremden Skins.

@@ -120,6 +120,8 @@ pub struct FilterPane {
     pub empty: bool,
     /// erster sichtbarer Eintrag der Liste
     pub list_scroll: usize,
+    /// BUG-136: Bildlaufleiste der Filterliste
+    pub list_bar: jam_ui::listbar::ListBar,
     /// angezeigter Monat des Kalenders (Jahr, Monat 1–12)
     pub month: (i64, i64),
     /// heute (`JJJJMMTT`; Vorgabe für Kalender und ↑/↓)
@@ -195,6 +197,7 @@ impl FilterPane {
             text: LibraryTextFilter::default(),
             empty: false,
             list_scroll: 0,
+            list_bar: jam_ui::listbar::ListBar::default(),
             month: (today / 10_000, today / 100 % 100),
             today,
             message: None,
@@ -508,17 +511,27 @@ impl FilterPane {
         ]
     }
 
-    /// Sichtbare Zeilen der Filterliste (Index, Zeile, ✕).
+    /// BUG-136: Bereich der Filterliste (ganze Zeilen).
+    fn list_view(&self) -> Rect {
+        Rect::new(
+            PAD,
+            LIST_Y,
+            self.width() - 2 * PAD,
+            self.list_capacity() as i32 * ROW_H,
+        )
+    }
+
+    /// Sichtbare Zeilen der Filterliste (Index, Zeile, ✕); mit Bildlaufleiste schmaler.
     fn list_rows(&self) -> Vec<(usize, Rect, Rect)> {
-        let w = self.width();
         let bottom = self.size().1 as i32 - FOOT_H - 4;
         let n = self.entries().len();
+        let rw = jam_ui::listbar::rows_width(self.list_view(), self.list_capacity(), n);
         let mut out = Vec::new();
         let mut y = LIST_Y;
         let mut k = self.list_scroll;
         while k < n && y + ROW_H <= bottom {
-            let row = Rect::new(PAD, y, w - 2 * PAD, ROW_H);
-            let x = Rect::new(w - PAD - ROW_H, y, ROW_H, ROW_H);
+            let row = Rect::new(PAD, y, rw, ROW_H);
+            let x = Rect::new(PAD + rw - ROW_H, y, ROW_H, ROW_H);
             out.push((k, row, x));
             y += ROW_H;
             k += 1;
@@ -614,6 +627,19 @@ impl FilterPane {
     /// Mausereignis (Koordinaten im Fenster).
     pub fn pointer(&mut self, ev: PointerEvent) -> Action {
         let changed = self.ui.pointer(&ev);
+        // BUG-136: Bildlaufleiste der Filterliste (Mausrad, Ziehen, Klick in die Bahn)
+        if self.kind == Kind::Text {
+            let was = self.list_bar.dragging();
+            let (view, cap, n) = (self.list_view(), self.list_capacity(), self.entries().len());
+            if let Some(f) = self.list_bar.pointer(&ev, view, self.list_scroll, cap, n) {
+                if f != self.list_scroll || was != self.list_bar.dragging() || changed {
+                    self.list_scroll = f;
+                    self.generation += 1;
+                    return Action::Redraw;
+                }
+                return Action::None;
+            }
+        }
         let a = match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y) {
                 Some(t) => self.activate(t),
@@ -851,6 +877,14 @@ impl FilterPane {
                 );
                 self.render_fixed(&mut s);
                 let entries = self.entries();
+                self.list_bar.draw(
+                    &mut s,
+                    &c,
+                    self.list_view(),
+                    self.list_scroll,
+                    self.list_capacity(),
+                    entries.len(),
+                );
                 for (k, row, x) in self.list_rows() {
                     if let Some(f) = self.row_fill(k) {
                         s.fill_rect(row, Pargb::from_argb(f), &all);
@@ -1366,5 +1400,28 @@ mod tests {
         p.set_skin_colors(None);
         assert_eq!(p.palette.bg, before.bg);
         assert_eq!(p.palette.select, before.select);
+    }
+
+    /// BUG-136 (Durchsicht der eigenen Dialoge): Filterliste mit Bildlaufleiste, wenn sie
+    /// mehr Einträge hat als Platz; die ✕ rücken vor die Leiste.
+    #[test]
+    fn filter_list_has_scrollbar() {
+        let vals: Vec<String> = (0..40).map(|k| format!("Wert {k}")).collect();
+        let f = LibraryTextFilter {
+            values: vals.clone(),
+            ..LibraryTextFilter::default()
+        };
+        let mut p = FilterPane::text(look(), 2, &vals, &f);
+        let (view, cap) = (p.list_view(), p.list_capacity());
+        let (track, _) = jam_ui::listbar::geometry(view, 0, cap, 40).unwrap();
+        let (_, _, x) = p.list_rows()[0];
+        assert!(x.right() <= track.x, "✕ vor der Leiste");
+        crate::listbar_check::exercise(view, cap, 40, &mut |e| {
+            if let Some(e) = e {
+                p.pointer(e);
+            }
+            p.list_scroll
+        });
+        assert_eq!(p.entries().len(), 40, "Leiste entfernt keinen Eintrag");
     }
 }

@@ -587,4 +587,84 @@ mod tests {
         assert_eq!(eq.len(), 1);
         assert_eq!(eq[0].id, "eq.window");
     }
+
+    /// BUG-135 (Charm „old skin“): echte Kette – Klick auf den Verweis → `OnHyperlinkClick`
+    /// (`ThemeBackToOldSkinHelper`) → `ApplySkin('Bliss 4K')` → Skinwechsel; der Skin wird in
+    /// den Skin-Ordnern über seinen Namen gefunden (Leerzeichen, ohne Endung, ohne Groß-/
+    /// Kleinschreibung). Ist er nicht installiert, erscheint ein Hinweis, der Skin bleibt.
+    #[test]
+    fn old_skin_link_applies_skin_by_name() {
+        let dir = std::env::temp_dir().join(format!("jam-bug135-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = dir.join("Charmlike.acs5");
+        std::fs::write(&start, testskin::acs5_old_skin_link("bliss 4k")).unwrap();
+        let target = dir.join("Bliss 4K.acs5");
+        std::fs::write(&target, testskin::acs5()).unwrap();
+        let open = |dir: &std::path::Path| {
+            let (skin, _) =
+                super::super::load_skin(&std::fs::read(dir.join("Charmlike.acs5")).unwrap())
+                    .unwrap();
+            let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+            w.set_skin(&dir.join("Charmlike.acs5"), Some(dir.to_path_buf()));
+            w.render(w.size);
+            w.update();
+            w
+        };
+        let click = |w: &mut FormWindow| {
+            let r = w.form.find("OldSkin").expect("Verweis").rect;
+            let (x, y) = (r.x + r.w / 2, r.y + r.h / 2);
+            let hit = w.form.hit_test(x, y).expect("getroffen");
+            assert_eq!(
+                w.form.nodes()[hit.node].name.as_deref(),
+                Some("OldSkin"),
+                "Klick trifft den Verweis"
+            );
+            w.pointer(PointerEvent::Moved(x, y));
+            w.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+            w.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+            w.update();
+        };
+        let mut w = open(&dir);
+        click(&mut w);
+        assert_eq!(w.skin_path(), Some(target.as_path()), "gewechselt");
+        assert!(w.form.find("OldSkin").is_none(), "neuer Skin geladen");
+        // nicht installiert: Hinweis, kein Wechsel
+        std::fs::remove_file(&target).unwrap();
+        let mut w = open(&dir);
+        click(&mut w);
+        assert_eq!(w.skin_path(), Some(start.as_path()));
+        assert_eq!(
+            w.msg_purpose(),
+            Some(crate::skinwin::schedctl::MsgPurpose::Notice)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-135: Suche über den Namen in allen Skin-Ordnern.
+    #[test]
+    fn find_skin_by_name_rules() {
+        use std::path::PathBuf;
+        let list: Vec<PathBuf> = [
+            "/a/Bliss_4K.acs5",
+            "/a/Charm.acs5",
+            "/b/charm.acs4",
+            "/b/JAMDark.jamps",
+            "/b/Deep Dark.acs4",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        let find = |n: &str| crate::start::find_skin_by_name(&list, n);
+        assert_eq!(find("Bliss 4K"), Some(PathBuf::from("/a/Bliss_4K.acs5")));
+        assert_eq!(find("charm"), Some(PathBuf::from("/a/Charm.acs5")));
+        assert_eq!(find("Charm.acs4"), Some(PathBuf::from("/b/charm.acs4")));
+        assert_eq!(find("DEEP DARK"), Some(PathBuf::from("/b/Deep Dark.acs4")));
+        assert_eq!(
+            find(""),
+            Some(PathBuf::from("/b/JAMDark.jamps")),
+            "Standard-Skin"
+        );
+        assert_eq!(find("Messa"), None);
+    }
 }

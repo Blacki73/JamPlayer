@@ -6649,3 +6649,18 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             conversion_writes_reference_ifam.
 2026-12-31 Spec-Team: N13 (Diagnosewerkzeug jam-theme layout/res) und N14 übernommen; mit echtem Charm/M5 geprüft. Antworten 567–569. Prüfliste 0.14.3 vierte Runde, Pakete neu gebaut.
 2026-12-31 Spec-Team: N15 übernommen, Pakete neu gebaut. Prüfliste 0.14.3 (4. Runde): BUG-134 (Rechtsklick Cover ohne Cover), BUG-135 (Link/ApplySkin), BUG-136 (Bildlaufleisten in Podcast-/Radio-Dialogen), W-8 (JAM Dark „recording“), theme-jamdark.md v0.7.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N16 (t143-n16 ab afcad3f, Prüfliste 0.14.3 Runde 4).
+            BUG-134: ContextMenu-Umschalter (`<Formular>.Visible`) auch an den Eltern des
+            getroffenen Elements. BUG-135: ApplySkin über ActionHandler::apply_skin an den
+            Player (Command::ApplySkin), Suche start::find_skin_by_name, sonst Hinweis
+            (msg.skin_not_installed). BUG-136: jam_ui::listbar (gemeinsame Bildlaufleiste)
+            in Podcasts (Abos, Folgen), Podcast-Suche, Radio-Browser, Filterliste und
+            Aufklapplisten der Einstellungen. W-8: JAM Dark mfRecording mit Zeitgeber/Zähler
+            (Generator, Quellen neu erzeugt). Keine Rückfragen, keine neuen Systempakete.
+            Angepasste Tests: keine; neu: cover_b134.rs
+            right_click_on_panel_without_cover_toggles_visualization, skinforms.rs
+            old_skin_link_applies_skin_by_name, find_skin_by_name_rules, jam-ui listbar::tests
+            (2), rbwin.rs result_list_has_scrollbar, pcwin.rs both_lists_have_scrollbars,
+            pcsearch.rs hit_list_has_scrollbar, filterwin.rs filter_list_has_scrollbar,
+            winvis.rs jamdark_recording_indicator_blinks.

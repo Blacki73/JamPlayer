@@ -1091,4 +1091,69 @@ mod tests {
         assert!(frames[0] == frames[1], "gleiches Bild in ACS3 und ACS4");
         assert!(frames[1] == frames[2], "gleiches Bild in ACS4 und ACS5");
     }
+
+    /// W-8 (`theme-jamdark.md` v0.7 §5 Nr. 1): JAM Dark zeigt bei laufender Aufnahme
+    /// „recording“ in Rot unter der Zeitanzeige, linksbündig mit ihr, in der Zeile der
+    /// Transportknöpfe ohne sie zu überdecken; es blinkt 1 s an / 1 s aus über Skin-Mittel
+    /// (Zeitgeber `RecBlinkTimer` → Zähler `RecBlink`) – als `.jamps` und als ACS5-Export
+    /// gleich. Ohne Aufnahme verborgen.
+    #[test]
+    fn jamdark_recording_indicator_blinks() {
+        use jam_skin_engine::{PlaybackState, RadioCapture};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let jam_skin_format::jamps::Acs5Export::Ready(acs5, _) =
+            jam_skin_format::jamps::strip_for_acs5(&built.skin).unwrap()
+        else {
+            panic!("Export blockiert")
+        };
+        let jamps = jam_skin_format::write_jamps(&built.skin, &[3; 16])
+            .unwrap()
+            .data;
+        let acs5 = jam_skin_format::write_acs5(&acs5, &[3; 16]).unwrap().data;
+        let recording = |on: bool| {
+            let st = PlaybackState {
+                radio_capture: Some(RadioCapture {
+                    active: on,
+                    ..RadioCapture::default()
+                }),
+                ..PlaybackState::default()
+            };
+            std::sync::Arc::new(st.pin_source())
+        };
+        for data in [jamps, acs5] {
+            let (skin, _) = super::super::load_skin(&data).unwrap();
+            let mut f = jam_skin_engine::Form::load(&skin, MAIN_FORM).unwrap();
+            f.set_pin_source(recording(false));
+            f.layout((560, 230));
+            let rec = |f: &jam_skin_engine::Form| f.find("mfRecording").unwrap().visible;
+            assert!(!rec(&f), "ohne Aufnahme verborgen");
+            f.set_pin_source(recording(true));
+            f.layout((560, 230));
+            assert!(rec(&f), "Aufnahme: sichtbar");
+            // Zeittakt ab Beginn der Aufnahme (der Player taktet laufend)
+            f.advance_clock(0);
+            let r = f.find("mfRecording").unwrap().rect;
+            let pos = f.find("mfPosition").unwrap().rect;
+            assert_eq!(r.x, pos.x, "linksbündig mit der Zeitanzeige");
+            assert!(r.y >= pos.bottom(), "unter der Zeitanzeige");
+            let prev = f.find("mfPrev").unwrap().rect;
+            assert!(r.right() <= prev.x, "überdeckt keinen Knopf");
+            assert!(
+                r.y < prev.bottom() && r.bottom() > prev.y,
+                "Zeile der Transportknöpfe"
+            );
+            // Blinken: nach 1 s aus, nach 2 s wieder an
+            f.advance_clock(1000);
+            f.layout((560, 230));
+            assert!(!rec(&f), "1 s: aus");
+            f.advance_clock(2000);
+            f.layout((560, 230));
+            assert!(rec(&f), "2 s: an");
+            // Aufnahme beendet: verborgen
+            f.set_pin_source(recording(false));
+            f.layout((560, 230));
+            assert!(!rec(&f));
+        }
+    }
 }

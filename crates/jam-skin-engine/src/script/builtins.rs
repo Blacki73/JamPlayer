@@ -289,9 +289,13 @@ fn value_func(it: &mut Interp<'_, '_>, name: &str, a: &[Value], pos: Option<Pos>
         }
         "applyskin" => {
             want(&[1])?;
-            it.host
-                .log(&format!("ApplySkin(„{}“) nicht ausgeführt", s(0)));
-            Value::Bool(false)
+            // BUG-135: an den Player (Suche des Skins, Wechsel nach dem Skript)
+            let ok = it.host.apply_skin(&s(0));
+            if !ok {
+                it.host
+                    .log(&format!("ApplySkin(„{}“) nicht ausgeführt", s(0)));
+            }
+            Value::Bool(ok)
         }
         "outputdebugstring" => {
             want(&[1])?;
