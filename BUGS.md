@@ -1332,3 +1332,4 @@ Vorlage:
 - **BUG-119 – Schnellsuchen nicht getrennt (M5):** Die Suchfelder unter Baum, Tabelle und Playlist sollen nur ihre jeweilige Liste filtern (Bindung an `MLGroupingTree`/`MLTable`/`Playlist.QuickSearch`). In der Referenz bestätigt. Spec: skin-library.md §3e.
 - **BUG-120 – Segoe UI wird durch Liberation Sans ersetzt, Beschriftungen abgeschnitten:** Neuer Ersatz Selawik (OFL, `assets/fonts/selawik/`). Spec: skin-text.md v0.26.
 - **M5 allgemein:** Projektinhaber meldet „da stimmt einiges noch nicht“ – Einzelheiten stehen aus. Bekannt offen: Layout-Umschaltung Modern/Classic (Skript `ThemeSettingLayout`).
+- **BUG-121 – M5: „Equalizer“ zweimal im Hauptmenü, einer öffnet das falsche Layout:** Das eigene Formular `EQ1` (`RegisterInMenu` True, `DisplayName` `@Lng:16;`) kommt zusätzlich zum festen Equalizer-Eintrag. Regel: skin-data-providers.md v0.9 (Formular ersetzt den festen Eintrag; ebenso `info` → Infobox).

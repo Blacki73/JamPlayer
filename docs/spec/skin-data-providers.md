@@ -333,6 +333,16 @@ fotos `spec-ref/shots/m5-a.png` … `m5-d.png` (nur Spec-Team).
 - Lage: mittig über dem Master-Fenster, aber vollständig im Arbeitsbereich des Bildschirms
   (an den Rand schieben, wenn nötig).
 - `RegisterInMenu` = False: kein Eintrag im Hauptmenü/Fenstermenü; True: Eintrag mit `DisplayName`.
+  **Keine Doppeleinträge (v0.9, 2026-12-31, Meldung Projektinhaber):** Entspricht ein eigenes
+  Formular einem festen Fenstereintrag von JamPlayer, **ersetzt** es diesen Eintrag statt einen
+  zweiten anzulegen: Der Eintrag behält Platz und Haken-Logik, öffnet/schließt aber das Formular des
+  Skins. Entsprechung über `DisplayName`: `@Lng:16;` = Equalizer, `@Lng:2;` = Musikbibliothek,
+  `@Lng:3;` = Playlist, `@Lng:8;` = Visualisierung, `@Lng:43;` = Liedtext; als Klartext
+  „Information Box“ = Infobox (Vergleich ohne Groß-/Kleinschreibung). M5: `EQ1` (`@Lng:16;`)
+  ersetzt den Equalizer-Eintrag (bisher zwei „Equalizer“, einer öffnete den eigenen Equalizer von
+  JamPlayer statt des Skin-Layouts), `info` ersetzt die Infobox. Die Menüs `pmEqualizer`/
+  „Equalizer-Einstellungen ▸“ bleiben unverändert. Hat der Skin kein solches Formular, bleibt der
+  feste Eintrag wie bisher.
 - Weitere Formular-Eigenschaften: `MagnetRectOffsets` (Andocken an Fensterkanten),
   `SizingHitTestAreaWidth`, `BorderWidth`, `CaptionAreaHeight` (Ziehbereich oben), wie bei den
   bekannten Fenstern; `AllowResizeByWidth/Height` aus dem Layout.
