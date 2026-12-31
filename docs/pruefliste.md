@@ -7,6 +7,15 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.3 (sechste Runde: Layout-Wahl)
+
+Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut). Bitte mit deiner üblichen Skalierung (130 %) unter Wayland.
+
+- [ ] **M5 „Skin Settings“ bei 130 % (BUG-141):** Unter „Layout“, „Theme“, „Playback buttons“ … stehen die Optionen mit Schaltern (keine leeren grauen Flächen).
+- [ ] **M5 Layout-Wahl (BUG-137/142):** In „Skin Settings“ Modern wählen → Hauptfenster wird größer (linke Leiste mit großem Cover, unten orange Leiste mit Transport/Lautstärke). Classic → kompaktes Hauptfenster mit Playlist, Bibliothek als eigenes Fenster mit Titeln. Standard → wieder wie beim Start. Nach Neustart bleibt das gewählte Layout.
+- [ ] **Charm (falls installiert):** dieselbe Probe; Modern 1018×626, Classic mit eigenem Bibliotheksfenster.
+- [ ] **Bibliotheksfenster in Classic:** schließen über ✕ und über das Hauptmenü wieder öffnen.
+
 ## Prüfliste 0.14.3 (fünfte Runde)
 
 Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
