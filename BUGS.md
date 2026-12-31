@@ -1470,3 +1470,6 @@ Ohne Codebezug zu N12 je zeitweise rot, im nächsten Lauf grün: `wayland.rs` `w
 
 ## Hinweis – bekannter Hänger in `make ci` (t143-n13)
 `jam-desktop` `tests/tray_portal.rs` `logind_suspend_and_power_off` hängt gelegentlich (über 60 s, Stufe test rot, Prozess muss beendet werden); in t143-n13 zweimal hintereinander, vorher selten. Ohne Codebezug zu N13 (jam-desktop unverändert). Noch nicht behoben, Ursache offen (Aufruf an den Test-Bus ohne Antwort?).
+- **BUG-132 – Charm: Titel/Interpret/Album fehlen** (`%UserTemplate1–3`, K9).
+- **BUG-133 – Charm: Wellenform-Fortschrittsleiste fehlt** (K10).
+- **BUG-129 Rest:** `FindObject` auf Layout-Elemente anderer Formulare (K11).

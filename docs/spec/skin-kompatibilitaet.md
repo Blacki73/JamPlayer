@@ -3,7 +3,7 @@
 **Zweck:** Befunde aus dem Vergleich JamPlayer ↔ Referenz mit den Standard-Skins der Skin-Editoren
 V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 
-**Stand:** 2026-12-31 · Spec-Team · Version 0.3 (v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
+**Stand:** 2026-12-31 · Spec-Team · Version 0.4 (v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
 
 ## Quellen
 - Standard-Skins der Editoren V3 (`NewSkin`, `NewSkinAllInOne`, ACS3), V4 (`BlissLite`,
@@ -113,3 +113,10 @@ item LayoutContainer mwCaption [Visibility<-ThemeSettingLayout.Position Value <>
 - Referenz: Fenster 920×640; die Knöpfe `mwbPrevTrack`…`mwbNextTrack` (24×24, Play 40×40) liegen etwa 40 px unter der Oberkante des Inhalts, mittig in `mwNavigation`. JamPlayer: dieselben Knöpfe oberhalb der Fensterkante (abgeschnitten).
 - Ankerrechnung (§3 skin-layout.md, „0,0 = symmetrisch“): `mwbPrevTrack` anchors `1,0,0,0`, margins o=0,u=20, H=24 → y = (Höhe(mwNavigation) − 44)/2; bei Höhe 117 (aus `mwControls` SizeMinimal 0,117) y ≈ 36. Ein negativer Wert entsteht nur, wenn `mwNavigation` bei uns niedriger als 44 ist.
 - **Vermutung:** `SizeMaximal` = `310,0` – die **0 bedeutet „keine Grenze“** in dieser Richtung, nicht Höhe 0 [UNBESTÄTIGT, aus den Daten abgeleitet: sonst wäre `mwNavigation` nie sichtbar]. Gleiches für `SizeMinimal` 310,0 (0 = keine Untergrenze).
+
+## Nachtrag v0.4 (Referenz Charm beim Abspielen, `spec-ref/shots/compat/r-charm-play.png`)
+| Nr. | Befund | Status |
+|---|---|---|
+| K9 | Titel/Interpret/Album fehlen in JamPlayer; Referenz zeigt drei Zeilen über der Technikzeile (`mwiTrackTitle` über `Notificator1` mit `TextFormat="%UserTemplate1"`, `mwtTrackArtist` `%UserTemplate2`, `mwtTrackAlbum` `%UserTemplate3`). Vorgaben in skin-templates.md (Nachtrag). | BUG-132 |
+| K10 | Fortschrittsleiste: Referenz zeigt beim Abspielen die Wellenform-Leiste (graue Fläche 35 hoch, orange Fortschritt, `mwSeekBarWaveform`, `WaveformEnabled` = 1); JamPlayer zeigt eine dünne Linie. | BUG-133 |
+| K11 | Skriptfehler bleiben bei `FindObject('mlTreeToolbar'/'pwToolbar'/'pwbSeparator')` (Zeilen 32–36): Ziele sind **Layout-Elemente** (`LayoutContainer`) bzw. Steuerelemente anderer Formulare; `Set('Color.ID', …)`. | BUG-129 (Rest) |
