@@ -6701,3 +6701,14 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: skinforms.rs layout_switch_by_script (Muster um Nav/CompactHost
             erweitert, neue Mindestgrößen, Vergleich mit jam-theme-Weg); neu: mlwin.rs
             script_undocked_library_shows_titles.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N20 (t143-n20 ab fd61e53, skin-kompatibilitaet.md §4).
+            BUG-139: Zugriffe auf nil (Set, Methoden, Zuweisung, Get) übergehen, Protokoll bzw.
+            stderr mit JAMPLAYER_DEBUG. BUG-138: Muster mit Switch/OnClick/Tag wie M5 –
+            Handler läuft, Layouts wechseln; nicht nachgestellt, Rückfrage 571; jam-theme
+            layout zeigt Ereignis-Handler und Tag. Keine neuen Systempakete.
+            Angepasste Tests: script_interp.rs testfall2_findobject_nil und exit_and_finally,
+            script_form.rs runtime_error_is_logged_and_skin_continues, runtime_t6.rs
+            runtime_error_reported_once (nil-Zugriff kein Fehler mehr), diag_golden.rs
+            layout_golden (Golden-Datei: Ereignisse im Muster); neu: skinforms.rs
+            m5_switches_run_on_click_handler.

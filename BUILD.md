@@ -229,7 +229,7 @@ Baumreihenfolge, Felder durch ` | ` getrennt (zum Kopieren in die Spec):
   `PlaceInfo`), `Alignment`/`AlignmentLevel` mit Rändern, `SizeMinimal`/`SizeMaximal`,
   `AutoHide`-Schwelle, `AllowResizeBy=False B/H` wie angegeben und `fest B/H` wie wirksam (eine 0
   in `SizeMaximal` lässt die Richtung frei) (Steuerelemente: Anker und Ränder) und die
-  `Visibility`-Bindungen.
+  `Visibility`-Bindungen, dazu die Ereignis-Handler (`OnClick=…`) und `Tag`.
   Zustand wie beim Start des Players: Ruhewerte (gestoppt, kein Titel), Formularskript und Zähler
   laufen beim Layout, Timer und Verzögerer bis 2000 ms; Größe ohne Angabe = Anfangsgröße.
   Je Element zusätzlich die übrigen Bindungen (`Ziel <- Quelle.Pin [Ausdruck] TextFormat … = Wert

@@ -3532,6 +3532,17 @@ pub fn acs5_r2() -> Vec<u8> {
 /// setzt die Position und verkleinert das Hauptfenster auf die Mindestgröße (`Width`/`Height`
 /// = 1), wenn es nicht maximiert ist.
 pub fn acs5_layout_switch() -> Vec<u8> {
+    layout_switch_skin(false)
+}
+
+/// BUG-138 (`skin-kompatibilitaet.md` §4): wie [`acs5_layout_switch`], die Layout-Wahl aber wie
+/// M5 als `Switch` mit `Tag`, `OnClick` = `ThemeClickHandler` und Bindungen nur für
+/// `Accessibility` (`Value <> N`) und `State` (`Value = N`) an `ThemeSettingLayout.Position`.
+pub fn acs5_layout_switch_m5() -> Vec<u8> {
+    layout_switch_skin(true)
+}
+
+fn layout_switch_skin(switches: bool) -> Vec<u8> {
     let schema = r#"<skin>
   <providers>
     <provider name="ThemeSettingLayout" class="ScriptableOperatorCounter">
@@ -3576,10 +3587,20 @@ pub fn acs5_layout_switch() -> Vec<u8> {
       <controls><control link="MLTable" name="LibTable"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="10,10"/></properties></control></controls></item></items></item>
 </items></layout>"#;
     let button = |k: i32| {
+        let (class, binds) = if switches {
+            (
+                "Switch",
+                format!(
+                    r#"<property name="Bindings"><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="Accessibility" Expression="Value &lt;&gt; {k}"/><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="State" Expression="Value = {k}"/></property>"#
+                ),
+            )
+        } else {
+            ("Button", String::new())
+        };
         format!(
-            r#"<control class="Button" name="B{k}"><properties>
+            r#"<control class="{class}" name="B{k}"><properties>
   <property name="PlaceInfo" anchors="1,1,0,0" margins="{x},0,0,0" Size="40,40"/>
-  <property name="Tag" value="{k}"/><property name="OnClick" value="ThemeClickHandler"/></properties></control>"#,
+  <property name="Tag" value="{k}"/><property name="OnClick" value="ThemeClickHandler"/>{binds}</properties></control>"#,
             x = k * 40
         )
     };

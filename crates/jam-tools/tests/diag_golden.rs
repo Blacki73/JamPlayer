@@ -138,6 +138,11 @@ fn layout_golden() {
     assert!(out.contains("| nein (Bindung) |"));
     assert!(out.contains("Main/dmHidden | LayoutContainer | 0,0,0,0 | nein (Eigenschaft)"));
     assert!(out.contains("Main/PanelSite/[Panel]/pnBody/pnButton"));
+    // BUG-138: Ereignis-Handler und Tag
+    assert!(
+        out.contains("| Ereignisse OnClick=dmHandler Tag=2"),
+        "{out}"
+    );
 }
 
 #[test]

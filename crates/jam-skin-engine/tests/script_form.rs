@@ -264,7 +264,8 @@ fn runtime_error_is_logged_and_skin_continues() {
     procedure Execute(EventData: TComponent);
     begin
       try
-        FindObject('Fehlt').Get('Visible');
+        // BUG-139: nil-Zugriffe sind kein Fehler mehr; echter Laufzeitfehler
+        FindObject('Lbl').Frobnicate(1);
       finally
         FindObject('Lbl').Set('Template', 'finally');
       end;
@@ -279,7 +280,7 @@ fn runtime_error_is_logged_and_skin_continues() {
     assert!(
         f.warnings()
             .iter()
-            .any(|w| w.contains("Laufzeitfehler") && w.contains("nil")),
+            .any(|w| w.contains("Laufzeitfehler") && w.contains("Frobnicate")),
         "{:?}",
         f.warnings()
     );
