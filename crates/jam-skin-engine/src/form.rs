@@ -3697,13 +3697,7 @@ impl Form {
             return;
         };
         if let Some(img) = self.image_named(&tex.image) {
-            match self.tint_color(&tex) {
-                Some((mode, color)) => {
-                    let tinted = tint_image(img, mode, color);
-                    draw_skin_image(s, &tinted, 0, sp, clip);
-                }
-                None => draw_skin_image(s, img, 0, sp, clip),
-            }
+            draw_skin_image_tinted(s, img, self.tint_color(&tex), 0, sp, clip);
         }
     }
 
@@ -3819,13 +3813,7 @@ impl Form {
         } else if let Some(tex) = self.texture_of(i) {
             if let Some(img) = self.image_named(&tex.image) {
                 let frame = self.image_frame(i, img);
-                match self.tint_color(&tex) {
-                    Some((mode, color)) => {
-                        let tinted = tint_image(img, mode, color);
-                        draw_skin_image(s, &tinted, frame, n.rect, clip);
-                    }
-                    None => draw_skin_image(s, img, frame, n.rect, clip),
-                }
+                draw_skin_image_tinted(s, img, self.tint_color(&tex), frame, n.rect, clip);
             }
         }
         if n.kind == NodeKind::Control && n.class.eq_ignore_ascii_case("ScrollBar") {
@@ -4844,12 +4832,7 @@ impl Form {
                 (true, true) => Rect::new(r.x, r.y, fw, r.h),
                 (true, false) => Rect::new(r.right() - fw, r.y, fw, r.h),
             };
-            match self.tint_color(&tex) {
-                Some((mode, color)) => {
-                    draw_skin_image(s, &tint_image(img, mode, color), 0, dst, clip)
-                }
-                None => draw_skin_image(s, img, 0, dst, clip),
-            }
+            draw_skin_image_tinted(s, img, self.tint_color(&tex), 0, dst, clip);
         }
         // Schieber für eine Playlist (T4): Bindung `Playlist.Viewport` → `Action`; Länge
         // Bahn · Listenhöhe / Inhaltshöhe (mindestens ein Einzelbild hoch), nur wenn es etwas
@@ -4941,6 +4924,31 @@ fn tint_image(img: &SkinImage, mode: TintMode, color: u32) -> SkinImage {
         tint_pixels(&mut px.data, mode, color);
     }
     out
+}
+
+/// Wie [`draw_skin_image`], eingefärbt nach `tint` (BUG-141): Bei Skalierung wird zuerst die
+/// passende Variante des Grundbildes gewählt und dann eingefärbt – die eingefärbte Kopie
+/// selbst ist nicht im Variantenverzeichnis eingetragen.
+fn draw_skin_image_tinted(
+    s: &mut Surface,
+    img: &SkinImage,
+    tint: Option<(TintMode, u32)>,
+    frame: u32,
+    dst: Rect,
+    clip: &Rect,
+) {
+    let Some((mode, color)) = tint else {
+        draw_skin_image(s, img, frame, dst, clip);
+        return;
+    };
+    if s.is_scaled() {
+        if let Some((v, density)) = variant_for(img, s.scale_pct()) {
+            if draw_variant(s, &tint_image(&v, mode, color), density, frame, dst, clip) {
+                return;
+            }
+        }
+    }
+    draw_skin_image(s, &tint_image(img, mode, color), frame, dst, clip);
 }
 
 /// Formular `name` im Schema (`skin/forms/form`), Vergleich ohne Groß-/Kleinschreibung und

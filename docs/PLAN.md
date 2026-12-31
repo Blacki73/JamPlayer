@@ -618,6 +618,9 @@ erfragt (Rückfragen 572, 573) (Auftrag 0.14.3/N21, t143-n21).
 BUG-141 Rahmen-Panel mit Varianten/Einfärben und BUG-140 `Dock` auf angedockte Playlist im
 Muster ohne Fehler; `res` mit Deckkraft der 9-Slice-Mitte, `preview --hide` (Auftrag 0.14.3/N22,
 t143-n22).
+BUG-141 behoben: Zwischenspeicher skalierter Bildteile prüft den Inhalt (kurzlebige eingefärbte
+Kopien bekamen sonst fremde Teile), eingefärbte Bilder mit dpi-Variante (Auftrag 0.14.3/N23,
+t143-n23).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

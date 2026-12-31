@@ -6731,3 +6731,15 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: diag_golden.rs res_golden (Golden-Datei: Mitte); neu:
             scale_b141.rs frame_panel_keeps_children_visible_at_scale, diag_golden.rs
             preview_hides_elements, skinwin.rs m5_dock_on_docked_playlist_keeps_entries.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N23 (t143-n23 ab 81738a5, Antwort 574).
+            BUG-141 behoben: Der Zwischenspeicher umgerechneter Bildteile (jam-render
+            scaled.rs) erkannte Bilder an der Pixeladresse; kurzlebige eingefärbte Kopien
+            gleicher Größe bekamen so die Teile des vorigen Bildes. Einträge halten jetzt die
+            Quellpixel und gelten nur bei gleichem Inhalt; eingefärbte Bilder nehmen bei
+            Skalierung die dpi-Variante (draw_skin_image_tinted). 100 %: kein Zwischenspeicher
+            im Engine-Weg. BUG-140 hängt nicht daran; erneute Prüfung erbeten. Rückfragen 576,
+            577. Keine neuen Systempakete.
+            Angepasste Tests: keine; neu: scaled.rs reused_buffer_is_not_served_from_cache,
+            scale_b141.rs two_tinted_images_keep_their_own_pixels_at_scale,
+            hiding_one_block_keeps_the_other_filled_at_scale, tinted_image_uses_dpi_variant.

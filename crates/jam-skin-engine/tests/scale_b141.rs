@@ -227,13 +227,36 @@ fn image_set_button_in_scroll_view_at_scale() {
 /// Rahmenbild n×n (wie M5 `BackPanelSettLine`): Rand `a` Pixel deckend weiß, innen
 /// durchsichtig; Ränder A = a, Strecken (9-Slice), `XDPI` = dpi.
 fn frame(name: &str, n: u32, a: u32, dpi: u16) -> Resource {
+    nine_slice(name, n, a, dpi, false)
+}
+
+/// 9-Slice n×n mit Rändern A: Rand weiß deckend, Mitte durchsichtig bzw. (`filled`) grau
+/// deckend; `filled` hat unten rechts ein halb durchsichtiges Pixel, damit das Bild auch
+/// eingefärbt nicht einfarbig ist und wie ein echter Hintergrund gestreckt wird.
+fn nine_slice(name: &str, n: u32, a: u32, dpi: u16, filled: bool) -> Resource {
+    nine_slice_edge(name, n, a, dpi, filled, [255; 4])
+}
+
+/// Wie [`nine_slice`] mit Randpixel `edge_px` (BGRA, vormultipliziert).
+fn nine_slice_edge(
+    name: &str,
+    n: u32,
+    a: u32,
+    dpi: u16,
+    filled: bool,
+    edge_px: [u8; 4],
+) -> Resource {
     use jam_skin_format::image::*;
     let mut data = Vec::new();
     for y in 0..n {
         for x in 0..n {
             let edge = x < a || y < a || x >= n - a || y >= n - a;
-            data.extend_from_slice(if edge {
-                &[255, 255, 255, 255]
+            data.extend_from_slice(if filled && x == n - 1 && y == n - 1 {
+                &[100, 100, 100, 100]
+            } else if edge {
+                &edge_px
+            } else if filled {
+                &[128, 128, 128, 255]
             } else {
                 &[0, 0, 0, 0]
             });
@@ -372,5 +395,191 @@ fn frame_panel_keeps_children_visible_at_scale() {
         );
         let edge = s.pixel(21, 31).map(argb).unwrap();
         assert_ne!(edge, GREY, "{pct} % {color}: Rahmen gezeichnet");
+    }
+}
+
+/// BUG-141 (Antwort 574): wie M5 zwei Blöcke („Layout“, „Theme“), jeder mit eigenem Bild
+/// `T.Sett` (9-Slice, Mitte deckend) und darüber ein Rahmen-Panel mit `T.Line` (gleich groß,
+/// Mitte durchsichtig); beide `ColorMode` 0 mit verschiedener `ColorID`, beide mit Varianten
+/// 120/144/192. `reversed`: Rahmen-Panels vor den Blöcken (umgekehrte Zeichenreihenfolge);
+/// `hide`: Elemente, die fehlen (wie `preview --hide`).
+fn skin_two_tinted(reversed: bool, hide: &[&str]) -> Skin {
+    let block = |n: &str, y: i32| {
+        format!(
+            r#"<control class="Panel" name="{n}"><properties>
+          <property name="PlaceInfo" anchors="1,1,0,0" margins="20,{y},0,0" Size="100,60"/>
+          <property name="Skin" link="T.Sett" HitTestMask="0" ColorMode="0" ColorID="C.Sett"/></properties>
+          <controls><control class="Panel" name="{n}Switch"><properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="10,10,0,0" Size="30,30"/>
+            <property name="Color"><property name="Value" value="{RED}"/></property></properties></control></controls>
+        </control>"#
+        )
+    };
+    let line = |n: &str, y: i32| {
+        format!(
+            r#"<control class="Panel" name="{n}"><properties>
+          <property name="PlaceInfo" anchors="1,1,0,0" margins="20,{y},0,0" Size="100,60"/>
+          <property name="Skin" link="T.Line" HitTestMask="0" HitTestMode="2" ColorMode="0" ColorID="C.Line"/></properties></control>"#
+        )
+    };
+    let mut parts = Vec::new();
+    for (b, l, y) in [("Layout", "Layoutline", 30), ("Theme", "Themeline", 110)] {
+        let (b, l) = (block(b, y), line(l, y));
+        let (b, l) = if hide.iter().any(|h| b.contains(&format!("name=\"{h}\""))) {
+            (String::new(), l)
+        } else {
+            (b, l)
+        };
+        let l = if hide.iter().any(|h| l.contains(&format!("name=\"{h}\""))) {
+            String::new()
+        } else {
+            l
+        };
+        if reversed {
+            parts.push(l);
+            parts.push(b);
+        } else {
+            parts.push(b);
+            parts.push(l);
+        }
+    }
+    let main = format!(
+        r#"<layout><items>
+  <item class="LayoutScrollView" name="SV"><properties><property name="Alignment" value="laClient"/></properties>
+    <items><item class="LayoutContainer" name="Content"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="0,300"/></properties>
+      <controls>{}</controls></item></items></item>
+</items></layout>"#,
+        parts.join("\n")
+    );
+    let schema = r#"<skin><properties><resources>
+  <item><property name="ID" value="C.Sett"/><property name="ResourceClassName" value="TACLResourceColor"/>
+    <property name="Resource"><property name="Value" value="4284506208"/></property></item>
+  <item><property name="ID" value="C.Line"/><property name="ResourceClassName" value="TACLResourceColor"/>
+    <property name="Resource"><property name="Value" value="4290822336"/></property></item>
+  <item><property name="ID" value="T.Sett"/><property name="ResourceClassName" value="TASETexture"/>
+    <property name="Resource" value="Sett"/></item>
+  <item><property name="ID" value="T.Line"/><property name="ResourceClassName" value="TASETexture"/>
+    <property name="Resource" value="Line"/></item>
+</resources></properties><forms><form name="Main"/></forms></skin>"#;
+    let mut s = Skin::new(None);
+    for (name, text) in [("Schema", schema.to_owned()), ("Main", main)] {
+        let doc = read_text_xml(&text).unwrap();
+        s.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&doc.roots[0]).unwrap(),
+        });
+    }
+    for (set, filled) in [("Sett", true), ("Line", false)] {
+        for (size, a, dpi) in [(30, 8, 96), (38, 10, 120), (45, 12, 144), (60, 16, 192)] {
+            s.resources
+                .push(nine_slice(&format!("{set}@{dpi}"), size, a, dpi, filled));
+        }
+        let text = format!(
+            r#"<imageSet><image dpi="96">{set}@96</image><image dpi="120">{set}@120</image><image dpi="144">{set}@144</image><image dpi="192">{set}@192</image></imageSet>"#
+        );
+        let doc = read_text_xml(&text).unwrap();
+        s.resources.push(Resource {
+            kind: ResourceKind::ImageSet,
+            name: set.into(),
+            data: write_sxml(&doc.roots[0]).unwrap(),
+        });
+    }
+    s
+}
+
+fn render_two_tinted(pct: u16, reversed: bool, hide: &[&str]) -> Surface {
+    let mut f = Form::load(&skin_two_tinted(reversed, hide), "Main").unwrap();
+    f.set_scroll_content_free(true);
+    f.layout((200, 200));
+    let mut s = Surface::new_scaled(200, 200, pct).unwrap();
+    // zweimal zeichnen: beim zweiten Mal kommen die Teile aus dem Zwischenspeicher
+    f.render(&mut s);
+    let mut s = Surface::new_scaled(200, 200, pct).unwrap();
+    f.render(&mut s);
+    s
+}
+
+/// BUG-141 (Antwort 574): Zwei verschiedene, gleich große, verschieden eingefärbte Bilder
+/// mit Varianten vertauschen bei keiner Skalierung und in keiner Zeichenreihenfolge ihr Bild.
+/// Bezug: jedes Bild allein gezeichnet (das andere ausgeblendet).
+#[test]
+fn two_tinted_images_keep_their_own_pixels_at_scale() {
+    for pct in [100u16, 110, 125, 130, 150, 200] {
+        let only_blocks = render_two_tinted(pct, false, &["Layoutline", "Themeline"]);
+        let only_lines = render_two_tinted(pct, false, &["Layout", "Theme"]);
+        let px = |s: &Surface, x, y| s.pixel(x, y).map(argb).unwrap();
+        let fill = px(&only_blocks, 100, 70);
+        let block_edge = px(&only_blocks, 21, 31);
+        let line_edge = px(&only_lines, 21, 31);
+        assert_eq!(fill >> 24, 0xFF, "{pct} %: Block deckend {fill:08x}");
+        assert_eq!(
+            px(&only_lines, 100, 70) >> 24,
+            0,
+            "{pct} %: Rahmen-Mitte leer"
+        );
+        assert_ne!(
+            block_edge, line_edge,
+            "{pct} %: Muster unterscheidet die Bilder"
+        );
+        for reversed in [false, true] {
+            let s = render_two_tinted(pct, reversed, &[]);
+            for (top, name) in [(30, "Layout"), (110, "Theme")] {
+                let ctx = format!("{pct} % umgekehrt={reversed} {name}");
+                assert_eq!(px(&s, 45, top + 25), RED, "{ctx}: Kind sichtbar");
+                assert_eq!(px(&s, 100, top + 40), fill, "{ctx}: Blockfläche");
+                let want = if reversed { block_edge } else { line_edge };
+                assert_eq!(px(&s, 21, top + 1), want, "{ctx}: Rand");
+            }
+        }
+    }
+}
+
+/// BUG-141 (Antwort 574): Ohne den Block „Layout“ (wie `preview --hide Panellayout1`) zeigt
+/// „Layout“ nur den Rahmen, und „Theme“ behält seine Fläche.
+#[test]
+fn hiding_one_block_keeps_the_other_filled_at_scale() {
+    for pct in [100u16, 110, 125, 130, 150, 200] {
+        let full = render_two_tinted(pct, false, &[]);
+        let fill = full.pixel(100, 70).map(argb).unwrap();
+        let s = render_two_tinted(pct, false, &["Layout"]);
+        let at = |x, y| s.pixel(x, y).map(argb).unwrap();
+        assert_eq!(at(100, 70) >> 24, 0, "{pct} %: „Layout“ innen leer");
+        assert_eq!(at(100, 150), fill, "{pct} %: „Theme“ behält die Fläche");
+        assert_eq!(at(45, 135), RED, "{pct} %: Kind von „Theme“");
+        let s = render_two_tinted(pct, false, &["Layoutline", "Themeline"]);
+        assert_eq!(
+            s.pixel(100, 70).map(argb),
+            Some(fill),
+            "{pct} %: ohne Rahmen"
+        );
+        assert_eq!(s.pixel(45, 55).map(argb), Some(RED));
+    }
+}
+
+/// BUG-141: Eingefärbte Bilder nehmen bei Skalierung die passende Variante des Bildsatzes
+/// (erst Variante, dann einfärben). Erkennbar am Rand der 192-dpi-Variante, der hier halb
+/// durchsichtig ist (Grundbild deckend).
+#[test]
+fn tinted_image_uses_dpi_variant() {
+    for (color, tinted) in [("C.Line", true), ("C.Fehlt", false)] {
+        let mut skin = skin_with_frame_panel_color(color);
+        let r = skin
+            .resources
+            .iter_mut()
+            .find(|r| r.name == "Line@192")
+            .unwrap();
+        *r = nine_slice_edge("Line@192", 60, 16, 192, false, [128, 128, 128, 128]);
+        for (pct, alpha) in [(100u16, 0xFF), (200, 0x80)] {
+            // Rahmen allein (ohne den deckenden Block darunter)
+            let mut f = Form::load(&skin, "Main").unwrap();
+            f.set_scroll_content_free(true);
+            f.hide_element("Block");
+            f.layout((200, 150));
+            let mut only = Surface::new_scaled(200, 150, pct).unwrap();
+            f.render(&mut only);
+            let a = only.pixel(21, 31).map(|p| p[3]).unwrap();
+            assert_eq!(a, alpha, "{pct} % eingefärbt={tinted}: Alpha des Rands");
+        }
     }
 }
