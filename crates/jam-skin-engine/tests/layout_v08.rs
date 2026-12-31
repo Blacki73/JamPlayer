@@ -373,14 +373,63 @@ fn case15_button_frames() {
             ])],
             7,
         ),
-        // Zustand außerhalb: begrenzt auf die letzte Gruppe
+        // Zustand außerhalb (Gruppe 6 fehlt): Gruppe 0 (BUG-144, §5 v0.11; vorher die
+        // letzte Gruppe)
         (
             "High",
             "Switch",
             "Eight",
             vec![],
             vec![bindings(vec![link("Z", "Position", "State", "Value + 5")])],
-            4,
+            0,
+        ),
+        // BUG-144 (§5 v0.11, M5 `Skinopt`): 7 Bilder → Gruppe zu 4, Gruppe 1 unvollständig:
+        // `State` 1 wirkt nicht – verfügbar Bild 0, nicht verfügbar Bild 3
+        (
+            "Seven",
+            "Switch",
+            "SevenImg",
+            vec![],
+            vec![bindings(vec![link("Z", "Position", "State", "")])],
+            0,
+        ),
+        (
+            "SevenOff",
+            "Switch",
+            "SevenImg",
+            vec![],
+            vec![bindings(vec![
+                link("Z", "Position", "State", ""),
+                link("Y", "ScrollUp", "Action", ""),
+            ])],
+            3,
+        ),
+        // 12 Bilder → Gruppen zu 4: Zustand 2 → Bild 8 (unverändert)
+        (
+            "Twelve",
+            "Switch",
+            "TwelveImg",
+            vec![],
+            vec![bindings(vec![link("Z", "Position", "State", "Value + 1")])],
+            8,
+        ),
+        // 5 Bilder → eine Gruppe zu 4: nicht verfügbar Bild 3 (vorher Gruppen zu 3: Bild 0)
+        (
+            "Five",
+            "Button",
+            "FiveImg",
+            vec![],
+            vec![act("X", "ScrollUp")],
+            3,
+        ),
+        // 2 Bilder: kein Bild „nicht verfügbar“ → Bild 0 (unverändert)
+        (
+            "Two",
+            "Button",
+            "TwoImg",
+            vec![],
+            vec![act("X", "ScrollUp")],
+            0,
         ),
         // 6 Bilder → Gruppen zu 3, kein Bild „nicht verfügbar“
         (
@@ -434,7 +483,15 @@ fn case15_button_frames() {
     );
     let mut s = skin(
         vec![("Main", main), ("Other", other)],
-        vec![res("Four", 4), res("Eight", 8), res("Six", 6)],
+        vec![
+            res("Four", 4),
+            res("Eight", 8),
+            res("Six", 6),
+            res("SevenImg", 7),
+            res("TwelveImg", 12),
+            res("FiveImg", 5),
+            res("TwoImg", 2),
+        ],
     );
     let schema = Element::new("skin")
         .child(

@@ -626,6 +626,8 @@ auch ohne Größenwunsch des Skripts (Auftrag 0.14.3/N24, t143-n24).
 BUG-142 Nachtrag: Größe des Hauptfensters gegen die vom Fenstersystem bestätigte Größe
 (`WindowContent::surface_resized`), Anforderung bis zur Bestätigung wiederholt; X11-GUI-Test
 (Auftrag 0.14.3/N25, t143-n25).
+BUG-143: Equalizer-Fenster des Skins beim ersten Start nach `InitialVisible`, erste Lage nach
+`Placement` value 2; BUG-144 Einzelbildgruppen nach §5 v0.11 (Auftrag 0.14.3/N26, t143-n26).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

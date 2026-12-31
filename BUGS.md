@@ -1655,3 +1655,23 @@ Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit 
 
 - **BUG-143 – ACS3 `NewSkin`: Equalizer-Fenster fehlt beim ersten Start** (Referenz zeigt es rechts neben dem Hauptfenster; `Placement` value 2). Spec: skin-kompatibilitaet.md §5 (K12).
 - **BUG-144 – M5 „Skin Settings“: Optionsknöpfe zeigen den falschen Zustand** (Playlist tabs, Cover art …): Bild mit 7 Einzelbildern wird in Gruppen zu 3 nach `State` gewählt; Referenz nutzt nur 0–3 (normal/hot/gedrückt/nicht verfügbar), `State` wirkt nicht. Spec: skin-data-providers.md §5 v0.11. Gewählte Einstellung selbst wirkt richtig (Projektinhaber).
+
+## BUG-143 – ACS3: Equalizer-Fenster beim ersten Start nicht offen – t143-n26
+
+**Status:** behoben (Lage [UNBESTÄTIGT], Rückfragen 580, 581).
+**Befund (`skin-kompatibilitaet.md` §5, K12):** Das Equalizer-Fenster des Skins (`EqualizerFrame` als eigenes Fenster) war beim ersten Start immer zu und lag unter dem Hauptfenster; `InitialVisible` und `Placement` wurden nicht ausgewertet.
+**Behebung:**
+- Erster Start (kein gespeicherter Fensterzustand): das Equalizer-Fenster des Skins ist offen, außer `InitialVisible` = False – wie Bibliothek und eigene Fenster (Antwort 560). Später gilt der gespeicherte Zustand; ein Skinwechsel öffnet es nicht.
+- `Placement` `value` 2 setzt die erste Lage rechts neben dem Hauptfenster: Oberkante = die des Hauptfensters + `margins` oben, waagerecht anschließend um `margins` links + rechts überlappend (Schatten) [UNBESTÄTIGT]. Andere Werte: wie bisher unter dem Hauptfenster. Eine gespeicherte Lage hat Vorrang. `Placement` gilt auch aus dem Layout-Dokument, wenn das Schema es nicht nennt (wie `InitialVisible`).
+- Umwandlung: `Placement` bleibt bei ACS3 → ACS5 unverändert erhalten; `PreventExceedScreenEdges="1"` gehört zu den AIMP-Ergänzungen (`skin-migration.md` Stufe 2, §6) und wird nicht ergänzt.
+**Betroffen:** Skins mit `EqualizerFrame` (eigenes Fenster) ohne `InitialVisible` = False zeigen beim ersten Start jetzt den Equalizer – auch alle umgewandelten AIMP2-Skins mit `EqFrame` (die Umwandlung schreibt keine Formular-Eigenschaften). JAM Dark (`InitialVisible` = False) und Skins ohne `EqualizerFrame` (eigener Equalizer, S8) nicht.
+**Tests:** `eqwin.rs` `acs3_equalizer_placement_at_first_start` (neu; Muster `testskin::acs3_eq_placement`); Testskin der U5-Tests mit `InitialVisible` = False am `EqualizerFrame` (die Tests öffnen es per Knopf).
+
+## BUG-144 – M5 „Skin Settings“: Optionsknöpfe im falschen Zustand – t143-n26
+
+**Status:** behoben.
+**Ursache:** Ohne `FramesPerState` galt bisher Gruppengröße 4 nur bei n durch 4 teilbar, sonst 3. Das M5-Bild mit 7 Einzelbildern wurde so in Gruppen zu 3 nach `State` gewählt (`State` 1 → Bilder 3–5); die Referenz nutzt nur 0–3 (normal, Maus darüber, gedrückt, nicht verfügbar).
+**Behebung (`skin-data-providers.md` §5 v0.11):** Gruppengröße 3 nur, wenn n durch 3, aber nicht durch 4 teilbar ist, sonst 4. `State` = k gilt nur bei vollständiger Gruppe ((k + 1) · Gruppengröße ≤ n), sonst Gruppe 0 (vorher: begrenzt auf die letzte Gruppe). Fehlt das Bild „nicht verfügbar“ (n < 4), gilt wie bisher das erste Bild der Gruppe. Die Beschriftungen neben den Kreisen sind unverändert (Entscheidung des Projektinhabers offen).
+**Auswirkung auf andere n:** unverändert bei n = 1, 2, 3, 4, 6, 8, 9, 12, 16 … (durch 4 teilbar, oder durch 3 und nicht durch 4) mit `State` im Bereich. Geändert: n = 5, 7, 10, 11, 13, 14 … (weder durch 3 noch durch 4 teilbar) – jetzt eine Gruppe zu 4 bzw. ⌊n/4⌋ Gruppen, „nicht verfügbar“ = Bild 3 der Gruppe statt Bild 0; und bei jedem n ein `State` jenseits der letzten vollständigen Gruppe (jetzt Gruppe 0 statt der letzten). JAM Dark (Bilder mit 1, 2, 3, 6, 57 Einzelbildern) unverändert.
+**Tests:** `layout_v08.rs` `case15_button_frames`: neu 7 Bilder (`State` 1 verfügbar → 0, nicht verfügbar → 3), 12 Bilder (`State` 2 → 8), 5 Bilder (nicht verfügbar → 3), 2 Bilder (→ 0); Fall „High“ (8 Bilder, `State` 6) erwartet jetzt Bild 0 statt 4. 6/8-Fälle unverändert.
+

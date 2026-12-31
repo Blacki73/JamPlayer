@@ -933,9 +933,14 @@ impl Form {
         let mut form_props = form_props;
         for p in props::properties(&prepared.0) {
             let name = p.get_attr("name").unwrap_or_default();
-            let window_prop = ["InitialVisible", "RegisterInMenu", "DisplayName"]
-                .iter()
-                .any(|k| k.eq_ignore_ascii_case(name));
+            let window_prop = [
+                "InitialVisible",
+                "RegisterInMenu",
+                "DisplayName",
+                "Placement",
+            ]
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(name));
             if window_prop && props::value(&form_props, name).is_none() {
                 form_props.push(p.clone());
             }
@@ -2466,6 +2471,17 @@ impl Form {
     /// `InitialVisible`, `DisplayName`; Antwort 532).
     pub fn form_property(&self, name: &str) -> Option<&str> {
         props::value(&self.form_props, name)
+    }
+
+    /// Attribut `attr` der Fenster-Eigenschaft `name` (BUG-143: `Placement` mit `margins`).
+    pub fn form_property_attr(&self, name: &str, attr: &str) -> Option<&str> {
+        self.form_props
+            .iter()
+            .find(|p| {
+                p.get_attr("name")
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
+            .and_then(|p| p.get_attr(attr))
     }
 
     /// Text mit `@Lng:N;` in der Sprache des Skins (BUG-115: `DisplayName`).
@@ -5300,20 +5316,33 @@ fn is_button_class(class: &str) -> bool {
 
 /// Einzelbild einer Schaltfläche im Ruhezustand (`skin-data-providers.md` §5,
 /// `skin-layout.md` §7.10): Gruppe = `State`, darin „normal“ (0) oder „nicht verfügbar“ (3).
-/// Gruppengröße: `FramesPerState`, sonst 4, wenn die Anzahl durch 4 teilbar ist, sonst 3.
+/// Gruppengröße: `FramesPerState`, sonst [`default_frames_per_state`].
 fn button_frame(n: &Node, count: u32) -> u32 {
     let count = count.max(1);
     let per = props::value(&n.properties, "FramesPerState")
         .and_then(props::parse_int)
         .filter(|&v| v > 0)
         .map(|v| v as u32)
-        .unwrap_or(if count.is_multiple_of(4) { 4 } else { 3 });
-    let groups = (count / per).max(1);
-    let state = n.bound_frame.unwrap_or(0).clamp(0, i64::from(groups) - 1) as u32;
-    // Gruppen mit 3 Bildern haben kein Bild „nicht verfügbar“ [UNBESTÄTIGT, Rückfrage 54]
+        .unwrap_or_else(|| default_frames_per_state(count));
+    // BUG-144 (`skin-data-providers.md` §5 v0.11): `State` = k nur bei vollständiger Gruppe
+    // ((k + 1) · Gruppengröße ≤ n), sonst Gruppe 0
+    let state = n
+        .bound_frame
+        .unwrap_or(0)
+        .clamp(0, i64::from(u32::MAX))
+        .try_into()
+        .unwrap_or(0u32);
+    let state = if (u64::from(state) + 1) * u64::from(per) <= u64::from(count) {
+        state
+    } else {
+        0
+    };
+    let first = state * per;
+    // Gruppen mit 3 Bildern haben kein Bild „nicht verfügbar“ [UNBESTÄTIGT, Rückfrage 54];
+    // fehlt es (n < 4), gilt das erste Bild der Gruppe
     // Maus darüber (1) bzw. gedrückt (2) nach `ui-behaviour.md` §2.2
     let offset = if !n.available {
-        if per >= 4 {
+        if per >= 4 && first + 3 < count {
             3
         } else {
             0
@@ -5321,7 +5350,18 @@ fn button_frame(n: &Node, count: u32) -> u32 {
     } else {
         (n.mouse as u32).min(per - 1)
     };
-    (state * per + offset).min(count - 1)
+    (first + offset).min(count - 1)
+}
+
+/// BUG-144 (`skin-data-providers.md` §5 v0.11): Einzelbilder je Zustand ohne
+/// `FramesPerState`: 3 nur, wenn n durch 3, aber nicht durch 4 teilbar ist (z. B. 6), sonst 4
+/// (7 Einzelbilder: Gruppe 0–3 = normal, Maus darüber, gedrückt, nicht verfügbar).
+fn default_frames_per_state(count: u32) -> u32 {
+    if count.is_multiple_of(3) && !count.is_multiple_of(4) {
+        3
+    } else {
+        4
+    }
 }
 
 /// Reihenfolge von §2.2 Schritt 2: Gruppe, dann `AlignmentLevel`, dann Dokumentreihenfolge.
