@@ -6648,3 +6648,4 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             waveform_b133.rs waveform_offsets_inset_area_and_progress, migrate.rs
             conversion_writes_reference_ifam.
 2026-12-31 Spec-Team: N13 (Diagnosewerkzeug jam-theme layout/res) und N14 übernommen; mit echtem Charm/M5 geprüft. Antworten 567–569. Prüfliste 0.14.3 vierte Runde, Pakete neu gebaut.
+2026-12-31 Spec-Team: N15 übernommen, Pakete neu gebaut. Prüfliste 0.14.3 (4. Runde): BUG-134 (Rechtsklick Cover ohne Cover), BUG-135 (Link/ApplySkin), BUG-136 (Bildlaufleisten in Podcast-/Radio-Dialogen), W-8 (JAM Dark „recording“), theme-jamdark.md v0.7.
