@@ -309,8 +309,17 @@ danach zurückgesetzt (`EQ1`, `EQa`–`EQe`, `BAL-50`, `BAL0.5`, nur lokal).
 Quelle: Skin-Daten M5 (`Schema.xml` `<forms>`, `opt.xml`, Bindungen im Hauptfenster), Referenz-
 fotos `spec-ref/shots/m5-a.png` … `m5-d.png` (nur Spec-Team).
 - Ein Formular aus `<forms>` mit `master` und eigener Layoutdatei, das kein Dock-Bereich zeigt (M5:
-  `opt` „Skin Settings“, `EQ1`, `Lyrics`, `LyricsTRY`, `info`, `VisualizationFrame`, `QFI`,
-  `DropWheel`), ist ein **eigenes Fenster des Skins**.
+  `opt` „Skin Settings“, `EQ1`, `Lyrics`, `info`, `VisualizationFrame`), ist ein **eigenes
+  Fenster des Skins**.
+- **Berichtigung v0.10 (2026-12-31):** Die festen Formulare aus `skin-forms.md` §1 sind **keine**
+  eigenen Fenster, auch wenn sie im Skin stehen: `DropWheel` (Auswahl beim Ziehen von Dateien,
+  erscheint nur während eines Dateizugs über dem Player [UNBESTÄTIGT, bis die Funktion umgesetzt
+  ist: nie anzeigen]), `QFI` (Schnellinfo), `TrayControl`/`TrayControlFlow` (Infobereich),
+  `InfoBoxWindow`, `EqualizerFrame`, `MusicLibraryFrame`, `PlaylistFrame`. Ebenso Formulare
+  ohne `master` und Formulare, deren `master` kein sichtbares Fenster ist (M5 `LyricsTRY` mit
+  `master="TrayControl"`): nur anzeigen, wenn ihr Master sichtbar ist [Vorschlag], sonst nie
+  beim Start. Gemeldet: ein unabhängiges rechteckiges Fenster mit M5 (vermutlich `DropWheel`,
+  in der Referenz ein Quadrat mit dem Logo, das nur beim Ziehen erscheint).
 - `<Formular>.Visible` als `Action` eines Knopfs **schaltet das Fenster um** (zeigen ↔
   verbergen). Lesen: `<Formular>.Visible` = 1, solange das Fenster sichtbar ist (ersetzt für solche
   Formulare die bisherige Festlegung „0 für eigene Formulare“, §Pins). `<Formular>.Active` = 1,

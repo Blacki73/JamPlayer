@@ -1333,3 +1333,4 @@ Vorlage:
 - **BUG-120 – Segoe UI wird durch Liberation Sans ersetzt, Beschriftungen abgeschnitten:** Neuer Ersatz Selawik (OFL, `assets/fonts/selawik/`). Spec: skin-text.md v0.26.
 - **M5 allgemein:** Projektinhaber meldet „da stimmt einiges noch nicht“ – Einzelheiten stehen aus. Bekannt offen: Layout-Umschaltung Modern/Classic (Skript `ThemeSettingLayout`).
 - **BUG-121 – M5: „Equalizer“ zweimal im Hauptmenü, einer öffnet das falsche Layout:** Das eigene Formular `EQ1` (`RegisterInMenu` True, `DisplayName` `@Lng:16;`) kommt zusätzlich zum festen Equalizer-Eintrag. Regel: skin-data-providers.md v0.9 (Formular ersetzt den festen Eintrag; ebenso `info` → Infobox).
+- **BUG-122 – M5: unabhängiges rechteckiges Fenster:** Vermutlich `DropWheel` (oder `LyricsTRY`), das fälschlich als eigenes Skin-Fenster geöffnet wird (Fehler in der Spec v0.7, Spec-Team). Berichtigung skin-data-providers.md v0.10.
