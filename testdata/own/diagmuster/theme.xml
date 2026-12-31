@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Diagnose-Muster (N13): eigener, kleiner Skin für die Golden-Tests von
+     `jam-theme layout` und `jam-theme res` (crates/jam-tools/tests/diag_golden.rs).
+     Enthält: Texturenkette (TACLResourceTexture → TASETexture → Bildsatz mit 96/192 dpi),
+     ein Bild aus lauter gleichen Zeilen mit Streckmodus Center (BUG-130), ein 9-Slice-Bild,
+     AutoHide, eine Visibility-Bindung, ein verborgenes Element und einen Dock-Bereich. -->
+<theme name="Diagnose-Muster" author="JAM|Player-Projekt" version="1.0"
+       license="GPL-3.0-or-later" file="DiagMuster.jamps" dpi="96,192">
+  <description>Muster für die Diagnosebefehle von jam-theme.</description>
+  <colors>
+    <color id="Window" value="#202024"/>
+    <color id="Text" value="#DADADA"/>
+    <color id="Accent" value="#F5622D"/>
+  </colors>
+  <layout name="Schema" file="Schema.xml"/>
+  <layout name="Main" file="Main.xml"/>
+  <layout name="Panel" file="Panel.xml"/>
+  <image name="Btn.Delete" svg="bar.svg" size="13,3" fg="Text,Accent" bg="none,none" stretch="center"/>
+  <image name="Frame.Box" svg="box.svg" size="24,24" fg="Text" bg="Window" margins="4,4,4,4"/>
+</theme>

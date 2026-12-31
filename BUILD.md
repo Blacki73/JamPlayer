@@ -207,6 +207,46 @@ Im Terminal startet eine vorläufige Oberfläche (Playlists als Registerkarten, 
 springen, `+`/`-` Lautstärke, `l` Playlist, `r` Wiederholmodus, `z` Zufall, `k` nach diesem Titel
 anhalten, `m` Lesezeichen, `q` Ende. Alle Optionen: `jamplayer --help`.
 
+## Skin-Werkzeug `jam-theme` (Bau und Diagnose)
+`make themes` baut `target/debug/jam-theme` und die mitgelieferten Skins. Aufruf direkt:
+
+```
+jam-theme build themes/jamdark target/themes                  # theme.xml → .jamps
+jam-theme preview SKIN FORMULAR bild.png [B H] [--scale=150]  # Formular als PNG
+jam-theme layout SKIN FORMULAR [B H] [--scale=150]            # Diagnose: Anordnung
+jam-theme res SKIN ID [B H]                                   # Diagnose: Bild hinter einer ID
+jam-theme --help
+```
+`SKIN` ist jede Skin-Datei, die der Player liest (ACS3/4/5, `.jamps`); sie wird wie beim Laden
+umgewandelt. Beide Diagnosebefehle schreiben Text nach stdout, eine Zeile je Element bzw. Angabe in
+Baumreihenfolge, Felder durch ` | ` getrennt (zum Kopieren in die Spec):
+
+- **`layout`**: je Layout-Element und Steuerelement Pfad der Namen (unbenannte als `#Index`,
+  eingebettete Formulare als `…/Dock-Bereich/[Formular]/…`), Klasse, Rechteck `x,y,B,H` in
+  Formularkoordinaten (mit `--scale` zusätzlich Gerätepixel), sichtbar `ja` bzw. `nein (Grund)` –
+  `Bindung`, `AutoHide`, `Eltern`, `Eigenschaft` (`Visible`/Skript), `gesetzt` (Klick/Abdocken),
+  `Seite` (`LayoutTabbedGroup`), `Bildlauf` –, errechnete Mindestgröße (Steuerelemente: Größe aus
+  `PlaceInfo`), `Alignment`/`AlignmentLevel` mit Rändern, `SizeMinimal`/`SizeMaximal`,
+  `AutoHide`-Schwelle, `AllowResizeBy=False B/H` wie angegeben und `fest B/H` wie wirksam (eine 0
+  in `SizeMaximal` lässt die Richtung frei) (Steuerelemente: Anker und Ränder) und die
+  `Visibility`-Bindungen.
+  Zustand wie beim Start des Players: Ruhewerte (gestoppt, kein Titel), Formularskript und Zähler
+  laufen beim Layout, Timer und Verzögerer bis 2000 ms; Größe ohne Angabe = Anfangsgröße.
+- **`res`**: Verweise auf die ID in allen Layouts (Element, Eigenschaft, Attribute an der
+  Referenz), die Kette `link` → … → Bild mit den Attributen jeder Stufe, die zusammengeführten
+  Attribute (`AllowColoration`, `Scalable`, `ColorMode`, `ColorID`, `HitTestMode`), Bildsatz mit
+  dpi-Varianten und je Bild Format, Größe, Einzelbilder, Ausrichtung, Streckmodus, Ränder A und D,
+  Tile Areas, Flags, Kopf von `fram`/`ifam` (A, B oder `-`); je Einzelbild „Zeilen/Spalten
+  gleich“, die Werte aus `fram` bzw. `ifam` (X, Y: Code ≤ 4 oder Farbe `#AARRGGBB`) und die
+  Zeichenregel (Farbfläche,
+  füllt Höhe/Breite, 9-Slice, Tile Areas, ganzes Einzelbild nach Streckmodus) für die Zielgröße
+  `B H` (Vorgabe: doppelte Größe des Einzelbilds). Dieselbe Entscheidung wie beim Zeichnen
+  (`jam_skin_engine::draw_rule`). Keine ID im Verzeichnis: die Angabe gilt als Bildname.
+
+Golden-Tests: `crates/jam-tools/tests/diag_golden.rs` mit dem eigenen Muster
+`testdata/own/diagmuster`; nach gewollten Änderungen der Ausgabe neu schreiben mit
+`JAM_GOLDEN_UPDATE=1 cargo test -p jam-tools --test diag_golden` (sonst nur über `make`).
+
 ## Plattenplatz
 `target/debug/build` sammelt je Bau neue Ordner, die cargo nie entfernt (nach vielen `make ci` über
 100 GB, auch in Agenten-Arbeitskopien unter `.claude/worktrees/*/target`). `make clean-stale` löscht

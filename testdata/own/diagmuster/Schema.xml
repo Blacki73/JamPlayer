@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<skin>
+  <properties>
+    <resources>
+      <item>
+        <property name="ID" value="Skin.Color.Accent"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Accent}"/>
+        </property>
+      </item>
+      <item>
+        <property name="ID" value="Skin.Button.Delete"/>
+        <property name="ResourceClassName" value="TACLResourceTexture"/>
+        <property name="Resource" link="Skin.TextureEx.Delete" AllowColoration="1"/>
+      </item>
+      <item>
+        <property name="ID" value="Skin.TextureEx.Delete"/>
+        <property name="ResourceClassName" value="TASETexture"/>
+        <property name="Resource" value="Btn.Delete" ColorMode="1" ColorID="Skin.Color.Accent" HitTestMode="1"/>
+      </item>
+    </resources>
+  </properties>
+  <forms>
+    <form name="Main">
+      <properties>
+        <property name="InitialSize" value="400,200"/>
+      </properties>
+    </form>
+    <form name="Panel"/>
+  </forms>
+</skin>

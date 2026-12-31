@@ -6589,3 +6589,28 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             center_without_margins_keeps_equal_rows_small, mlwin.rs
             tree_search_arrows_move_tree_selection, runtime_t6.rs
             hyperlink_handled_hit_area_and_backcolor.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N13 (t143-n13 ab ec61271, Antwort 566).
+            Diagnosewerkzeug als Unterbefehle von jam-theme (kein neues Programm):
+            `layout <skin> <formular> [B H] [--scale=…]` – eine Zeile je Element in
+            Baumreihenfolge (Pfad, Klasse, Rechteck, sichtbar mit Grund Bindung/AutoHide/
+            Eltern/Eigenschaft/gesetzt/Seite/Bildlauf, Mindestgröße, Alignment/Level bzw.
+            PlaceInfo, Visibility-Bindungen; eingebettete Formulare unter ihrem Dock-Bereich);
+            Zustand wie beim Start (Ruhewerte, Formularskript und Zähler, Timer bis 2000 ms).
+            `res <skin> <ID> [B H]` – Verweise, Kette link → Bild, Attribute, Bildsatz und
+            dpi-Varianten, Bilddaten, je Einzelbild gleiche Zeilen/Spalten und Zeichenregel.
+            Skin wird wie im Player umgewandelt (migrate_skin). Engine: Form::hidden_reason
+            (HiddenReason), draw_rule/DrawRule (draw_skin_image entscheidet jetzt über
+            dieselbe Funktion), Resources::texture_chain. Muster-Skin testdata/own/diagmuster
+            (eigene SVG). Hilfe: jam-theme --help, BUILD.md „Skin-Werkzeug“. BUG-126/130
+            nicht behoben (Ist-Werte folgen). Nachtrag (Funde des Spec-Teams mit dem Werkzeug):
+            BUG-126 behoben – Ursache AllowResizeBy… = False an mwNavigation (Ausgabe „fest
+            BH“), nicht gleiche Min/Max; eine 0 in SizeMaximal lässt die Richtung frei
+            (BackgroundProps::grows_width/grows_height, Rückfrage 567); layout zeigt
+            AllowResizeBy angegeben und „fest“ wirksam. res zeigt fram/ifam (Kopf und je
+            Einzelbild X, Y); die ifam-Regel zu BUG-130 wartet auf Zustimmung. Rückfrage 567,
+            keine neuen Systempakete.
+            Angepasste Tests: keine; neu: jam-tools tests/diag_golden.rs (layout_golden,
+            res_golden mit fram/ifam, layout_unknown_form_is_an_error,
+            cli_layout_and_res_match_library), charm_b126.rs
+            charm_fixed_navigation_height_is_free.

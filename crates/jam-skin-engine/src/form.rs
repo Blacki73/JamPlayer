@@ -161,6 +161,25 @@ pub struct BackgroundProps {
     pub auto_hide_threshold: i32,
 }
 
+impl BackgroundProps {
+    /// Darf in der Breite wachsen: `AllowResizeByWidth`, außer `SizeMaximal` nennt dort 0.
+    ///
+    /// BUG-126 (`skin-layout.md` §2.2 Schritt 3, Antwort des Spec-Teams zu N13): Eine 0 in
+    /// `SizeMaximal` heißt in dieser Richtung immer „keine Grenze“, auch wenn `SizeMinimal`
+    /// gleich ist; eine 0 in `SizeMinimal` heißt „keine Untergrenze“. Charm `mwNavigation`
+    /// (`SizeMinimal` = `SizeMaximal` = 310,0, `AllowResizeBy…` = False) ist damit 310 breit
+    /// fest und in der Höhe frei. Ohne `SizeMaximal` hält `AllowResizeBy…` = False weiter die
+    /// Wunschgröße (§7.11, Pandemic) [UNBESTÄTIGT, Rückfrage 567].
+    pub fn grows_width(&self) -> bool {
+        self.allow_width || self.size_max.is_some_and(|m| m.0 == 0)
+    }
+
+    /// Wie [`BackgroundProps::grows_width`] für die Höhe.
+    pub fn grows_height(&self) -> bool {
+        self.allow_height || self.size_max.is_some_and(|m| m.1 == 0)
+    }
+}
+
 /// `PlaceInfo` eines Steuerelements (`skin-layout.md` §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PlaceInfo {
@@ -266,6 +285,25 @@ impl Node {
             _ => &self.class,
         }
     }
+}
+
+/// N13: Grund für ein verborgenes Objekt ([`Form::hidden_reason`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiddenReason {
+    /// ein Elternobjekt ist verborgen
+    Parent,
+    /// `AutoHide` (`skin-layout.md` §7.5)
+    AutoHide,
+    /// Binding auf `Visibility` liefert falsch
+    Binding,
+    /// per Klick/Aktion bzw. Abdocken gesetzt (`<Element>.Visible`, `ActivePage`)
+    Override,
+    /// `Visible`/`InitialVisible` = False (Eigenschaft oder Skript)
+    Property,
+    /// nicht aktive Seite einer `LayoutTabbedGroup` (§7.6)
+    TabbedPage,
+    /// Bildlaufleiste nicht nötig
+    Scrollbar,
 }
 
 /// Sichtbarkeit eines Objekts eines anderen Formulars im Ruhezustand (`skin-layout.md` §7.9).
@@ -1983,6 +2021,49 @@ impl Form {
     /// Quellen, die noch nicht angeboten werden, lassen das Objekt sichtbar (Übergangslösung
     /// §7.2); mehrere Bindings müssen alle ≠ 0 sein [UNBESTÄTIGT, Rückfrage 38].
     /// Liefert, ob sich eine Sichtbarkeit geändert hat.
+    /// N13 (Diagnose, `jam-theme layout`): warum Objekt `i` nach dem letzten Layout nicht zu
+    /// sehen ist; `None` = sichtbar. Eigene Gründe vor [`HiddenReason::Parent`].
+    pub fn hidden_reason(&self, i: usize) -> Option<HiddenReason> {
+        let n = self.nodes.get(i)?;
+        if n.visible {
+            let mut p = n.parent;
+            while let Some(k) = p {
+                if !self.nodes[k].visible {
+                    return Some(HiddenReason::Parent);
+                }
+                p = self.nodes[k].parent;
+            }
+            return None;
+        }
+        if n.auto_hidden {
+            return Some(HiddenReason::AutoHide);
+        }
+        let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
+        let mut bound: Option<bool> = None;
+        for b in &n.bindings {
+            if b.target_pin.eq_ignore_ascii_case("Visibility") {
+                if let Some(v) = self.source_value(&b.source, &b.source_pin, &snapshot) {
+                    bound = Some(bound.unwrap_or(true) && b.apply(v).is_true());
+                }
+            }
+        }
+        let own = match (self.vis_override.get(&i), bound) {
+            (Some(&v), _) => (v, HiddenReason::Override),
+            (None, Some(v)) => (v, HiddenReason::Binding),
+            (None, None) => (n.static_visible, HiddenReason::Property),
+        };
+        if !own.0 {
+            return Some(own.1);
+        }
+        if self.scrollbar_not_needed(i, &snapshot) {
+            return Some(HiddenReason::Scrollbar);
+        }
+        if n.parent.is_some_and(|p| self.is_tabbed_group(p)) {
+            return Some(HiddenReason::TabbedPage);
+        }
+        Some(HiddenReason::Property)
+    }
+
     fn update_visibility(&mut self) -> bool {
         let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
         let mut missing = Vec::new();
@@ -2259,8 +2340,8 @@ impl Form {
                 m.filter(|&v| v > 0)
             }
         };
-        let mut w = own(bg.allow_width, bg.size_max.map(|s| s.0), pref.0);
-        let mut h = own(bg.allow_height, bg.size_max.map(|s| s.1), pref.1);
+        let mut w = own(bg.grows_width(), bg.size_max.map(|s| s.0), pref.0);
+        let mut h = own(bg.grows_height(), bg.size_max.map(|s| s.1), pref.1);
         let lim = |cur: &mut Option<i32>, v: Option<i32>| {
             if let Some(v) = v {
                 *cur = Some(cur.map_or(v, |c| c.min(v)));
@@ -3021,8 +3102,8 @@ impl Form {
             // Quer zur Ausrichtung die volle Ausdehnung, ohne SizeMinimal/SizeMaximal (§2.2
             // Schritt 4 v0.14); `AllowResizeBy…` = False hält weiter die Wunschgröße
             // [UNBESTÄTIGT, Rückfrage 94]
-            let width = |full: i32| if bg.allow_width { full } else { pw };
-            let height = |full: i32| if bg.allow_height { full } else { ph };
+            let width = |full: i32| if bg.grows_width() { full } else { pw };
+            let height = |full: i32| if bg.grows_height() { full } else { ph };
             let cr = match bg.alignment {
                 Alignment::Top => {
                     let rc = Rect::new(avail.x, avail.y, width(avail.w), ph);
@@ -3166,9 +3247,9 @@ impl Form {
         };
         let grows = |bg: &BackgroundProps| {
             if horizontal {
-                bg.allow_width
+                bg.grows_width()
             } else {
-                bg.allow_height
+                bg.grows_height()
             }
         };
         let total = if horizontal { r.w } else { r.h };
@@ -3223,14 +3304,14 @@ impl Form {
             let rc = if horizontal {
                 let (ox, w) = fit(
                     len - ml - mr,
-                    bg.allow_width,
+                    bg.grows_width(),
                     p.0,
                     min.map(|s| s.0),
                     max.map(|s| s.0),
                 );
                 let (oy, h) = fit(
                     r.h - mt - mb,
-                    bg.allow_height,
+                    bg.grows_height(),
                     p.1,
                     min.map(|s| s.1),
                     max.map(|s| s.1),
@@ -3239,14 +3320,14 @@ impl Form {
             } else {
                 let (oy, h) = fit(
                     len - mt - mb,
-                    bg.allow_height,
+                    bg.grows_height(),
                     p.1,
                     min.map(|s| s.1),
                     max.map(|s| s.1),
                 );
                 let (ox, w) = fit(
                     r.w - ml - mr,
-                    bg.allow_width,
+                    bg.grows_width(),
                     p.0,
                     min.map(|s| s.0),
                     max.map(|s| s.0),
@@ -4657,31 +4738,23 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         s.fill_rect(dst, Pargb(c), clip);
         return;
     }
-    let mode = match img.draw.map(|d| d.stretch) {
-        Some(StretchMode::Tile) => FillMode::Tile,
-        Some(StretchMode::Center) => FillMode::Center,
-        _ => FillMode::Stretch,
-    };
-    let m = img.margins();
-    let mut margins = [m.left, m.top, m.right, m.bottom].map(|v| v.min(i32::MAX as u32) as i32);
+    let mode = stretch_fill(img);
+    let mut margins = margins_a(img);
     let tile_areas = img.uses_tile_areas();
     // `skin-image-formats.md` §3 v1.9/v1.11: lauter gleiche Zeilen (Spalten) → das Einzelbild
     // füllt die ganze Höhe (Breite), wenn Ränder A gesetzt sind oder der Streckmodus nicht
     // Center ist; in der anderen Richtung
     // gelten sie wie sonst. Umgesetzt über ein Zwischenbild in Zielhöhe (-breite).
+    // Entscheidung in `frame_rule` (N13: dieselbe wie `jam-theme res`).
     let (w, h) = (src.w as usize, src.h as usize);
     let stride = px.width as usize * 4;
     let at = |x: usize, y: usize| {
         let i = (src.y as usize + y) * stride + (src.x as usize + x) * 4;
         &px.data[i..i + 4]
     };
-    // BUG-130 (v1.11): nur mit Rändern A (mindestens einer ≠ 0) oder ohne Streckmodus
-    // Center; Center ohne Ränder zeichnet das Einzelbild unverändert mittig
-    let applies = margins.iter().any(|&m| m != 0) || mode != FillMode::Center;
-    let rows_equal = applies && (1..h).all(|y| (0..w).all(|x| at(x, y) == at(x, 0)));
-    let cols_equal = applies && (1..w).all(|x| (0..h).all(|y| at(x, y) == at(0, y)));
-    let fill_h = rows_equal && dst.h > 0 && dst.h as usize != h;
-    let fill_w = !fill_h && cols_equal && dst.w > 0 && dst.w as usize != w;
+    let rule = frame_rule(img, px, src, (dst.w, dst.h));
+    let fill_h = rule.fill == Some(FillAxis::Height);
+    let fill_w = rule.fill == Some(FillAxis::Width);
     if fill_h || fill_w {
         let (tw, th) = if fill_h {
             (w, dst.h as usize)
@@ -4710,6 +4783,128 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         return;
     }
     draw_frame(s, &view, src, img, mode, margins, tile_areas, dst, clip);
+}
+
+/// Streckmodus des Bilds als Füllart (Vorgabe Strecken).
+fn stretch_fill(img: &SkinImage) -> FillMode {
+    match img.draw.map(|d| d.stretch) {
+        Some(StretchMode::Tile) => FillMode::Tile,
+        Some(StretchMode::Center) => FillMode::Center,
+        _ => FillMode::Stretch,
+    }
+}
+
+/// Ränder A (l, o, r, u).
+fn margins_a(img: &SkinImage) -> [i32; 4] {
+    let m = img.margins();
+    [m.left, m.top, m.right, m.bottom].map(|v| v.min(i32::MAX as u32) as i32)
+}
+
+/// N13: Richtung, in der ein Einzelbild aus lauter gleichen Zeilen (Spalten) das Ziel füllt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FillAxis {
+    /// gleiche Zeilen → ganze Höhe
+    Height,
+    /// gleiche Spalten → ganze Breite
+    Width,
+}
+
+/// N13: Zeichenweg eines Einzelbilds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrawMethod {
+    /// einfarbig → Farbfläche über das ganze Ziel (§4.5 v1.5)
+    Color,
+    /// Tile Areas
+    TileAreas,
+    /// 9-Slice nach Rändern A (Streckmodus Strecken bzw. Kacheln)
+    NineSlice(FillMode),
+    /// ganzes Einzelbild nach dem Streckmodus (Strecken, Kacheln, Center)
+    Whole(FillMode),
+}
+
+/// N13 (Diagnose, `jam-theme res`): Entscheidung von [`draw_skin_image`] für ein Einzelbild
+/// und eine Zielgröße (ohne Skalierung).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrawRule {
+    /// Alle Zeilen des Einzelbilds gleich.
+    pub rows_equal: bool,
+    /// Alle Spalten des Einzelbilds gleich.
+    pub cols_equal: bool,
+    /// Die Regel „gleiche Zeilen/Spalten füllen“ gilt (Ränder A ≠ 0 oder nicht Center, v1.11).
+    pub equal_rule: bool,
+    /// Füllrichtung nach dieser Regel bei der Zielgröße.
+    pub fill: Option<FillAxis>,
+    /// Zeichenweg (nach dem Füllen: mit den dann geltenden Rändern).
+    pub method: DrawMethod,
+}
+
+/// Zeichenregel des Einzelbilds `frame` (außerhalb: 0) von `img` für die Zielgröße `dst`
+/// (B, H); `None` ohne Pixel.
+pub fn draw_rule(img: &SkinImage, frame: u32, dst: (i32, i32)) -> Option<DrawRule> {
+    let px = img.pixels.as_ref()?;
+    let k = if frame < img.frame_count() { frame } else { 0 };
+    let fr = img.frame_rect(k)?;
+    let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
+    if uniform_color(px.width, &px.data, src).is_some() {
+        return Some(DrawRule {
+            rows_equal: true,
+            cols_equal: true,
+            equal_rule: false,
+            fill: None,
+            method: DrawMethod::Color,
+        });
+    }
+    Some(frame_rule(img, px, src, dst))
+}
+
+/// Regel für ein nicht einfarbiges Einzelbild `src` (§3 v1.9/v1.11).
+fn frame_rule(
+    img: &SkinImage,
+    px: &jam_skin_format::image::Pixels,
+    src: Rect,
+    dst: (i32, i32),
+) -> DrawRule {
+    let mode = stretch_fill(img);
+    let mut margins = margins_a(img);
+    let (w, h) = (src.w.max(0) as usize, src.h.max(0) as usize);
+    let stride = px.width as usize * 4;
+    let at = |x: usize, y: usize| {
+        let i = (src.y as usize + y) * stride + (src.x as usize + x) * 4;
+        px.data.get(i..i + 4)
+    };
+    // BUG-130 (v1.11): nur mit Rändern A (mindestens einer ≠ 0) oder ohne Streckmodus
+    // Center; Center ohne Ränder zeichnet das Einzelbild unverändert mittig
+    let equal_rule = margins.iter().any(|&m| m != 0) || mode != FillMode::Center;
+    let rows_equal = (1..h).all(|y| (0..w).all(|x| at(x, y) == at(x, 0)));
+    let cols_equal = (1..w).all(|x| (0..h).all(|y| at(x, y) == at(0, y)));
+    let fill_h = equal_rule && rows_equal && dst.1 > 0 && dst.1 as usize != h;
+    let fill_w = !fill_h && equal_rule && cols_equal && dst.0 > 0 && dst.0 as usize != w;
+    let fill = if fill_h {
+        margins[1] = 0;
+        margins[3] = 0;
+        Some(FillAxis::Height)
+    } else if fill_w {
+        margins[0] = 0;
+        margins[2] = 0;
+        Some(FillAxis::Width)
+    } else {
+        None
+    };
+    // wie `draw_frame`
+    let method = if img.uses_tile_areas() {
+        DrawMethod::TileAreas
+    } else if margins != [0; 4] && mode != FillMode::Center {
+        DrawMethod::NineSlice(mode)
+    } else {
+        DrawMethod::Whole(mode)
+    };
+    DrawRule {
+        rows_equal,
+        cols_equal,
+        equal_rule,
+        fill,
+        method,
+    }
 }
 
 /// D3: Einzelbild `frame` der Variante `v` (Dichte `density`) nach `dst`; `false`, wenn die

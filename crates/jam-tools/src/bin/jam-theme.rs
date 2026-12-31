@@ -5,17 +5,54 @@
 //! - `jam-theme preview <skin> <formular> <bild.png> [breite höhe]`: Formular in
 //!   Anfangsgröße (bzw. der angegebenen) als PNG, zur Sichtprüfung; `--scale=<Prozent>`
 //!   zeichnet skaliert (D3, `ui-scaling.md` §3).
+//! - N13 (Diagnose): `jam-theme layout <skin> <formular> [breite höhe]` – eine Zeile je
+//!   Element (Pfad, Klasse, Rechteck, Sichtbarkeit mit Grund, Mindestgröße, Anordnung);
+//!   `jam-theme res <skin> <ID> [breite höhe]` – Kette einer Verzeichnis-ID bis zum Bild,
+//!   Bilddaten und Zeichenregel. Siehe [`jam_tools::diag`].
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+const HELP: &str = "\
+Aufruf:
+  jam-theme build <ordner> <ziel.jamps|zielordner>
+  jam-theme preview <skin> <formular> <bild.png> [breite höhe] [--scale=<Prozent>]
+  jam-theme layout <skin> <formular> [breite höhe] [--scale=<Prozent>]
+  jam-theme res <skin> <ID> [breite höhe]
+
+build    theme.xml im Ordner → .jamps
+preview  Formular als PNG (Anfangsgröße bzw. angegebene Größe)
+layout   Diagnose: eine Zeile je Layout-Element und Steuerelement in Baumreihenfolge:
+         Pfad | Klasse | x,y,B,H | sichtbar (ja / nein mit Grund: Bindung, AutoHide,
+         Eltern, Eigenschaft, gesetzt, Seite, Bildlauf) | Mindestgröße B,H |
+         Alignment AlignmentLevel (Steuerelemente: PlaceInfo; AllowResizeBy=False wie
+         angegeben, „fest“ wie wirksam) | Visibility-Bindungen.
+         Zustand wie beim Start: Ruhewerte (gestoppt, ohne Titel), Formularskript und
+         Zähler gelaufen, Timer bis 2000 ms. Eingebettete Formulare folgen ihrem
+         Dock-Bereich (Pfad …/[Formular]/…). --scale ergänzt Gerätepixel.
+res      Diagnose: Verweise auf die Verzeichnis-ID, Kette link → … → Bild, Attribute
+         (AllowColoration, Scalable, ColorMode, ColorID, HitTestMode), Bildsatz und
+         dpi-Varianten, je Bild Format, Größe, Einzelbilder, Ausrichtung, Streckmodus,
+         Ränder A/D, Tile Areas, Flags, fram/ifam (Kopf A, B); je Einzelbild gleiche
+         Zeilen/Spalten, die Zeichenregel für die Zielgröße (Vorgabe: doppelte Größe des
+         Einzelbilds) und die Werte aus fram bzw. ifam (X, Y als Code oder Farbe).
+";
+
 fn usage() -> ExitCode {
-    eprintln!(
-        "Aufruf:\n  jam-theme build <ordner> <ziel.jamps|zielordner>\n  \
-         jam-theme preview <skin> <formular> <bild.png> [breite höhe] [--scale=<Prozent>]"
-    );
+    eprint!("{HELP}");
     ExitCode::from(2)
+}
+
+/// Liest und wandelt um wie der Player (`migrate_skin`: ACS3/ACS4 → Stand ACS5).
+fn load_skin(skin: &Path) -> Result<jam_skin_format::Skin, String> {
+    let data = std::fs::read(skin).map_err(|e| format!("{}: {e}", skin.display()))?;
+    let loaded = jam_skin_format::read_skin(&data).map_err(|e| e.to_string())?;
+    let m = jam_skin_format::migrate::migrate_skin(&loaded.skin).map_err(|e| e.to_string())?;
+    for w in &m.warnings {
+        eprintln!("Umwandlung: {w}");
+    }
+    Ok(m.skin)
 }
 
 fn preview(
@@ -42,6 +79,10 @@ fn preview(
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        print!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
     let mut pct = 100u16;
     if let Some(k) = args.iter().position(|a| a.starts_with("--scale=")) {
         match args[k]["--scale=".len()..].parse() {
@@ -86,6 +127,26 @@ fn main() -> ExitCode {
                 size,
                 pct,
             )
+        }
+        Some(cmd @ ("layout" | "res")) if args.len() == 3 || args.len() == 5 => {
+            let size = if args.len() == 5 {
+                match (args[3].parse::<u32>(), args[4].parse::<u32>()) {
+                    (Ok(w), Ok(h)) => Some((w, h)),
+                    _ => return usage(),
+                }
+            } else {
+                None
+            };
+            load_skin(Path::new(&args[1])).and_then(|skin| {
+                let text = if cmd == "layout" {
+                    jam_tools::diag::layout_report(&skin, &args[2], size, pct)
+                } else {
+                    let dst = size.map(|(w, h)| (w as i32, h as i32));
+                    jam_tools::diag::res_report(&skin, &args[2], dst)
+                }?;
+                print!("{text}");
+                Ok(())
+            })
         }
         _ => return usage(),
     };
