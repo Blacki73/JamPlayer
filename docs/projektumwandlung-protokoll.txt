@@ -6664,3 +6664,4 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             (2), rbwin.rs result_list_has_scrollbar, pcwin.rs both_lists_have_scrollbars,
             pcsearch.rs hit_list_has_scrollbar, filterwin.rs filter_list_has_scrollbar,
             winvis.rs jamdark_recording_indicator_blinks.
+2026-12-31 Spec-Team: N16 übernommen; Prüfliste 0.14.3 fünfte Runde, Pakete neu gebaut.

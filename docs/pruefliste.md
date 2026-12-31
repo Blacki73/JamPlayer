@@ -7,6 +7,16 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.3 (fünfte Runde)
+
+Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
+
+- [ ] **M5 Rechtsklick aufs Cover bei Radio/Podcast (BUG-134):** öffnet/schließt die Visualisierung auch ohne Cover.
+- [ ] **Link „old skin“ in Charm (BUG-135):** wechselt zu „Bliss 4K“, wenn installiert; sonst Hinweis „Skin nicht installiert“.
+- [ ] **Bildlaufleisten (BUG-136):** Podcast-Fenster (Abos, Folgen), „Podcast suchen und abonnieren“, Radio-Browser, Filterliste der Bibliothek, Aufklapplisten der Einstellungen – Mausrad, Schieber ziehen, Klick in die Bahn.
+- [ ] **JAM Dark „recording“ (W-8):** Radio-Aufnahme starten: rotes „recording“ unter der Zeitanzeige blinkt langsam; verschwindet beim Stoppen.
+- [ ] **Schrift (BUG-120):** noch offen aus Runde 4.
+
 ## Prüfliste 0.14.3 (vierte Runde)
 
 Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut). Seit der dritten Runde: getrennte Suchfelder, Selawik, Skin-Fenster, Kompatibilität.
