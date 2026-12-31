@@ -131,7 +131,11 @@
   </properties>
   <forms>
     <form name="AIMPMainForm"/>
-    <form name="PlaylistFrame"/>
+    <form name="PlaylistFrame">
+      <properties>
+        <property name="InitialVisible" value="False"/>
+      </properties>
+    </form>
     <form name="EqualizerFrame" master="AIMPMainForm">
       <properties>
         <property name="InitialVisible" value="False"/>

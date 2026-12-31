@@ -6555,3 +6555,20 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             bb_codes_case_insensitive_nested_unclosed, runtime_t6.rs
             hyperlink_in_text_display_ex, script_b128.rs
             theme_context_menu_object_sets_menu_style.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N11 (t143-n11 ab 549f817, Antworten 558–561,
+            skin-kompatibilitaet.md v0.2). BUG-125: Startsichtbarkeit eingebetteter Formulare
+            nach InitialVisible statt nach Format (docked_initially_hidden, frames_managed),
+            Bibliothek ohne Dock-Bereich beim ersten Start als Fenster nach InitialVisible,
+            SizeMinimal des Dock-Bereichs zählt zur Mindestgröße; JAM Dark: InitialVisible =
+            False an PlaylistFrame (Schema und gen/layouts.py). BUG-129: FindObject über
+            eingebettete und andere Formulare (foreign_elements, SharedChanges::elements,
+            apply_element_write). BUG-131: TextFormat an Links, %UserTemplate4/5 [UNBESTÄTIGT],
+            Layout Marquee als Laufschrift mit eigenem Text. BUG-126/130: Daten erfragt.
+            Rückfragen 562–565. Version bleibt 0.14.3, keine neuen Systempakete.
+            Angepasste Tests: layout_v13.rs case27_dock_without_lower_bound (Mindestgröße
+            mit SizeMinimal), winvis.rs acs4_frames_start_compact_and_unfold (Muster mit
+            InitialVisible = False) und jamdark_playlist_hide_and_detach (ACS5-Fassung kompakt),
+            Testskins (Grund-Testskin Dock SizeMinimal 120,8; Bibliothek InitialVisible =
+            False); neu: winvis.rs bliss_structure_same_in_acs4_and_acs5, themectl.rs
+            find_object_reaches_other_forms, title_b131.rs m5_title_lines.

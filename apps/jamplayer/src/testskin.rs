@@ -1058,7 +1058,10 @@ pub fn skin_with_forms_qfi(qfi: &str) -> Skin {
                     .attr("name", "MusicLibraryFrame")
                     .child(
                         Element::new("properties")
-                            .child(prop("InitialSize", &format!("{mw},{mh}"))),
+                            .child(prop("InitialSize", &format!("{mw},{mh}")))
+                            // BUG-125: Bibliotheksfenster beim ersten Start zu (sonst nach
+                            // `InitialVisible` offen); die Tests öffnen es selbst
+                            .child(prop("InitialVisible", "False")),
                     ),
             );
             let schema = Element::new("skin")
@@ -1356,7 +1359,7 @@ pub fn acs5_forms_embedded_ml_as(form: &str) -> Vec<u8> {
             r.data = write_sxml(&root).unwrap();
             r.name = form.to_owned();
         }
-        if r.kind == ResourceKind::Layout && r.name == "Schema" && form != "MusicLibraryFrame" {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
             let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
             let mut root = doc.roots.remove(0);
             let f = root
@@ -1366,10 +1369,17 @@ pub fn acs5_forms_embedded_ml_as(form: &str) -> Vec<u8> {
                 .flat_map(|c| c.children.iter_mut())
                 .find(|c| c.get_attr("name") == Some("MusicLibraryFrame"))
                 .expect("Formular im Schema");
-            f.attributes = vec![
-                ("name".into(), form.to_owned()),
-                ("master".into(), "AIMPMainForm".into()),
-            ];
+            if form != "MusicLibraryFrame" {
+                f.attributes = vec![
+                    ("name".into(), form.to_owned()),
+                    ("master".into(), "AIMPMainForm".into()),
+                ];
+            }
+            // BUG-125: eingebettet beim Start sichtbar (wie M5, ohne `InitialVisible`)
+            for p in f.children.iter_mut().filter(|c| c.name == "properties") {
+                p.children
+                    .retain(|c| c.get_attr("name") != Some("InitialVisible"));
+            }
             r.data = write_sxml(&root).unwrap();
         }
     }
@@ -2351,7 +2361,10 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -
         "Site",
         vec![
             prop("Alignment", "laClient"),
-            prop("SizeMinimal", if u6 { "120,0" } else { "120,40" }),
+            // BUG-125: das `SizeMinimal` des Dock-Bereichs zählt jetzt zur Mindestgröße; 120,8
+            // (Höhe der Playlist `PL`) hält die bisherige Anfangsgröße [`SIZE`] (vorher 120,40,
+            // das nicht mitzählte)
+            prop("SizeMinimal", if u6 { "120,0" } else { "120,8" }),
             Element::new("property")
                 .attr("name", "AllowedForms")
                 .attr("value", "PlaylistFrame")
@@ -3032,8 +3045,18 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
                         .child(prop("InitialSize", &format!("{FRAMES_INITIAL_W},{full}"))),
                 ),
             )
-            .child(Element::new("form").attr("name", "PlaylistFrame"))
-            .child(Element::new("form").attr("name", "MusicLibraryFrame")),
+            // BUG-125 (Antwort 560): wie Messa/Deep Dark mit `InitialVisible` = False – der
+            // kompakte Start kommt daher, nicht vom Format
+            .child(
+                Element::new("form")
+                    .attr("name", "PlaylistFrame")
+                    .child(Element::new("properties").child(prop("InitialVisible", "False"))),
+            )
+            .child(
+                Element::new("form")
+                    .attr("name", "MusicLibraryFrame")
+                    .child(Element::new("properties").child(prop("InitialVisible", "False"))),
+            ),
     );
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for (name, doc) in [
@@ -3064,6 +3087,150 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
     let arc = archive(&toc, &area);
     let info = info_block("Klappen", "Test", "", None);
     acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+}
+
+/// BUG-125: Containerformat für [`bliss_like`] (§1 Formatgrenzen: gleiche Struktur).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlissFormat {
+    /// ACS4 (BXML-Layouts, Dock-Bereich mit `ControlName`)
+    Acs4,
+    /// ACS5 (SXML, Dock-Bereich mit `AllowedForms`, wie nach der Umwandlung)
+    Acs5,
+}
+
+/// BUG-125: erwartete Anfangsgröße von [`bliss_like`] (Antwort 559: 6 + 195 + 400 + 6).
+pub const BLISS_SIZE: (u32, u32) = (450, 607);
+
+/// BUG-125 (`skin-kompatibilitaet.md` K2, Antwort 559, eigener Nachbau der genannten Struktur
+/// von BlissLite): `mfShadow` (laClient, `SizeMinimal` 450,26, Textur) › `mfContent` (laClient,
+/// `AlignmentMargins` 6,6,6,6) › `mfCaptionArea` (laTop, `SizeMinimal` 0,195, Textur) und der
+/// Dock-Bereich `liPlaylistPane` (laClient, `SizeMinimal` 320,400, `ContentExtends` 6,6,6,6,
+/// Playlist eingebettet); dazu `MusicLibraryFrame` als eigenes Fenster (kein Dock-Bereich).
+/// Keine Angabe `InitialVisible`: alles beim ersten Start sichtbar.
+pub fn bliss_like(format: BlissFormat) -> Vec<u8> {
+    use crate::skin_bytes::{acs3_file, archive, info_block, zlib, Variant};
+    let acs4 = format == BlissFormat::Acs4;
+    let tex = |name: &str| {
+        if acs4 {
+            format!("{name}.img")
+        } else {
+            name.to_owned()
+        }
+    };
+    let mut caption = item(
+        "LayoutContainer",
+        "mfCaptionArea",
+        vec![
+            prop("Alignment", "laTop"),
+            prop("SizeMinimal", "0,195"),
+            prop("Texture", &tex("Caption")),
+        ],
+    );
+    caption.children.push(Element::new("items"));
+    let mut site_props = vec![
+        prop("Alignment", "laClient"),
+        prop("SizeMinimal", "320,400"),
+        prop("ContentExtends", "6,6,6,6"),
+    ];
+    if acs4 {
+        site_props.push(prop("ControlName", "PlaylistFrame"));
+    } else {
+        site_props.push(
+            Element::new("property")
+                .attr("name", "AllowedForms")
+                .attr("value", "PlaylistFrame")
+                .attr("default", "PlaylistFrame")
+                .child(Element::new("form").attr("name", "PlaylistFrame")),
+        );
+    }
+    let site = item("LayoutDockSite", "liPlaylistPane", site_props);
+    let mut content = item(
+        "LayoutContainer",
+        "mfContent",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("AlignmentMargins", "6,6,6,6"),
+        ],
+    );
+    content
+        .children
+        .push(Element::new("items").child(caption).child(site));
+    let mut shadow = item(
+        "LayoutContainer",
+        "mfShadow",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("SizeMinimal", "450,26"),
+            prop("Texture", &tex("Shadow")),
+        ],
+    );
+    shadow.children.push(Element::new("items").child(content));
+    let main = layout(vec![shadow]);
+    let body = |name: &str, t: &str, min: &str| {
+        layout(vec![item(
+            "LayoutContainer",
+            name,
+            vec![
+                prop("Alignment", "laClient"),
+                prop("Texture", &tex(t)),
+                prop("SizeMinimal", min),
+            ],
+        )])
+    };
+    let schema = Element::new("skin").child(
+        Element::new("forms")
+            .child(Element::new("form").attr("name", "AIMPMainForm"))
+            .child(Element::new("form").attr("name", "PlaylistFrame"))
+            .child(
+                Element::new("form")
+                    .attr("name", "MusicLibraryFrame")
+                    .child(Element::new("properties").child(prop("InitialSize", "592,412"))),
+            ),
+    );
+    let images = [
+        image("Shadow", 40, 40, 1, |_, _, _| px(20, 20, 20)),
+        image("Caption", 40, 40, 1, |_, _, _| px(60, 60, 90)),
+        image("PLBody", 40, 40, 1, |_, _, _| px(0, 0, 200)),
+        image("MLBody", 40, 40, 1, |_, _, _| px(0, 160, 0)),
+    ];
+    let docs = [
+        ("Schema", schema),
+        ("AIMPMainForm", main),
+        ("PlaylistFrame", body("PLBody", "PLBody", "100,50")),
+        ("MusicLibraryFrame", body("MLBody", "MLBody", "300,200")),
+    ];
+    if acs4 {
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        for (name, doc) in docs {
+            entries.push((
+                format!("{name}.xml"),
+                jam_skin_format::xml::write_bxml(&doc).unwrap(),
+            ));
+        }
+        for r in images {
+            entries.push((format!("{}.img", r.name), r.data));
+        }
+        let mut area = Vec::new();
+        let mut toc = Vec::new();
+        for (n, d) in &entries {
+            toc.push((n.as_str(), area.len() as u32, d.len() as u32));
+            area.extend_from_slice(d);
+        }
+        let arc = archive(&toc, &area);
+        let info = info_block("BlissNachbau", "Test", "", None);
+        acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+    } else {
+        let mut s = Skin::new(None);
+        for (name, doc) in docs {
+            s.resources.push(Resource {
+                kind: ResourceKind::Layout,
+                name: name.into(),
+                data: write_sxml(&doc).unwrap(),
+            });
+        }
+        s.resources.extend(images);
+        write_acs5(&s, &[7u8; 16]).unwrap().data
+    }
 }
 
 /// R2 (BUG-056): Muster nach den Befunden des Spec-Teams zu M5 (eigener Nachbau, keine

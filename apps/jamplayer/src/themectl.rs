@@ -70,7 +70,7 @@ impl FormWindow {
         };
         let c = SharedChanges {
             counters: m.iter().map(|(n, v)| (n.clone(), *v)).collect(),
-            resources: Vec::new(),
+            ..SharedChanges::default()
         };
         self.apply_shared(&c);
     }
@@ -119,6 +119,15 @@ begin
   FindResource('Skin.Color.ContextMenu').Set('ID', 'Skin.Color.ContextMenu.' + s);
   FindResource('Skin.Color.Menu.Item').Set('ID', 'Skin.Color.Menu.Item.' + s);
   EndUpdateResources;
+end;";
+
+    /// BUG-129: wie Charm `ThemeAppearanceSwitcher` – Elemente anderer Formulare über
+    /// `FindObject` setzen (`OptBg` liegt im Fenster `opt`, `Bg` im Hauptfenster).
+    const APPEARANCE_SCRIPT: &str = "
+procedure Execute(Sender, Arguments: TComponent);
+begin
+  FindObject('OptBg').Set('Visible', False);
+  FindObject('Bg').Set('Visible', False);
 end;";
 
     fn prop(name: &str, value: &str) -> Element {
@@ -240,6 +249,13 @@ end;";
                 vec![link("ThemeSwitcherHelper", "Result", "Position")],
             ),
             provider("SMB", "LogicalOperatorCounter", &[("Module", "2")], vec![]),
+            // BUG-129: Skript eines Schema-Providers, das Elemente anderer Fenster setzt
+            provider(
+                "AppearanceSwitcher",
+                "ScriptableEventHandler",
+                &[("Script", "sAppearance")],
+                vec![],
+            ),
             theme_menu(),
         ];
         let schema = Element::new("skin")
@@ -304,6 +320,11 @@ end;";
             kind: ResourceKind::Script,
             name: "ThemeSwitcher".into(),
             data: write_fsxml(&source::compile(SCRIPT).unwrap()).unwrap(),
+        });
+        s.resources.push(Resource {
+            kind: ResourceKind::Script,
+            name: "sAppearance".into(),
+            data: write_fsxml(&source::compile(APPEARANCE_SCRIPT).unwrap()).unwrap(),
         });
         s
     }
@@ -942,5 +963,33 @@ end;";
         // die alte Lage des ersten Knopfs trifft ihn nicht mehr (weggerollt)
         click(&mut w, first);
         assert_eq!(pos(&w), 1, "weggerollter Knopf nicht getroffen");
+    }
+
+    /// BUG-129 (`skin-kompatibilitaet.md` K7): `FindObject` aus dem Skript eines Schema-
+    /// Providers (im Hauptfenster ausgeführt) findet auch Elemente eines anderen Fensters
+    /// (`OptBg` in `opt`) und setzt sie; das eigene Formular zuerst (`Bg`). Keine Laufzeitfehler.
+    #[test]
+    fn find_object_reaches_other_forms() {
+        use jam_skin_engine::script::Value;
+        let skin = theme_skin();
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(std::path::Path::new("/nirgends/Farben.jamps"), None);
+        w.render((100, 60));
+        let k = w.skin_window_index("opt").unwrap();
+        assert!(w.forms.custom[k].form.find("OptBg").unwrap().visible);
+        w.form
+            .run_event_handler("AppearanceSwitcher", Value::Nil, Value::Nil)
+            .unwrap();
+        assert!(
+            w.form.take_script_errors().is_empty(),
+            "kein „Zugriff auf nil“"
+        );
+        assert!(!w.form.find("Bg").unwrap().visible, "eigenes Formular");
+        w.update();
+        w.forms.custom[k].form.layout((80, 50));
+        assert!(
+            !w.forms.custom[k].form.find("OptBg").unwrap().visible,
+            "Element im anderen Fenster gesetzt"
+        );
     }
 }

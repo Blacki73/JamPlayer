@@ -227,7 +227,7 @@ fn theme_choice_reaches_other_forms() {
     let mut fresh = Form::load(&s, "Main").unwrap();
     let restore = jam_skin_engine::SharedChanges {
         counters: b.counter_positions(),
-        resources: Vec::new(),
+        ..jam_skin_engine::SharedChanges::default()
     };
     fresh.apply_shared_changes(&restore);
     fresh.layout((100, 60));

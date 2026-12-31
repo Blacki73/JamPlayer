@@ -585,6 +585,9 @@ Regel nur in eigenen Fenstern) (Auftrag 0.14.3/N9, t143-n9).
 BUG-123 Nachtrag (Deckkraft immer, `acPlayerStopAtEnd.Action` mit Titel), Kompatibilität Runde 1:
 BUG-127 (BB-Codes, Verweise), BUG-128 (`Theme:`-Objekte), Formatgrenzen aufgelistet; BUG-125/126
 offen (Auftrag 0.14.3/N10, t143-n10).
+BUG-125 (Startsichtbarkeit nach `InitialVisible`, `SizeMinimal` des Dock-Bereichs zählt),
+BUG-129 (`FindObject` über Formulargrenzen), BUG-131 (`TextFormat`, `%UserTemplate4/5`, Marquee);
+BUG-126/130 offen (Daten erfragt) (Auftrag 0.14.3/N11, t143-n11).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

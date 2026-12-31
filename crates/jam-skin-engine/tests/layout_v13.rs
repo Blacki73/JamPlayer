@@ -76,8 +76,9 @@ fn rect(f: &Form, n: &str) -> Rect {
     f.find(n).unwrap_or_else(|| panic!("{n}")).rect
 }
 
-/// Testfall 27: Mit eingebettetem Formular ist `SizeMinimal` des Dock-Bereichs auch beim
-/// Anordnen keine Untergrenze.
+/// Testfall 27: Mit eingebettetem Formular ist `SizeMinimal` des Dock-Bereichs beim Anordnen
+/// keine Untergrenze. BUG-125 (Antwort 559, BlissLite): zur Mindestgröße zählt es aber wieder
+/// (das Größere aus `SizeMinimal` und der Mindestgröße des Formulars) – vorher 100×150.
 #[test]
 fn case27_dock_without_lower_bound() {
     let f1 = layout(vec![
@@ -102,7 +103,7 @@ fn case27_dock_without_lower_bound() {
     )]);
     let s = skin(vec![("F1", f1), ("F2", f2)], &[]);
     let mut f = Form::load(&s, "F1").unwrap();
-    assert_eq!(f.min_size(), (100, 150));
+    assert_eq!(f.min_size(), (100, 50 + 300));
     f.layout((100, 150));
     assert_eq!(rect(&f, "Top"), Rect::new(0, 0, 100, 50));
     assert_eq!(rect(&f, "Dock"), Rect::new(0, 50, 100, 100));
