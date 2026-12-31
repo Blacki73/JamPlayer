@@ -933,9 +933,14 @@ impl Form {
         let mut form_props = form_props;
         for p in props::properties(&prepared.0) {
             let name = p.get_attr("name").unwrap_or_default();
-            let window_prop = ["InitialVisible", "RegisterInMenu", "DisplayName"]
-                .iter()
-                .any(|k| k.eq_ignore_ascii_case(name));
+            let window_prop = [
+                "InitialVisible",
+                "RegisterInMenu",
+                "DisplayName",
+                "Placement",
+            ]
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(name));
             if window_prop && props::value(&form_props, name).is_none() {
                 form_props.push(p.clone());
             }
@@ -2466,6 +2471,17 @@ impl Form {
     /// `InitialVisible`, `DisplayName`; Antwort 532).
     pub fn form_property(&self, name: &str) -> Option<&str> {
         props::value(&self.form_props, name)
+    }
+
+    /// Attribut `attr` der Fenster-Eigenschaft `name` (BUG-143: `Placement` mit `margins`).
+    pub fn form_property_attr(&self, name: &str, attr: &str) -> Option<&str> {
+        self.form_props
+            .iter()
+            .find(|p| {
+                p.get_attr("name")
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
+            .and_then(|p| p.get_attr(attr))
     }
 
     /// Text mit `@Lng:N;` in der Sprache des Skins (BUG-115: `DisplayName`).

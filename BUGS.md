@@ -1654,3 +1654,15 @@ Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit 
 **Tests:** `skinforms.rs` `layout_resize_waits_for_window_system` (neu: Zeichnen in der Mindestgröße vor dem Takt, Wiederholung, Bestätigung); `gui.rs` `layout_switch_resizes_real_main_window` (neu, X11 unter Xvfb: Klick in „Skin Settings“, Größe des echten Fensters vom X-Server). Mit dem alten Vergleich schlagen beide fehl (X-Fenster bleibt 320×278).
 
 - **BUG-143 – ACS3 `NewSkin`: Equalizer-Fenster fehlt beim ersten Start** (Referenz zeigt es rechts neben dem Hauptfenster; `Placement` value 2). Spec: skin-kompatibilitaet.md §5 (K12).
+
+## BUG-143 – ACS3: Equalizer-Fenster beim ersten Start nicht offen – t143-n26
+
+**Status:** behoben (Lage [UNBESTÄTIGT], Rückfragen 580, 581).
+**Befund (`skin-kompatibilitaet.md` §5, K12):** Das Equalizer-Fenster des Skins (`EqualizerFrame` als eigenes Fenster) war beim ersten Start immer zu und lag unter dem Hauptfenster; `InitialVisible` und `Placement` wurden nicht ausgewertet.
+**Behebung:**
+- Erster Start (kein gespeicherter Fensterzustand): das Equalizer-Fenster des Skins ist offen, außer `InitialVisible` = False – wie Bibliothek und eigene Fenster (Antwort 560). Später gilt der gespeicherte Zustand; ein Skinwechsel öffnet es nicht.
+- `Placement` `value` 2 setzt die erste Lage rechts neben dem Hauptfenster: Oberkante = die des Hauptfensters + `margins` oben, waagerecht anschließend um `margins` links + rechts überlappend (Schatten) [UNBESTÄTIGT]. Andere Werte: wie bisher unter dem Hauptfenster. Eine gespeicherte Lage hat Vorrang. `Placement` gilt auch aus dem Layout-Dokument, wenn das Schema es nicht nennt (wie `InitialVisible`).
+- Umwandlung: `Placement` bleibt bei ACS3 → ACS5 unverändert erhalten; `PreventExceedScreenEdges="1"` gehört zu den AIMP-Ergänzungen (`skin-migration.md` Stufe 2, §6) und wird nicht ergänzt.
+**Betroffen:** Skins mit `EqualizerFrame` (eigenes Fenster) ohne `InitialVisible` = False zeigen beim ersten Start jetzt den Equalizer – auch alle umgewandelten AIMP2-Skins mit `EqFrame` (die Umwandlung schreibt keine Formular-Eigenschaften). JAM Dark (`InitialVisible` = False) und Skins ohne `EqualizerFrame` (eigener Equalizer, S8) nicht.
+**Tests:** `eqwin.rs` `acs3_equalizer_placement_at_first_start` (neu; Muster `testskin::acs3_eq_placement`); Testskin der U5-Tests mit `InitialVisible` = False am `EqualizerFrame` (die Tests öffnen es per Knopf).
+

@@ -6767,3 +6767,16 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             gui.rs layout_switch_resizes_real_main_window.
 
 2026-12-31 Spec-Team: N20–N25 übernommen (Layout-Wahl, Skalierung, Fenstergröße); mit echtem M5/Charm geprüft. Prüfliste 0.14.3 sechste Runde, Pakete neu gebaut.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N26 (t143-n26 ab 28680b4,
+            skin-kompatibilitaet.md §5 K12). BUG-143: Equalizer-Fenster des Skins beim ersten
+            Start nach InitialVisible (fehlt = offen, wie Antwort 560); Placement value 2 =
+            rechts neben dem Hauptfenster (oben + margins oben, Überlappung margins links +
+            rechts) [UNBESTÄTIGT], gespeicherte Lage hat Vorrang; Placement bleibt bei der
+            Umwandlung erhalten. Rückfragen 580, 581. Keine neuen Systempakete.
+            Angepasste Tests: Testskin der U5-Tests (testskin::skin_with_equalizer, über
+            skin_variant_eq) mit InitialVisible = False am EqualizerFrame (gui.rs
+            equalizer_window_drag_and_restore, smoke_menu_equalizer_spectrum, wayland.rs
+            öffnen es selbst); neu: eqwin.rs acs3_equalizer_placement_at_first_start
+            (testskin::acs3_eq_placement).
+

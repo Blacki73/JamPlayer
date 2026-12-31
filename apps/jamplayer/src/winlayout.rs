@@ -757,6 +757,18 @@ impl FormWindow {
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"));
             self.set_library_open(!hidden);
         }
+        // BUG-143 (`skin-kompatibilitaet.md` §5, Antwort 560): erster Start – das
+        // Equalizer-Fenster des Skins nach `InitialVisible` seines Formulars (fehlt = sichtbar)
+        if l.is_empty() {
+            let shown = self.eq.as_ref().map(|e| {
+                !e.form
+                    .form_property("InitialVisible")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"))
+            });
+            if shown == Some(true) {
+                self.set_equalizer_open(true);
+            }
+        }
         self.update();
     }
 }

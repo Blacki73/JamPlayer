@@ -2447,7 +2447,13 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -
         .child(Element::new("form").attr("name", "AIMPMainForm"))
         .child(Element::new("form").attr("name", "PlaylistFrame"));
     if eq {
-        forms = forms.child(Element::new("form").attr("name", "EqualizerFrame"));
+        // BUG-143: ohne `InitialVisible` wäre es beim ersten Start offen; die U5-Tests öffnen
+        // es per Knopf
+        forms = forms.child(
+            Element::new("form")
+                .attr("name", "EqualizerFrame")
+                .child(Element::new("properties").child(prop("InitialVisible", "False"))),
+        );
     }
     let schema = Element::new("skin")
         .child(Element::new("properties").child(menu_group()))
@@ -3149,6 +3155,90 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
     let arc = archive(&toc, &area);
     let info = info_block("Klappen", "Test", "", None);
     acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+}
+
+/// BUG-143: Größe des Hauptformulars von [`acs3_eq_placement`].
+pub const EQP_MAIN: (u32, u32) = (353, 475);
+/// BUG-143: Größe von `EqualizerFrame` in [`acs3_eq_placement`].
+pub const EQP_EQ: (u32, u32) = (282, 144);
+/// BUG-143: `margins` von `Placement` in [`acs3_eq_placement`] (links, oben, rechts, unten).
+pub const EQP_MARGINS: [i32; 4] = [14, 11, 14, 0];
+
+/// BUG-143 (`skin-kompatibilitaet.md` §5, K12; eigener Nachbau der genannten Struktur): ACS3
+/// Variante B mit Hauptformular ([`EQP_MAIN`]) und `EqualizerFrame` ([`EQP_EQ`],
+/// `master="AIMPMainForm"`) mit `<property name="Placement" margins="14,11,14,0" value="2"/>`.
+/// `initial_visible`: Wert von `InitialVisible` am `EqualizerFrame` (`None` = fehlt).
+pub fn acs3_eq_placement(initial_visible: Option<&str>) -> Vec<u8> {
+    use crate::skin_bytes::{acs3_file, archive, info_block, legacy_img, zlib, Variant};
+    let body = |name: &str, tex: &str| {
+        layout(vec![item(
+            "LayoutContainer",
+            name,
+            vec![prop("Alignment", "laClient"), prop("Texture", tex)],
+        )])
+    };
+    let size = |(w, h): (u32, u32)| prop("InitialSize", &format!("{w},{h}"));
+    let [l, t, r, b] = EQP_MARGINS;
+    let mut eq_props = Element::new("properties").child(size(EQP_EQ)).child(
+        Element::new("property")
+            .attr("name", "Placement")
+            .attr("margins", format!("{l},{t},{r},{b}"))
+            .attr("value", "2"),
+    );
+    if let Some(v) = initial_visible {
+        eq_props = eq_props.child(prop("InitialVisible", v));
+    }
+    let schema = Element::new("skin").child(
+        Element::new("forms")
+            .child(
+                Element::new("form")
+                    .attr("name", "AIMPMainForm")
+                    .child(Element::new("properties").child(size(EQP_MAIN))),
+            )
+            .child(
+                Element::new("form")
+                    .attr("name", "EqualizerFrame")
+                    .attr("master", "AIMPMainForm")
+                    .child(eq_props),
+            ),
+    );
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for (name, doc) in [
+        ("Schema", schema),
+        ("AIMPMainForm", body("MainBody", "MainBody.img")),
+        ("EqualizerFrame", body("EqBody", "EqBody.img")),
+    ] {
+        entries.push((
+            format!("{name}.xml"),
+            jam_skin_format::xml::write_bxml(&doc).unwrap(),
+        ));
+    }
+    for (name, c) in [("MainBody", px(40, 40, 70)), ("EqBody", px(0, 120, 0))] {
+        let pixels: Vec<u8> = (0..40 * 40).flat_map(|_| c).collect();
+        let data = legacy_img(
+            b"ASEIMG32",
+            40,
+            40,
+            1,
+            0,
+            [0; 4],
+            0,
+            [0; 4],
+            1,
+            &pixels,
+            &[1],
+        );
+        entries.push((format!("{name}.img"), data));
+    }
+    let mut area = Vec::new();
+    let mut toc = Vec::new();
+    for (n, d) in &entries {
+        toc.push((n.as_str(), area.len() as u32, d.len() as u32));
+        area.extend_from_slice(d);
+    }
+    let arc = archive(&toc, &area);
+    let info = info_block("EqNebenan", "Test", "", None);
+    acs3_file(Variant::B, 9, Some(&info), arc.len() as u32, &zlib(&arc))
 }
 
 /// BUG-125: Containerformat für [`bliss_like`] (§1 Formatgrenzen: gleiche Struktur).

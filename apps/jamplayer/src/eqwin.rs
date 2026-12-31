@@ -39,6 +39,33 @@ pub struct EqPane {
     pub insets: jam_render::dock::Insets,
 }
 
+/// BUG-143 (`skin-kompatibilitaet.md` §5, K12) [UNBESTÄTIGT, aus einem Bild]: erste Lage nach
+/// `Placement` des Formulars relativ zum Hauptfenster (`main` = Lage, `size` = Größe).
+/// `value` 2 = rechts daneben: Oberkante = die des Hauptfensters + `margins` oben; waagerecht
+/// anschließend, um die Schattenränder (`margins` links + rechts) überlappend. Andere Werte:
+/// `None` (Vorgabe des Players).
+pub(super) fn placement_pos(form: &Form, main: (i32, i32), size: (u32, u32)) -> Option<(i32, i32)> {
+    let value = form
+        .form_property("Placement")?
+        .trim()
+        .parse::<i32>()
+        .ok()?;
+    let m = form
+        .form_property_attr("Placement", "margins")
+        .and_then(|v| {
+            let n: Vec<i32> = v
+                .split(',')
+                .map(|x| x.trim().parse::<i32>().unwrap_or(0))
+                .collect();
+            (n.len() == 4).then(|| [n[0], n[1], n[2], n[3]])
+        })
+        .unwrap_or([0; 4]);
+    match value {
+        2 => Some((main.0 + size.0 as i32 - m[0] - m[2], main.1 + m[1])),
+        _ => None,
+    }
+}
+
 /// Lädt `EqualizerFrame`, falls der Skin es hat und das Hauptformular es nicht einbettet.
 pub fn load_pane(
     loader: &mut FormLoader<'_>,
@@ -174,9 +201,11 @@ impl FormWindow {
         let Some(e) = self.eq.as_ref().filter(|e| e.open) else {
             return Vec::new();
         };
-        let pos = e
-            .pos
-            .unwrap_or((env.origin.0, env.origin.1 + self.size.1 as i32));
+        // gemerkte Lage hat Vorrang; sonst `Placement` (BUG-143), sonst unter dem Hauptfenster
+        let pos = e.pos.unwrap_or_else(|| {
+            placement_pos(&e.form, env.origin, self.window_size_now())
+                .unwrap_or((env.origin.0, env.origin.1 + self.size.1 as i32))
+        });
         let size = e.form.initial_size();
         vec![ExtraSpec {
             key: EQ_KEY,
@@ -329,6 +358,67 @@ mod tests {
         positions: false,
         pointer: None,
     };
+
+    /// BUG-143 (`skin-kompatibilitaet.md` §5, K12): ACS3-Skin mit `EqualizerFrame` ohne
+    /// `InitialVisible` und `Placement` value 2 (margins 14,11,14,0): beim ersten Start offen,
+    /// rechts neben dem Hauptfenster – Oberkante + 11, waagerecht um 14 + 14 überlappend. Mit
+    /// `InitialVisible` = False zu; eine gespeicherte Lage hat Vorrang. `Placement` übersteht
+    /// die Umwandlung ACS3 → ACS5 unverändert.
+    #[test]
+    fn acs3_equalizer_placement_at_first_start() {
+        use jam_session::state::{WindowGeom, WindowLayout};
+        let open = |iv: Option<&str>, layout: &WindowLayout| {
+            let (skin, _) = load_skin(&testskin::acs3_eq_placement(iv)).unwrap();
+            let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            w.set_skin(std::path::Path::new("/nirgends/EqNebenan.acs3"), None);
+            w.restore_layout(layout);
+            w
+        };
+        let w = open(None, &WindowLayout::default());
+        assert_eq!(w.size, testskin::EQP_MAIN);
+        assert!(w.has_equalizer_window());
+        assert!(
+            w.equalizer_open(),
+            "ohne InitialVisible beim ersten Start offen"
+        );
+        let f = w.eq_form().unwrap();
+        assert_eq!(f.form_property("Placement"), Some("2"));
+        assert_eq!(
+            f.form_property_attr("Placement", "margins"),
+            Some("14,11,14,0")
+        );
+        let spec = w.eq_specs(&ENV).pop().expect("Fenster");
+        assert_eq!(spec.size, testskin::EQP_EQ);
+        let [l, t, r, _] = testskin::EQP_MARGINS;
+        let want = (
+            ENV.origin.0 + testskin::EQP_MAIN.0 as i32 - l - r,
+            ENV.origin.1 + t,
+        );
+        assert_eq!(spec.pos, Some(want), "rechts neben dem Hauptfenster");
+        // `InitialVisible` = False: zu
+        let w = open(Some("False"), &WindowLayout::default());
+        assert!(!w.equalizer_open());
+        // gespeicherte Lage hat Vorrang (kein erster Start: Fensterzustand bleibt)
+        let saved = WindowLayout {
+            main: Some(WindowGeom {
+                x: 100,
+                y: 100,
+                w: 353,
+                h: 475,
+            }),
+            equalizer: Some(WindowGeom {
+                x: 7,
+                y: 9,
+                w: 282,
+                h: 144,
+            }),
+            ..WindowLayout::default()
+        };
+        let mut w = open(None, &saved);
+        assert!(!w.equalizer_open(), "gespeicherter Zustand: zu");
+        w.set_equalizer_open(true);
+        assert_eq!(w.eq_specs(&ENV).pop().unwrap().pos, Some((7, 9)));
+    }
 
     fn eq_window(dsp: Option<DspSettings>) -> FormWindow {
         use jam_audio::Player;

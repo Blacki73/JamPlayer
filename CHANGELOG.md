@@ -9,6 +9,9 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Equalizer-Fenster beim ersten Start (BUG-143):** Skins, deren Equalizer-Fenster beim Start
+  sichtbar sein soll (kein `InitialVisible` = False), zeigen es beim ersten Start; mit
+  `Placement` rechts neben dem Hauptfenster (Editor-V3-Standardskin).
 - **Fenstergröße nach der Layout-Wahl (BUG-142):** Nach dem Wechsel auf ein Layout mit
   größerer Mindestgröße (M5 Modern) wird das Hauptfenster immer mindestens so groß, auch wenn
   die Layout-Wahl der erste Klick nach dem Start ist; der Inhalt wird nicht mehr abgeschnitten.
