@@ -6571,8 +6571,9 @@ fn skin_owned_window_x11() {
 
 /// BUG-118 (M5 „Skin Settings“) unter X11 per XTEST: Im eigenen Fenster `opt` liegen
 /// Radioknöpfe in einem `LayoutScrollView` (`LayoutContainer31` › Ansicht › Block › `Panel` ›
-/// `Button`, `Action`/`State`/`Accessibility` an `ThemeController.Position`). Ein Klick auf
-/// den ersten Knopf setzt 1 (Marke 1 sichtbar); nach dem Rollen mit dem Mausrad trifft ein
+/// `Button`, `Action`/`State`/`Accessibility` an `ThemeController.Position`), darüber je ein
+/// gleich großes Rahmen-Panel „…line“ mit `HitTestMode` 2. Ein Klick auf den deckenden Rahmen
+/// wirkt nicht, ein Klick ins durchsichtige Innere auf den ersten Knopf setzt 1 (Marke 1); nach dem Rollen mit dem Mausrad trifft ein
 /// Klick den dritten Knopf an der verschobenen Stelle (2, Marke 2). Danach wählt das
 /// Farbschema-Menü des Skins (Rechtsklick auf den Knopf im Fenster, Klick auf „Light“ im
 /// Popup ohne Fensterverwaltung) wieder 1; die Position steht nach dem Beenden in
@@ -6614,7 +6615,11 @@ fn skin_window_radio_buttons_x11() {
     };
     let (rx, ry, rw, rh) = testskin::SKINWIN_RADIO;
     let bh = testskin::SKINWIN_BLOCK_H;
-    // erster Knopf (Wert 1)
+    // N8: Klick auf den deckenden Rahmen „…line“ (`HitTestMode` 2) über dem Knopf wirkt nicht
+    click(rx + rw / 2, testskin::SKINWIN_LINE - 1);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!mark(0) && !mark(1), "Rahmen fängt den Klick");
+    // erster Knopf (Wert 1), durch das durchsichtige Innere des Rahmens
     click(rx + rw / 2, ry + rh / 2);
     wait_for(
         &mut child,

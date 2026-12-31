@@ -149,8 +149,8 @@ impl Form {
 
     /// Oberstes sichtbares Steuerelement (`control`) unter (`x`, `y`), über alle eingebetteten
     /// Formulare (`ui-behaviour.md` §2.1): Zeichenreihenfolge wie [`Form::render`], das zuletzt
-    /// gezeichnete gewinnt; getroffen wird das Rechteck (beschnitten wie beim Zeichnen).
-    /// Durchsichtige Pixel und `HitTestMask` zählen nicht [UNBESTÄTIGT].
+    /// gezeichnete gewinnt; getroffen wird das Rechteck (beschnitten wie beim Zeichnen), bei
+    /// `HitTestMode` 2 nur dort, wo das Bild nicht durchsichtig ist, bei 1 nie (BUG-118).
     pub fn hit_test(&self, x: i32, y: i32) -> Option<HitTarget> {
         let mut best = None;
         let clip = self.nodes.first().map(|n| n.rect).unwrap_or_default();
@@ -202,7 +202,7 @@ impl Form {
         if !n.visible || clip.is_empty() {
             return;
         }
-        if n.rect.intersect(clip).contains(x, y) {
+        if n.rect.intersect(clip).contains(x, y) && self.takes_mouse_at(i, x, y) {
             *best = Some(HitTarget {
                 forms: path.clone(),
                 node: i,
@@ -214,6 +214,38 @@ impl Form {
         }
         for c in self.by_zorder(&n.items) {
             self.hit_backgrounds(c, &cc, x, y, path, best);
+        }
+    }
+
+    /// BUG-118 (`skin-resources.md` Nachtrag 2026-12-31): Nimmt Element `i` die Maus bei
+    /// (`x`, `y`) an? `HitTestMode` an der Ressourcen-Referenz bzw. am Verzeichniseintrag
+    /// (`Skin`/`Texture`): 1 = nie (durchlassen), 2 = nur wo sein gezeichnetes Bild nicht
+    /// durchsichtig ist (Alpha > 0; `HitTestMask` 0 = Alphakanal des Bildes selbst
+    /// [UNBESTÄTIGT, andere Masken wie 0]), sonst (0, fehlend) im ganzen Rechteck.
+    fn takes_mouse_at(&self, i: usize, x: i32, y: i32) -> bool {
+        let Some(tex) = self.texture_of(i) else {
+            return true;
+        };
+        match tex
+            .attr("HitTestMode")
+            .and_then(|v| v.trim().parse::<i32>().ok())
+        {
+            Some(1) => false,
+            Some(2) => {
+                let Some(img) = self.image_named(&tex.image) else {
+                    return false;
+                };
+                // das Bild so gezeichnet, dass (x, y) auf den einzigen Pixel fällt
+                let r = self.nodes[i].rect;
+                let Some(mut s) = jam_render::Surface::new(1, 1) else {
+                    return true;
+                };
+                let frame = self.image_frame(i, img);
+                let dst = Rect::new(r.x - x, r.y - y, r.w, r.h);
+                super::draw_skin_image(&mut s, img, frame, dst, &Rect::new(0, 0, 1, 1));
+                s.pixel(0, 0).is_some_and(|p| p[3] > 0)
+            }
+            _ => true,
         }
     }
 
