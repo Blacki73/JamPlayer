@@ -6477,3 +6477,4 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             skinforms.rs first_position_inside_screen, text.rs
             private_use_without_font_draws_nothing, private_use_in_own_font_drawn,
             blending_mode_opacity, ui_menus.rs item_colors_over_texture_and_smooth_corners.
+2026-12-31 Spec-Team: N6 übernommen. M5 „Skin Settings“: 314×526 mittig, Symbole unsichtbar wie in der Referenz, Farbschema-Menü wie Referenz. Neu BUG-118: Knöpfe im ScrollView reagieren nicht, Menüwahl „Dark“ wirkte nicht.
