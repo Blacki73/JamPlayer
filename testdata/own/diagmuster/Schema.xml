@@ -21,6 +21,16 @@
       </item>
     </resources>
   </properties>
+  <providers>
+    <provider name="dmNotificator" class="StringOperatorConcatenatorNotificator">
+      <properties>
+        <property name="Expression" value="%TextValue1"/>
+        <property name="Bindings">
+          <link Source="prvPlayingFileInfo" SourcePin="FileInfo" TargetPin="Value1" TextFormat="%UserTemplate1"/>
+        </property>
+      </properties>
+    </provider>
+  </providers>
   <forms>
     <form name="Main">
       <properties>

@@ -1473,3 +1473,30 @@ Ohne Codebezug zu N12 je zeitweise rot, im nächsten Lauf grün: `wayland.rs` `w
 - **BUG-132 – Charm: Titel/Interpret/Album fehlen** (`%UserTemplate1–3`, K9).
 - **BUG-133 – Charm: Wellenform-Fortschrittsleiste fehlt** (K10).
 - **BUG-129 Rest:** `FindObject` auf Layout-Elemente anderer Formulare (K11).
+
+## BUG-130 – Charm: Knopf „Entfernen“ weiß – behoben (t143-n14)
+
+**Status:** behoben in 0.14.3 (t143-n14).
+**Ursache (mit `jam-theme res`):** `Skin.Button.Delete.AccentResource` hat einfarbige Einzelbilder (13×3, Center); die Regel §4.5 v1.5 machte daraus eine Fläche über den ganzen Knopf. Das Bild hat `ifam` mit X ≠ Y.
+**Lösung (`skin-image-formats.md` §4.5 v1.12):** Farbfläche nur, wenn `ifam` für das Einzelbild X = Y nennt; sonst nach Streckmodus (Center ohne Ränder: kleiner Strich mittig). Umgewandelte ACS3/ACS4-Skins (Stufe gesetzt) ohne `ifam` bekommen es beim Entpacken wie von der Umwandlung (`legacy_ifam`: X = Y = Farbe bei einfarbigen Einzelbildern) – dort bleibt die Pixelprüfung. `draw_skin_image`, Varianten (dpi) und `draw_rule`/`jam-theme res` entscheiden gleich; `res` zeigt „einfarbig ja/nein“ und die Zeile „Umwandlung“.
+**Tests:** `layout_v12.rs` `uniform_frame_fills_target` (angepasst: ACS5 ohne `ifam` bzw. mit X ≠ Y mittig, mit X = Y Fläche, ACS4/ACS3 ohne `ifam` Fläche), `legacy_ifam_marks_uniform_frames` (neu); `diag_golden.rs` `res_golden` (erweitert: einfarbiges Bild wie Charm, ACS5 ohne `ifam`, ACS4).
+
+## BUG-132 – Charm: Titel/Interpret/Album fehlen – behoben (t143-n14)
+
+**Status:** behoben in 0.14.3 (t143-n14).
+**Lösung:** `%UserTemplate1` = `%IF(%Title,%Title,%FileName)`, `%UserTemplate2` = `%Artist`, `%UserTemplate3` = `%Album` (skin-templates.md, Nachtrag 2026-12-31) [UNBESTÄTIGT], wie 4 und 5 auch in `TextFormat` von Bindungen.
+**Tests:** `title_b131.rs` `charm_user_templates_1_to_3` (neu: Notificator mit `TextFormat="%UserTemplate1"`, Zeilen mit `%UserTemplate2/3`).
+
+## BUG-133 – Charm: Wellenform-Fortschrittsleiste fehlt – Übergang (t143-n14)
+
+**Status:** teilweise – Fläche mit Fortschritt, ohne Wellenform; Ist-Werte erfragt (Rückfrage 568).
+**Befund:** `SeekBar` zeichnete nur sein `Skin` (dünne Linie); `Waveform.Color`/`Waveform.ColorProgress` wurden nie gelesen, `prvPlayingFileInfo.Waveform` gibt es nicht.
+**Übergang [UNBESTÄTIGT]:** Ein `SeekBar` mit Binding auf den Eingang `Waveform` zeichnet bei geladenem Titel (`prvPlayerState.State` ≠ 0) die Fläche in `Waveform.Color` und den Fortschritt ⌊p · W⌋ in `Waveform.ColorProgress` (innerhalb `Waveform.Offsets`), darüber wie bisher `Skin`/`SkinThumb`. Gestoppt bleibt es beim bisherigen Bild. Ob `mwSeekBarWaveform` bei uns sichtbar ist und was `SeekBarWaveformDisplayHelper` liefert, zeigt jetzt `jam-theme layout … --playing` (Bindungen und Provider mit Werten).
+**Tests:** `waveform_b133.rs` `waveform_seekbar_area_with_progress` (neu; Farben als Gruppe und flach).
+
+## BUG-129 Rest – `FindObject` auf Layout-Elemente anderer Formulare – behoben (t143-n14)
+
+**Status:** behoben in 0.14.3 (t143-n14).
+**Ursache:** Die Namen für `FindObject` über Fenstergrenzen kamen nur aus geladenen Formularen; `Set('Color.ID', …)` schrieb nur eine flache Eigenschaft, die Farbe des Elements blieb.
+**Lösung:** `skin_element_names` sammelt die Namen aller `item`/`control` aus allen Layout-Dokumenten des Skins (auch nicht geladene Formulare); `Set('Color'|'Color.Value'|'Color.ID', …)` ändert die Farbe des Elements (Verweis bzw. eigener Wert), auch über die geteilten Änderungen in anderen Fenstern.
+**Tests:** `themectl.rs` `find_object_sets_color_of_layout_elements_elsewhere` (neu; ohne die Änderung „Zugriff auf nil“).

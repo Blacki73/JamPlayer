@@ -4,6 +4,7 @@ Main | layout | 0,0,400,200 | ja | 84,44 | laTop 0
 Main/dmTop | LayoutContainer | 0,0,400,40 | ja | 24,40 | laTop 0 SizeMinimal 0,40
 Main/dmTop/dmDelete | Button | 183,3,34,34 | ja | 34,34 | PlaceInfo Anker - Ränder 0,0,0,0
 Main/dmWide | LayoutContainer | 0,40,300,160 | nein (AutoHide) | 300,0 | laLeft 1 SizeMinimal 300,0 AutoHide 500
+Main/dmWide/dmTitle | TextDisplayEx | 30,44,266,16 | nein (Eltern) | 200,16 | PlaceInfo Anker LOR Ränder 30,4,4,0 | Bindungen DisplayValue <- dmNotificator.Result = -
 Main/dmWide/dmWideButton | Button | 4,44,20,20 | nein (Eltern) | 20,20 | PlaceInfo Anker LO Ränder 4,4,0,0
 Main/dmCompact | LayoutContainer | 320,40,80,160 | ja | 80,0 | laRight 0 SizeMinimal 80,0 | Visibility dmWide.Visibility [NOT Value]
 Main/dmHidden | LayoutContainer | 0,0,0,0 | nein (Eigenschaft) | 0,10 | laBottom 0 SizeMinimal 0,10
@@ -12,12 +13,14 @@ Main/PanelSite | LayoutDockSite | 0,40,320,160 | ja | 4,4 | laClient 0
 Main/PanelSite/[Panel] | layout | 0,40,320,160 | ja | 4,4 | laTop 0
 Main/PanelSite/[Panel]/pnBody | LayoutContainer | 2,42,316,156 | ja | 0,0 | laClient 0 Ränder 2,2,2,2
 Main/PanelSite/[Panel]/pnBody/pnButton | Button | 290,46,24,24 | ja | 24,24 | PlaceInfo Anker OR Ränder 0,4,4,0
+Provider dmNotificator | StringOperatorConcatenatorNotificator | Value1 <- prvPlayingFileInfo.FileInfo TextFormat %UserTemplate1 = - | Result = -
 # Formular Main 600x200 (Mindestgröße 24x44), Skalierung 150 %, Ruhezustand, Uhr 2000 ms
 # Pfad | Klasse | x,y,B,H | sichtbar | min B,H (Steuerelemente: PlaceInfo-Größe) | Anordnung
 Main | layout | 0,0,600,200 (Gerät 0,0,900,300) | ja | 24,44 | laTop 0
 Main/dmTop | LayoutContainer | 0,0,600,40 (Gerät 0,0,900,60) | ja | 24,40 | laTop 0 SizeMinimal 0,40
 Main/dmTop/dmDelete | Button | 283,3,34,34 (Gerät 425,5,51,51) | ja | 34,34 | PlaceInfo Anker - Ränder 0,0,0,0
 Main/dmWide | LayoutContainer | 0,40,300,160 (Gerät 0,60,450,240) | ja | 300,0 | laLeft 1 SizeMinimal 300,0 AutoHide 500
+Main/dmWide/dmTitle | TextDisplayEx | 30,44,266,16 (Gerät 45,66,399,24) | ja | 200,16 | PlaceInfo Anker LOR Ränder 30,4,4,0 | Bindungen DisplayValue <- dmNotificator.Result = -
 Main/dmWide/dmWideButton | Button | 4,44,20,20 (Gerät 6,66,30,30) | ja | 20,20 | PlaceInfo Anker LO Ränder 4,4,0,0
 Main/dmCompact | LayoutContainer | 0,0,0,0 (Gerät 0,0,0,0) | nein (Bindung) | 80,0 | laRight 0 SizeMinimal 80,0 | Visibility dmWide.Visibility [NOT Value]
 Main/dmHidden | LayoutContainer | 0,0,0,0 (Gerät 0,0,0,0) | nein (Eigenschaft) | 0,10 | laBottom 0 SizeMinimal 0,10
@@ -26,3 +29,20 @@ Main/PanelSite | LayoutDockSite | 300,40,300,160 (Gerät 450,60,450,240) | ja | 
 Main/PanelSite/[Panel] | layout | 300,40,300,160 (Gerät 450,60,450,240) | ja | 4,4 | laTop 0
 Main/PanelSite/[Panel]/pnBody | LayoutContainer | 302,42,296,156 (Gerät 453,63,444,234) | ja | 0,0 | laClient 0 Ränder 2,2,2,2
 Main/PanelSite/[Panel]/pnBody/pnButton | Button | 570,46,24,24 (Gerät 855,69,36,36) | ja | 24,24 | PlaceInfo Anker OR Ränder 0,4,4,0
+Provider dmNotificator | StringOperatorConcatenatorNotificator | Value1 <- prvPlayingFileInfo.FileInfo TextFormat %UserTemplate1 = - | Result = -
+# Formular Main 600x200 (Mindestgröße 24x44), Skalierung 100 %, Wiedergabe (Testtitel, 1:00 von 4:00), Uhr 2000 ms
+# Pfad | Klasse | x,y,B,H | sichtbar | min B,H (Steuerelemente: PlaceInfo-Größe) | Anordnung
+Main | layout | 0,0,600,200 | ja | 24,44 | laTop 0
+Main/dmTop | LayoutContainer | 0,0,600,40 | ja | 24,40 | laTop 0 SizeMinimal 0,40
+Main/dmTop/dmDelete | Button | 283,3,34,34 | ja | 34,34 | PlaceInfo Anker - Ränder 0,0,0,0
+Main/dmWide | LayoutContainer | 0,40,300,160 | ja | 300,0 | laLeft 1 SizeMinimal 300,0 AutoHide 500
+Main/dmWide/dmTitle | TextDisplayEx | 30,44,266,16 | ja | 200,16 | PlaceInfo Anker LOR Ränder 30,4,4,0 | Bindungen DisplayValue <- dmNotificator.Result = „Morning Light“
+Main/dmWide/dmWideButton | Button | 4,44,20,20 | ja | 20,20 | PlaceInfo Anker LO Ränder 4,4,0,0
+Main/dmCompact | LayoutContainer | 0,0,0,0 | nein (Bindung) | 80,0 | laRight 0 SizeMinimal 80,0 | Visibility dmWide.Visibility [NOT Value]
+Main/dmHidden | LayoutContainer | 0,0,0,0 | nein (Eigenschaft) | 0,10 | laBottom 0 SizeMinimal 0,10
+Main/dmHidden/dmHiddenButton | Button | 0,0,0,0 | nein (Eltern) | 10,10 | PlaceInfo Anker LO Ränder 0,0,0,0
+Main/PanelSite | LayoutDockSite | 300,40,300,160 | ja | 4,4 | laClient 0
+Main/PanelSite/[Panel] | layout | 300,40,300,160 | ja | 4,4 | laTop 0
+Main/PanelSite/[Panel]/pnBody | LayoutContainer | 302,42,296,156 | ja | 0,0 | laClient 0 Ränder 2,2,2,2
+Main/PanelSite/[Panel]/pnBody/pnButton | Button | 570,46,24,24 | ja | 24,24 | PlaceInfo Anker OR Ränder 0,4,4,0
+Provider dmNotificator | StringOperatorConcatenatorNotificator | Value1 <- prvPlayingFileInfo.FileInfo TextFormat %UserTemplate1 = - | Result = „Morning Light“

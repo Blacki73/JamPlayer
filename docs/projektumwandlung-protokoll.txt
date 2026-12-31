@@ -6614,3 +6614,20 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             res_golden mit fram/ifam, layout_unknown_form_is_an_error,
             cli_layout_and_res_match_library), charm_b126.rs
             charm_fixed_navigation_height_is_free.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N14 (t143-n14 ab 45bf64b, skin-image-formats.md
+            v1.12, skin-templates.md Nachtrag, skin-kompatibilitaet.md v0.4 K9–K11, Antwort 567).
+            BUG-130: Farbfläche nur bei ifam X = Y (colour_area); umgewandelte ACS3/ACS4-Skins
+            ohne ifam bekommen es beim Entpacken (legacy_ifam), res zeigt „einfarbig“ und die
+            Umwandlung. BUG-132: %UserTemplate1–3 mit Vorgaben [UNBESTÄTIGT]. BUG-133: SeekBar
+            mit Binding auf Waveform zeichnet beim Abspielen Fläche und Fortschritt in
+            Waveform.Color/ColorProgress (Übergang, Rückfrage 568); layout --playing mit
+            Bindungen und Providern samt Werten. BUG-129 Rest: skin_element_names (alle
+            Layout-Dokumente), Set('Color.ID') ändert die Elementfarbe. Rückfragen 568, 569.
+            Version bleibt 0.14.3, keine neuen Systempakete.
+            Angepasste Tests: layout_v12.rs uniform_frame_fills_target (v1.12: ACS5 nur mit ifam
+            X = Y Fläche); diag_golden.rs layout_golden/res_golden (Golden-Dateien erweitert:
+            Bindungen, Provider, --playing, einfarbige Bilder; Muster mit Notificator); neu:
+            layout_v12.rs legacy_ifam_marks_uniform_frames, title_b131.rs
+            charm_user_templates_1_to_3, waveform_b133.rs waveform_seekbar_area_with_progress,
+            themectl.rs find_object_sets_color_of_layout_elements_elsewhere.

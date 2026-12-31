@@ -332,6 +332,61 @@ struct LazyImage {
     /// (`ui-scaling.md` §3.2); leer ohne Bildsatz.
     alts: Arc<[(u32, LazyImage)]>,
     dpi: u32,
+    /// BUG-130 (`skin-image-formats.md` §4.5 v1.12): Bild eines umgewandelten ACS3/ACS4-Skins;
+    /// fehlt `ifam`, wird es beim Entpacken wie von der Umwandlung ergänzt ([`legacy_ifam`]).
+    legacy: bool,
+}
+
+/// BUG-130 (`skin-image-formats.md` §4.5 v1.12): `ifam`, wie die Umwandlung von ACS3/ACS4 es
+/// schreibt – je Einzelbild X = Y = Farbe, wenn alle Pixel gleich sind (Farbe als ARGB ohne
+/// Vormultiplikation), sonst die Codes 2, 1 (X ≠ Y). So bleibt für ACS3/ACS4 die Pixelprüfung.
+pub fn legacy_ifam(img: &SkinImage) -> jam_skin_format::image::FrameColors {
+    let n = img.frame_count().max(1);
+    let entries = (0..n)
+        .map(|k| {
+            let colour = img.pixels.as_ref().and_then(|px| {
+                let fr = img.frame_rect(k)?;
+                let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
+                uniform_color(px.width, &px.data, src)
+            });
+            match colour {
+                Some([b, g, r, a]) => {
+                    // BGRA vormultipliziert → ARGB
+                    let un = |c: u8| {
+                        if a == 0 {
+                            0
+                        } else {
+                            ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255)
+                        }
+                    };
+                    let argb = (u32::from(a) << 24) | (un(r) << 16) | (un(g) << 8) | un(b);
+                    (argb, argb)
+                }
+                None => (2, 1),
+            }
+        })
+        .collect();
+    jam_skin_format::image::FrameColors {
+        a: 0,
+        b: n,
+        entries,
+    }
+}
+
+/// BUG-130 (`skin-image-formats.md` §4.5 v1.12): Einzelbild `k` als Farbfläche – alle Pixel
+/// gleich und `ifam` nennt für das Einzelbild X = Y. Ohne `ifam` (ACS5) oder mit X ≠ Y wird
+/// nach Streckmodus gezeichnet. Liefert die Farbe.
+fn colour_area(
+    img: &SkinImage,
+    k: u32,
+    px: &jam_skin_format::image::Pixels,
+    src: Rect,
+) -> Option<[u8; 4]> {
+    let (x, y) = *img.ifam.as_ref()?.entries.get(k as usize)?;
+    if x != y {
+        return None;
+    }
+    uniform_color(px.width, &px.data, src)
 }
 
 /// D3: Varianten je entpacktem Grundbild (Adresse → schwacher Verweis, dpi, Varianten). Der
@@ -406,6 +461,7 @@ impl LazyImage {
             late: LateWarnings::default(),
             alts: Arc::new([]),
             dpi: 96,
+            legacy: false,
         }
     }
 
@@ -414,7 +470,10 @@ impl LazyImage {
             .get_or_init(|| {
                 let data = self.data.as_ref()?;
                 match read_image(data) {
-                    Ok(i) => {
+                    Ok(mut i) => {
+                        if self.legacy && i.ifam.is_none() {
+                            i.ifam = Some(legacy_ifam(&i));
+                        }
                         let img = Arc::new(i);
                         register_variants(&img, self.dpi, &self.alts);
                         Some(img)
@@ -717,6 +776,37 @@ pub fn skin_window_forms(skin: &Skin) -> Vec<(String, String)> {
         })
         .map(|(n, m)| (n.to_owned(), m.to_owned()))
         .collect()
+}
+
+/// BUG-129 Rest (`skin-kompatibilitaet.md` K11): Namen aller Layout-Elemente (`item`) und
+/// Steuerelemente (`control`) in allen Layout-Dokumenten des Skins, klein geschrieben – auch
+/// von Formularen, die (noch) nicht geladen sind (`MusicLibraryWindow`, `PlaylistWindow`).
+/// `FindObject` findet sie damit über Fenstergrenzen; `Set` geht über die geteilten
+/// Änderungen an das Formular, das sie hat.
+pub fn skin_element_names(skin: &Skin) -> std::collections::HashSet<String> {
+    fn walk(e: &Element, out: &mut std::collections::HashSet<String>) {
+        if e.name == "item" || e.name == "control" {
+            if let Some(n) = e.get_attr("name").map(str::trim).filter(|n| !n.is_empty()) {
+                out.insert(n.to_ascii_lowercase());
+            }
+        }
+        for c in &e.children {
+            walk(c, out);
+        }
+    }
+    let mut out = std::collections::HashSet::new();
+    for r in skin
+        .resources
+        .iter()
+        .filter(|r| r.kind == ResourceKind::Layout)
+    {
+        if let Ok((_, doc)) = read_any(&r.data) {
+            for root in doc.roots.iter().filter(|e| e.name != "skin") {
+                walk(root, &mut out);
+            }
+        }
+    }
+    out
 }
 
 /// Ein in einen Dock-Bereich eingebettetes Formular (`skin-layout.md` §7.12).
@@ -2716,6 +2806,8 @@ impl Form {
                     .push(format!("Bildsatz „{reference}“ nicht lesbar")),
             }
         }
+        // BUG-130 (v1.12): umgewandelte ACS3/ACS4-Skins (Stufe gesetzt) behalten die Pixelprüfung
+        let legacy = skin.compatibility_mode.is_some();
         let lazy = |name: &str, late: &LateWarnings| {
             let r = index.resolve(skin, Some(ResourceKind::Image), name)?;
             [&b"ACLIMG32"[..], b"ASEIMG32", b"MySknImg"]
@@ -2728,6 +2820,7 @@ impl Form {
                     late: late.clone(),
                     alts: Arc::new([]),
                     dpi: 96,
+                    legacy,
                 })
         };
         let alts: Arc<[(u32, LazyImage)]> = others
@@ -2758,6 +2851,7 @@ impl Form {
                 late: self.late_warnings.clone(),
                 alts,
                 dpi: base_dpi,
+                legacy,
             },
         };
         shared.insert(key.clone(), (img.clone(), self.warnings[before..].to_vec()));
@@ -3630,6 +3724,9 @@ impl Form {
         if let Some(fw) = self.rating_frame_width(i) {
             self.render_rating(i, fw, s, clip);
         } else if is("Slider") || is("SliderMasked") || is("SeekBar") || is("CoverArtDisplay") {
+            if is("SeekBar") {
+                self.render_seek_waveform(i, s, clip);
+            }
             self.render_slider_or_cover(i, s, clip);
         } else if self.gauge_channel(i).is_some() {
             // Pegel (V3, Vorschlag, Rückfrage 205)
@@ -3889,6 +3986,78 @@ impl Form {
             b.target_pin.eq_ignore_ascii_case("Action")
                 && b.source.trim().eq_ignore_ascii_case("prvBalance")
         })
+    }
+
+    /// BUG-133 (`skin-kompatibilitaet.md` K10): Farbe `group.name` eines Objekts, z. B.
+    /// `Waveform.Color` – als Unterelement der Gruppe oder flach (`Waveform.Color` mit Wert bzw.
+    /// `Waveform.Color.Value`/`.ID`).
+    pub fn group_color(&self, i: usize, group: &str, name: &str) -> Option<u32> {
+        let props = &self.nodes[i].properties;
+        let eq = |e: &Element, n: &str| {
+            e.name == "property"
+                && e.get_attr("name")
+                    .is_some_and(|x| x.eq_ignore_ascii_case(n))
+        };
+        let dotted = format!("{group}.{name}");
+        let el = props::find(props, group)
+            .and_then(|g| g.children.iter().find(|c| eq(c, name)))
+            .or_else(|| props::find(props, &dotted))
+            .cloned()
+            .or_else(|| {
+                // flache Unterwerte → wie ein Element mit Unterwerten lesen
+                let mut e = Element::new("property").attr("name", name);
+                for sub in ["Value", "ID"] {
+                    if let Some(v) = props::value(props, &format!("{dotted}.{sub}")) {
+                        e = e.child(Element::new("property").attr("name", sub).attr("value", v));
+                    }
+                }
+                (!e.children.is_empty()).then_some(e)
+            })?;
+        let c = ColorRef::parse_property(&el, &mut Vec::new())?;
+        self.resources.resolve_color(&c)
+    }
+
+    /// BUG-133: `SeekBar` im Wellenform-Modus – Binding auf den Eingang `Waveform` und ein
+    /// Titel geladen (`prvPlayerState.State` ≠ 0).
+    pub fn seek_waveform_mode(&self, i: usize) -> bool {
+        let n = &self.nodes[i];
+        n.class.eq_ignore_ascii_case("SeekBar")
+            && n.bindings
+                .iter()
+                .any(|b| b.target_pin.eq_ignore_ascii_case("Waveform"))
+            && self
+                .pin_value("prvPlayerState", "State")
+                .is_some_and(|v| v.as_int() != 0)
+    }
+
+    /// BUG-133 (K10, Übergang [UNBESTÄTIGT]): Wellenform-Leiste ohne Wellenform-Daten wie die
+    /// Referenz vor dem Einlesen – Fläche in `Waveform.Color`, Fortschritt ⌊p · W⌋ in
+    /// `Waveform.ColorProgress`, innerhalb von `Waveform.Offsets` (l, o, r, u); das Bild
+    /// (`Skin`/`SkinThumb`) kommt wie sonst darüber.
+    fn render_seek_waveform(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        if !self.seek_waveform_mode(i) {
+            return;
+        }
+        let off = props::value(&self.nodes[i].properties, "Waveform.Offsets")
+            .or_else(|| {
+                props::find(&self.nodes[i].properties, "Waveform")
+                    .and_then(|g| {
+                        g.children
+                            .iter()
+                            .find(|c| c.get_attr("name") == Some("Offsets"))
+                    })
+                    .and_then(|e| e.get_attr("value"))
+            })
+            .and_then(props::parse_list::<4>)
+            .unwrap_or([0; 4]);
+        let r = shrink(self.nodes[i].rect, off);
+        if let Some(c) = self.group_color(i, "Waveform", "Color") {
+            s.fill_rect(r, Pargb::from_argb(c), clip);
+        }
+        if let Some(c) = self.group_color(i, "Waveform", "ColorProgress") {
+            let w = (self.slider_position(i) * f64::from(r.w)).floor() as i32;
+            s.fill_rect(Rect::new(r.x, r.y, w, r.h), Pargb::from_argb(c), clip);
+        }
     }
 
     /// Senkrechter `Slider`: `Orientation` = oVertical bzw. ohne Angabe W < H
@@ -4732,9 +4901,9 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         return;
     };
     let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
-    // `skin-image-formats.md` §4.5 v1.5: einfarbiges Einzelbild → Farbfläche über das ganze
-    // Zielrechteck, unabhängig von Streckmodus und Rändern
-    if let Some(c) = uniform_color(px.width, &px.data, src) {
+    // `skin-image-formats.md` §4.5 v1.5/v1.12: einfarbiges Einzelbild mit `ifam` X = Y →
+    // Farbfläche über das ganze Zielrechteck, unabhängig von Streckmodus und Rändern
+    if let Some(c) = colour_area(img, k, px, src) {
         s.fill_rect(dst, Pargb(c), clip);
         return;
     }
@@ -4812,7 +4981,7 @@ pub enum FillAxis {
 /// N13: Zeichenweg eines Einzelbilds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawMethod {
-    /// einfarbig → Farbfläche über das ganze Ziel (§4.5 v1.5)
+    /// einfarbig mit `ifam` X = Y → Farbfläche über das ganze Ziel (§4.5 v1.5/v1.12)
     Color,
     /// Tile Areas
     TileAreas,
@@ -4826,6 +4995,8 @@ pub enum DrawMethod {
 /// und eine Zielgröße (ohne Skalierung).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DrawRule {
+    /// Alle Pixel des Einzelbilds gleich (einfarbig).
+    pub uniform: bool,
     /// Alle Zeilen des Einzelbilds gleich.
     pub rows_equal: bool,
     /// Alle Spalten des Einzelbilds gleich.
@@ -4845,8 +5016,10 @@ pub fn draw_rule(img: &SkinImage, frame: u32, dst: (i32, i32)) -> Option<DrawRul
     let k = if frame < img.frame_count() { frame } else { 0 };
     let fr = img.frame_rect(k)?;
     let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
-    if uniform_color(px.width, &px.data, src).is_some() {
+    let uniform = uniform_color(px.width, &px.data, src).is_some();
+    if colour_area(img, k, px, src).is_some() {
         return Some(DrawRule {
+            uniform,
             rows_equal: true,
             cols_equal: true,
             equal_rule: false,
@@ -4854,7 +5027,10 @@ pub fn draw_rule(img: &SkinImage, frame: u32, dst: (i32, i32)) -> Option<DrawRul
             method: DrawMethod::Color,
         });
     }
-    Some(frame_rule(img, px, src, dst))
+    Some(DrawRule {
+        uniform,
+        ..frame_rule(img, px, src, dst)
+    })
 }
 
 /// Regel für ein nicht einfarbiges Einzelbild `src` (§3 v1.9/v1.11).
@@ -4899,6 +5075,7 @@ fn frame_rule(
         DrawMethod::Whole(mode)
     };
     DrawRule {
+        uniform: false,
         rows_equal,
         cols_equal,
         equal_rule,
@@ -4928,7 +5105,7 @@ fn draw_variant(
         return false;
     };
     let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
-    if let Some(c) = uniform_color(px.width, &px.data, src) {
+    if let Some(c) = colour_area(v, k, px, src) {
         s.fill_rect(dst, Pargb(c), clip);
         return true;
     }

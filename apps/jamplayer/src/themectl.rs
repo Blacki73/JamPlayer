@@ -130,6 +130,15 @@ begin
   FindObject('Bg').Set('Visible', False);
 end;";
 
+    /// BUG-129 Rest (K11): Farben von Layout-Elementen anderer Formulare – geladen (`OptBox`
+    /// im Fenster `opt`) und nicht geladen (`LooseBox` im Formular `loose` ohne Fenster).
+    const TOOLBAR_SCRIPT: &str = "
+procedure Execute(Sender, Arguments: TComponent);
+begin
+  FindObject('OptBox').Set('Color.ID', 'Test.Color.Mark');
+  FindObject('LooseBox').Set('Color.ID', 'Test.Color.Mark');
+end;";
+
     fn prop(name: &str, value: &str) -> Element {
         Element::new("property")
             .attr("name", name)
@@ -256,6 +265,12 @@ end;";
                 &[("Script", "sAppearance")],
                 vec![],
             ),
+            provider(
+                "ToolbarColorer",
+                "ScriptableEventHandler",
+                &[("Script", "sToolbars")],
+                vec![],
+            ),
             theme_menu(),
         ];
         let schema = Element::new("skin")
@@ -309,7 +324,18 @@ end;";
                     .child(active_mark()),
             );
         let mut s = Skin::new(None);
-        for (name, d) in [("Schema", schema), (MAIN_FORM, main), ("opt", opt_form())] {
+        // BUG-129 Rest: Formular ohne Eintrag in `forms` (wird nie geladen)
+        let loose = Element::new("layout").child(Element::new("items").child(container(
+            "LooseBox",
+            "LayoutContainer",
+            vec![prop("Alignment", "laClient")],
+        )));
+        for (name, d) in [
+            ("Schema", schema),
+            (MAIN_FORM, main),
+            ("opt", opt_form()),
+            ("loose", loose),
+        ] {
             s.resources.push(Resource {
                 kind: ResourceKind::Layout,
                 name: name.into(),
@@ -325,6 +351,11 @@ end;";
             kind: ResourceKind::Script,
             name: "sAppearance".into(),
             data: write_fsxml(&source::compile(APPEARANCE_SCRIPT).unwrap()).unwrap(),
+        });
+        s.resources.push(Resource {
+            kind: ResourceKind::Script,
+            name: "sToolbars".into(),
+            data: write_fsxml(&source::compile(TOOLBAR_SCRIPT).unwrap()).unwrap(),
         });
         s
     }
@@ -384,7 +415,15 @@ end;";
                 "opt",
                 "Visible",
             )))
-            .child(Element::new("items").child(opt_scroll()))
+            .child(Element::new("items").child(opt_scroll()).child(container(
+                "OptBox",
+                "LayoutContainer",
+                vec![
+                    prop("Alignment", "laBottom"),
+                    prop("SizeMinimal", "0,0"),
+                    nested("Color", vec![prop("ID", "Test.Color.Bg")]),
+                ],
+            )))
     }
 
     fn container(name: &str, class: &str, props: Vec<Element>) -> Element {
@@ -990,6 +1029,42 @@ end;";
         assert!(
             !w.forms.custom[k].form.find("OptBg").unwrap().visible,
             "Element im anderen Fenster gesetzt"
+        );
+    }
+
+    /// BUG-129 Rest (`skin-kompatibilitaet.md` K11): `FindObject` findet auch Layout-Elemente
+    /// (`LayoutContainer`) anderer Formulare – eines anderen Fensters (`OptBox`) und eines
+    /// nicht geladenen Formulars (`LooseBox`) – und `Set('Color.ID', …)` färbt sie um; keine
+    /// Laufzeitfehler.
+    #[test]
+    fn find_object_sets_color_of_layout_elements_elsewhere() {
+        use jam_skin_engine::script::Value;
+        let skin = theme_skin();
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(std::path::Path::new("/nirgends/Farben.jamps"), None);
+        w.render((100, 60));
+        let k = w.skin_window_index("opt").unwrap();
+        let idx = |f: &jam_skin_engine::Form| {
+            f.nodes()
+                .iter()
+                .position(|n| n.name.as_deref() == Some("OptBox"))
+                .unwrap()
+        };
+        let opt = &w.forms.custom[k].form;
+        assert_eq!(opt.color_of(idx(opt)), Some(LIGHT));
+        w.form
+            .run_event_handler("ToolbarColorer", Value::Nil, Value::Nil)
+            .unwrap();
+        assert!(
+            w.form.take_script_errors().is_empty(),
+            "kein „Zugriff auf nil“"
+        );
+        w.update();
+        let opt = &w.forms.custom[k].form;
+        assert_eq!(
+            opt.color_of(idx(opt)),
+            Some(MARK),
+            "Color.ID im anderen Fenster"
         );
     }
 }

@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use jam_skin_format::Skin;
-use jam_tools::diag::{layout_report, res_report};
+use jam_tools::diag::{layout_report, layout_report_with, res_report};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -42,6 +42,60 @@ fn with_frame_chunks(mut skin: Skin) -> Skin {
     skin
 }
 
+/// Einfarbiges Bild „Btn.Uni“ (2 Einzelbilder je 13×3 untereinander, Center) wie Charm
+/// `Skin.Button.Delete.AccentResource`; `ifam` nach Wahl.
+fn uniform_resource(ifam: Option<Vec<(u32, u32)>>) -> jam_skin_format::Resource {
+    use jam_skin_format::image::*;
+    // #DCFCFCFC vormultipliziert (BGRA)
+    let c = (0xFC * 0xDC + 127) / 255;
+    let data: Vec<u8> = (0..13 * 6)
+        .flat_map(|_| [c as u8, c as u8, c as u8, 0xDC])
+        .collect();
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: 13,
+            height: 6,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Vertical,
+            frame_count: 2,
+            ..Layout::default()
+        }),
+        draw: Some(Draw {
+            flags: DrawFlags(1),
+            stretch: StretchMode::Center,
+        }),
+        fram: None,
+        ifam: ifam.map(|entries| FrameColors {
+            a: 0,
+            b: entries.len() as u32,
+            entries,
+        }),
+        xdpi: Some(96),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    jam_skin_format::Resource {
+        kind: jam_skin_format::ResourceKind::Image,
+        name: "Btn.Uni".into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+fn with_uniform_image(mut skin: Skin) -> Skin {
+    skin.resources.push(uniform_resource(Some(vec![
+        (0xDCFC_FCFC, 0xFFFF_FFFF),
+        (0xDCFC_FCFC, 0xDCFC_FCFC),
+    ])));
+    skin
+}
+
 fn check(name: &str, actual: &str) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
@@ -70,7 +124,14 @@ fn layout_golden() {
     let mut out = layout_report(&skin, "Main", None, 100).unwrap();
     // breiter: AutoHide greift nicht mehr, die Bindung blendet dmCompact aus; Gerätepixel
     out.push_str(&layout_report(&skin, "Main", Some((600, 200)), 150).unwrap());
+    // N14 (`--playing`): Testtitel spielt; Bindungen und Provider mit Werten
+    let playing = layout_report_with(&skin, "Main", Some((600, 200)), 100, true).unwrap();
+    out.push_str(&playing);
     check("diag_layout.txt", &out);
+    assert!(playing.contains("Wiedergabe (Testtitel"));
+    assert!(playing.contains("Provider dmNotificator | StringOperatorConcatenatorNotificator |"));
+    assert!(playing.contains("Result = „Morning Light“"), "{playing}");
+    assert!(playing.contains("| Bindungen DisplayValue <- dmNotificator.Result = „Morning Light“"));
     // Gründe der Sichtbarkeit wie verlangt
     assert!(out.contains("Main/dmWide | LayoutContainer | 0,40,300,160 | nein (AutoHide)"));
     assert!(out.contains("Main/dmWide/dmWideButton | Button | 4,44,20,20 | nein (Eltern)"));
@@ -89,7 +150,26 @@ fn res_golden() {
     let skin = with_frame_chunks(skin);
     let ifam = res_report(&skin, "Skin.Button.Delete", Some((34, 34))).unwrap();
     out.push_str(&ifam);
+    // N14 (BUG-130, v1.12): einfarbige Einzelbilder – Farbfläche nur mit ifam X = Y; ohne
+    // ifam bei ACS5 nach Streckmodus, bei umgewandelten ACS4-Skins wie von der Umwandlung
+    let mut skin = with_uniform_image(skin);
+    let uni = res_report(&skin, "Btn.Uni", Some((34, 34))).unwrap();
+    out.push_str(&uni);
+    skin.resources.retain(|r| r.name != "Btn.Uni");
+    skin.resources.push(uniform_resource(None));
+    let acs5 = res_report(&skin, "Btn.Uni", Some((34, 34))).unwrap();
+    skin.compatibility_mode = Some(4);
+    let acs4 = res_report(&skin, "Btn.Uni", Some((34, 34))).unwrap();
+    out.push_str(&acs5);
+    out.push_str(&acs4);
     check("diag_res.txt", &out);
+    assert!(uni.contains("Einzelbild 0 | 0,0,13,3 | einfarbig ja"));
+    assert!(uni.contains("Ziel 34x34: ganzes Einzelbild (Center) | ifam X #DCFCFCFC Y #FFFFFFFF"));
+    assert!(uni
+        .contains("Ziel 34x34: Farbfläche (einfarbig, ifam X = Y) | ifam X #DCFCFCFC Y #DCFCFCFC"));
+    assert!(!acs5.contains("Farbfläche"));
+    assert!(acs4.contains("Umwandlung | Stufe 4"));
+    assert!(acs4.contains("Farbfläche (einfarbig, ifam X = Y)"));
     assert!(ifam.contains("| fram A 1 B 0 (2 Werte) | ifam A 0 B 2 (2 Paare)"));
     assert!(ifam.contains("| fram 2 | ifam X #FFF5622D Y #FFF5622D"));
     assert!(ifam.contains("| fram 1 | ifam X Code 1 Y Code 2"));

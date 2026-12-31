@@ -52,18 +52,24 @@ fn link(source: &str, pin: &str, target: &str) -> Element {
 }
 
 fn skin() -> Skin {
+    skin_with(
+        "%IF(%Title,%Title,%FileName)",
+        "%UserTemplate4",
+        "%UserTemplate5",
+    )
+}
+
+/// `title`: `TextFormat` der Notificator-Bindung; `line2`/`line3`: Vorlagen der Zeilen 2 und 3.
+fn skin_with(title: &str, line2: &str, line3: &str) -> Skin {
     let notificator = Element::new("provider")
         .attr("name", "Notificator")
         .attr("class", "StringOperatorConcatenatorNotificator")
         .child(
             Element::new("properties")
                 .child(prop("Expression", "%TextValue1"))
-                .child(
-                    Element::new("property").attr("name", "Bindings").child(
-                        link("prvPlayingFileInfo", "FileInfo", "Value1")
-                            .attr("TextFormat", "%IF(%Title,%Title,%FileName)"),
-                    ),
-                ),
+                .child(Element::new("property").attr("name", "Bindings").child(
+                    link("prvPlayingFileInfo", "FileInfo", "Value1").attr("TextFormat", title),
+                )),
         );
     let controls = Element::new("controls")
         .child(display(
@@ -76,14 +82,14 @@ fn skin() -> Skin {
         .child(display(
             "Line2",
             300,
-            Some("%UserTemplate4"),
+            Some(line2),
             link("prvPlayingFileInfo", "FileInfo", "DisplayValue"),
             vec![],
         ))
         .child(display(
             "Line3",
             40,
-            Some("%UserTemplate5"),
+            Some(line3),
             link("prvPlayingFileInfo", "FileInfo", "DisplayValue"),
             vec![prop("Layout", "Marquee")],
         ))
@@ -180,4 +186,25 @@ fn m5_title_lines() {
         .unwrap();
     assert_eq!(f.running_text(k).as_deref(), Some(l3.as_str()));
     assert!(f.has_running_text());
+}
+
+/// BUG-132 (skin-kompatibilitaet.md K9, skin-templates.md Nachtrag): Charm – Titel über
+/// `Notificator1` mit `TextFormat="%UserTemplate1"` (Marquee), Interpret `%UserTemplate2`,
+/// Album `%UserTemplate3` [Vorgaben UNBESTÄTIGT].
+#[test]
+fn charm_user_templates_1_to_3() {
+    let mut f = Form::load(
+        &skin_with("%UserTemplate1", "%UserTemplate2", "%UserTemplate3"),
+        "Main",
+    )
+    .unwrap();
+    f.set_pin_source(pins(Some("Morning Light")));
+    f.layout((300, 80));
+    assert_eq!(text(&f, "Title"), "Morning Light");
+    assert_eq!(text(&f, "Line2"), "Jam Test Band");
+    assert_eq!(text(&f, "Line3"), "First Album");
+    // ohne Titel: Dateiname (Vorgabe von %UserTemplate1)
+    f.set_pin_source(pins(None));
+    f.layout((300, 80));
+    assert_eq!(text(&f, "Title"), "01 First");
 }
