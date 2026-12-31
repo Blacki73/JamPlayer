@@ -5,7 +5,7 @@
 use jam_render::{Rect, Surface};
 use jam_skin_format::xml::Element;
 
-use super::{draw_skin_image, Form};
+use super::Form;
 use crate::props;
 use crate::resources::{FontSpec, TextureRef};
 use crate::text::{self, HAlign, TextLayout, VAlign};
@@ -332,13 +332,8 @@ impl Form {
                 continue;
             }
             if let Some(img) = img {
-                match tex.as_ref().and_then(|x| self.tint_color(x)) {
-                    Some((mode, color)) => {
-                        let tinted = super::tint_image(img, mode, color);
-                        draw_skin_image(s, &tinted, t.frame, t.rect, &c);
-                    }
-                    None => draw_skin_image(s, img, t.frame, t.rect, &c),
-                }
+                let tint = tex.as_ref().and_then(|x| self.tint_color(x));
+                super::draw_skin_image_tinted(s, img, tint, t.frame, t.rect, &c);
             }
             if !self.text_enabled {
                 continue;

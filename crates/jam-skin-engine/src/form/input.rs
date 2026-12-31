@@ -149,8 +149,8 @@ impl Form {
 
     /// Oberstes sichtbares Steuerelement (`control`) unter (`x`, `y`), über alle eingebetteten
     /// Formulare (`ui-behaviour.md` §2.1): Zeichenreihenfolge wie [`Form::render`], das zuletzt
-    /// gezeichnete gewinnt; getroffen wird das Rechteck (beschnitten wie beim Zeichnen).
-    /// Durchsichtige Pixel und `HitTestMask` zählen nicht [UNBESTÄTIGT].
+    /// gezeichnete gewinnt; getroffen wird das Rechteck (beschnitten wie beim Zeichnen), bei
+    /// `HitTestMode` 2 nur dort, wo das Bild nicht durchsichtig ist, bei 1 nie (BUG-118).
     pub fn hit_test(&self, x: i32, y: i32) -> Option<HitTarget> {
         let mut best = None;
         let clip = self.nodes.first().map(|n| n.rect).unwrap_or_default();
@@ -202,7 +202,7 @@ impl Form {
         if !n.visible || clip.is_empty() {
             return;
         }
-        if n.rect.intersect(clip).contains(x, y) {
+        if n.rect.intersect(clip).contains(x, y) && self.takes_mouse_at(i, x, y) {
             *best = Some(HitTarget {
                 forms: path.clone(),
                 node: i,
@@ -214,6 +214,38 @@ impl Form {
         }
         for c in self.by_zorder(&n.items) {
             self.hit_backgrounds(c, &cc, x, y, path, best);
+        }
+    }
+
+    /// BUG-118 (`skin-resources.md` Nachtrag 2026-12-31): Nimmt Element `i` die Maus bei
+    /// (`x`, `y`) an? `HitTestMode` an der Ressourcen-Referenz bzw. am Verzeichniseintrag
+    /// (`Skin`/`Texture`): 1 = nie (durchlassen), 2 = nur wo sein gezeichnetes Bild nicht
+    /// durchsichtig ist (Alpha > 0; `HitTestMask` 0 = Alphakanal des Bildes selbst
+    /// [UNBESTÄTIGT, andere Masken wie 0]), sonst (0, fehlend) im ganzen Rechteck.
+    fn takes_mouse_at(&self, i: usize, x: i32, y: i32) -> bool {
+        let Some(tex) = self.texture_of(i) else {
+            return true;
+        };
+        match tex
+            .attr("HitTestMode")
+            .and_then(|v| v.trim().parse::<i32>().ok())
+        {
+            Some(1) => false,
+            Some(2) => {
+                let Some(img) = self.image_named(&tex.image) else {
+                    return false;
+                };
+                // das Bild so gezeichnet, dass (x, y) auf den einzigen Pixel fällt
+                let r = self.nodes[i].rect;
+                let Some(mut s) = jam_render::Surface::new(1, 1) else {
+                    return true;
+                };
+                let frame = self.image_frame(i, img);
+                let dst = Rect::new(r.x - x, r.y - y, r.w, r.h);
+                super::draw_skin_image(&mut s, img, frame, dst, &Rect::new(0, 0, 1, 1));
+                s.pixel(0, 0).is_some_and(|p| p[3] > 0)
+            }
+            _ => true,
         }
     }
 
@@ -505,10 +537,47 @@ impl Form {
                             return r;
                         }
                     }
+                    // BUG-122 (M5 Cover → `VisualizationFrame.Visible` → `ContextMenu`):
+                    // `<Formular>.Visible` als Kontextmenü schaltet das Fenster um, kein Menü
+                    // BUG-134: auch an den Eltern des getroffenen Elements (M5 `ROUNDED`/`CIRCLE`:
+                    // die Bindung steht am Panel, getroffen wird ein Kind darüber), außer das
+                    // getroffene Element ist ein Knopf mit eigenem Menü
+                    let toggle_of = |k: usize| {
+                        f.nodes[k].bindings.iter().find_map(|b| {
+                            (b.target_pin.eq_ignore_ascii_case("ContextMenu")
+                                && (b.source_pin.trim().eq_ignore_ascii_case("Visible")
+                                    || b.source_pin.trim().eq_ignore_ascii_case("Visibility")))
+                            .then(|| format!("{}.Visible", b.source.trim()))
+                        })
+                    };
+                    let own_menu = is_button(&f.nodes[t.node])
+                        && f.nodes[t.node].available
+                        && (f.custom_menu_of(t.node).is_some() || f.has_action_binding(t.node));
+                    let mut toggle = toggle_of(t.node);
+                    let mut up = f.nodes[t.node].parent;
+                    while toggle.is_none() && !own_menu {
+                        let Some(k) = up else { break };
+                        toggle = toggle_of(k);
+                        up = f.nodes[k].parent;
+                    }
+                    if let Some(a) = toggle {
+                        f.execute_action(&a);
+                        r.acted = true;
+                        return r;
+                    }
                     let n = &f.nodes[t.node];
-                    if is_button(n) && n.available && f.has_action_binding(t.node) {
+                    // Antwort 548: Knopf an `<CustomContextMenu>.ContextMenu` – dessen Menü
+                    // ist das Kontextmenü des Knopfs (auch mit eigener `Action`)
+                    let custom = f.custom_menu_of(t.node);
+                    if is_button(n)
+                        && n.available
+                        && (custom.is_some() || f.has_action_binding(t.node))
+                    {
                         if let Some(req) = f.button_menu(t.node) {
                             r.menu = Some(req);
+                            if let Some(name) = custom {
+                                self.note_custom_menu(&t.forms, name);
+                            }
                             return r;
                         }
                     }
@@ -536,18 +605,20 @@ impl Form {
         // Schnellsuche (V4): Druck ins Suchfeld setzt den Eingabefokus, Druck anderswohin
         // nimmt ihn (außer auf den Knopf zum Leeren)
         let hit = self.hit_test(x, y);
+        // BUG-119: Fokus auf die Liste des getroffenen Felds
         let (on_search, on_cancel) = hit
             .as_ref()
             .and_then(|t| {
                 let f = self.target_form(&t.forms)?;
                 Some((
-                    f.is_search_edit(t.node) && f.nodes[t.node].available,
+                    (f.is_search_edit(t.node) && f.nodes[t.node].available)
+                        .then(|| f.search_target_of(t.node)),
                     f.has_search_cancel_action(t.node),
                 ))
             })
-            .unwrap_or((false, false));
+            .unwrap_or((None, false));
         if !on_cancel {
-            r.redraw |= self.set_search_focus(on_search);
+            r.redraw |= self.focus_search_field(on_search);
         }
         // Tastaturfokus eines `LayoutScrollView` (W4): Klick hinein oder auf seine Leiste
         self.input.scroll_focus = self.scroll_view_target(hit.as_ref(), x, y);
@@ -557,6 +628,15 @@ impl Form {
             r.window_drag_started = true;
             return r;
         };
+        // BUG-127: Verweis in einer Textanzeige mit BB-Codes (`HitTestByText`)
+        if let Some(f) = self.target_form_mut(&t.forms) {
+            if let Some(link) = f.hyperlink_at(t.node, x, y) {
+                r.acted = f.hyperlink_click(t.node, &link);
+                r.redraw = true;
+                self.input.press = Press::Ignored;
+                return r;
+            }
+        }
         let Some(n) = self.target_node(&t) else {
             return r;
         };
@@ -711,15 +791,23 @@ impl Form {
                 let over = self.hit_test(x, y).as_ref() == Some(&t);
                 if over {
                     self.set_look(&t, MouseLook::Hover);
-                    let mut cancel = false;
+                    let mut cancel = None;
+                    let mut custom = None;
                     if let Some(f) = self.target_form_mut(&t.forms) {
-                        cancel = f.nodes[t.node].available && f.has_search_cancel_action(t.node);
+                        cancel = f
+                            .search_cancel_target(t.node)
+                            .filter(|_| f.nodes[t.node].available);
                         // Knopf mit `PopupMenu` ohne Aktion: Menü unter dem Knopf (U3)
                         // F6a: an `<Provider>.ContextMenu` gebunden (Lesezeichen) ebenso
-                        let ctx = f.context_menu_of(t.node).is_some();
+                        // Antwort 548: das Menü eines `CustomContextMenu` öffnet der
+                        // Linksklick nur, wenn der Knopf keine eigene `Action` hat
+                        let own = f.custom_menu_of(t.node);
+                        let action = f.has_action_binding(t.node);
+                        let ctx = f.context_menu_of(t.node).is_some() && !(own.is_some() && action);
                         match f.button_menu(t.node) {
-                            Some(req) if ctx || !f.has_action_binding(t.node) => {
+                            Some(req) if ctx || !action => {
                                 r.menu = Some(req);
+                                custom = own;
                                 if let Some(name) = f.nodes[t.node].name.clone() {
                                     if let Err(e) = f.run_element_event(&name, "Click", Vec::new())
                                     {
@@ -750,9 +838,12 @@ impl Form {
                             }
                         }
                     }
-                    if cancel {
-                        // `<SearchEdit>.Cancel`: Feld leeren (V4)
-                        self.set_search_text("", 0);
+                    if let Some(st) = cancel {
+                        // `<SearchEdit>.Cancel`: Feld leeren (V4), nur das eigene (BUG-119)
+                        self.set_search_text_for(st, "", 0);
+                    }
+                    if let Some(name) = custom {
+                        self.note_custom_menu(&t.forms, name);
                     }
                 } else {
                     self.set_look(&t, MouseLook::Normal);

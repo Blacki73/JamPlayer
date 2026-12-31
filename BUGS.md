@@ -1189,3 +1189,515 @@ Vorlage:
 
 - **W-5 JAM Dark:** Spaltenköpfe der Bibliothek noch etwas mehr Innenabstand (Prüfliste 0.14.2; nach W-4 +5 px „ok, aber gerne noch etwas mehr padding“).
   **Umsetzung (0.14.2, t142-n3):** 10 px höher als in 0.14.1 (Inhaltsabstand oben und unten je 5 px), Text 8 px vom linken und rechten Rand (`content="8,5,8,5"`, `theme-jamdark.md` v0.6, `make themes-gen`). Test: `winvis.rs` `jamdark_library_header_taller` (angepasst: +10 px, Abstände je dpi-Variante).
+
+## BUG-106 – Playlist: „Sortieren nach Album“ zeigt in den Gruppenüberschriften den Ordnernamen
+
+**Gemeldet:** nach 0.14.2 (Projektinhaber). Erwartet: Nach dem Sortieren nach Album tragen die Gruppenüberschriften den Albumnamen (aus den Tags), nicht den Ordnernamen.
+**Status:** behoben in 0.14.3 (t143-n1).
+**Ursache:** Die Gruppen bildeten sich immer aus dem Ordner (`%FileDir`); nach Album gruppierte nur die Playlist „Podcasts“.
+**Lösung:** „Sortieren nach Album“ setzt an der Playlist `group_by_album` (Gruppen nach Album aus den Tags, Einträge ohne Album weiter nach Ordner); eine andere Sortierung oder Mischen kehrt zu den Ordnern zurück, Umkehren behält die Art. Die Einstellung wird mit der Sitzung gespeichert (`group_by_album`, ältere Versionen übergehen das Feld).
+**Tests:** `skinwin.rs` `sort_by_album_groups_by_album`; `jam-session` `state.rs` (Rundweg mit `group_by_album`).
+
+## BUG-107 – M5: Hervorhebung beim Überfahren in der Musikbibliothek weiß auf weiß
+
+**Gemeldet:** nach 0.14.2. Beim Überfahren einer Zeile in der Bibliothek (Tabelle/Baum) sind Hintergrund und Text weiß; der Text ist unlesbar. Verdacht [UNBESTÄTIGT]: Hot-Zustand nimmt Textfarbe bzw. Hintergrund aus falscher Quelle (z. B. Auswahlfarbe statt Hot-Farbe der Liste, oder Schrift „Hot“ fehlt → weiß).
+**Status:** behoben in 0.14.3 (t143-n1, nach Antwort 545 überarbeitet in t143-n2).
+**Ursache:** JamPlayer zeichnet für die Zeile unter der Maus keinen eigenen Hintergrund (keine Spec beschreibt einen), nahm aber seit S10 (BUG-065) die Textfarbe `RowColorHoveredText` der Stilgruppe. Diese Farbe ist für den Hot-Hintergrund des Skins gedacht; auf dem normalen Listenhintergrund ist sie in M5 weiß auf weiß, in Messa dunkelgrau auf dunkelgrau.
+**Lösung (t143-n1, Übergang):** normale Zeilenfarbe und eine eigene Fläche mit Deckkraft 0x28.
+**Lösung (t143-n2, Antwort 545):** Ursache laut Spec-Team: M5 und Messa verweisen bei `RowColorHovered` und `RowColorHoveredText` auf `Skin.Color.None` (Value 0, durchsichtig); die durchsichtige Farbe wurde als echte Textfarbe genommen. Jetzt: `RowColorHovered` wird nach Zeilen-/Wechselfarbe und vor Auswahl/Fokus gezeichnet, `RowColorHoveredText` gilt als Textfarbe – beide nur mit Alpha > 0, sonst normale Textfarbe ohne Fläche. Die eigene Fläche 0x28 entfällt. Regel in `skin-list-controls.md` §3.1 nachgetragen. Die Playlist hat keine `RowColor*`-Eigenschaften und keinen Hover-Zustand; sie braucht die Regel nicht (Rückfrage 547).
+**Tests:** `list_controls.rs` `library_rows_use_row_text_colors` (angepasst: Farben gesetzt → Hintergrund und Text unter der Maus), neu `library_hover_with_transparent_colors_draws_nothing`.
+
+## BUG-108 – Messa: Hervorhebung beim Überfahren in der Musikbibliothek dunkelgrau auf dunkelgrau
+
+**Gemeldet:** nach 0.14.2. Wie BUG-107, dunkle Farben. Vermutlich dieselbe Ursache.
+**Status:** behoben in 0.14.3 (t143-n1), gemeinsam mit BUG-107 (dieselbe Ursache).
+
+## BUG-109 – Eingabefeld mit Dateidialog: Fenster ändert Größe, Fensterknöpfe tot
+
+**Gemeldet:** nach 0.14.2. Klick auf ein Eingabefeld, das einen Ordner-/Dateidialog öffnet (z. B. Einstellungen › Zielordner für Radioaufnahmen): Das Fenster ändert seine Größe, die Fensterknöpfe (Schließen usw.) reagieren danach nicht mehr; schließen nur noch mit Esc. Projektinhaber: Wayland, 4K/130 %.
+**Status:** abgesichert in 0.14.3 (t143-n1), nicht nachgestellt; Bestätigung am echten System offen (Rückfrage 546).
+**Befund:** Unter weston (X11-Backend in Xvfb, Eingaben per XTEST) mit Ausgabefaktor 2 (Skalierung automatisch und 130 %) und Faktor 1 mit 130 %: Einstellungen › Aufnahme › Zielordner öffnet die Auswahl (im Container ohne Portal und zenity die Meldung „Keine Dateiauswahl“), der Dialog behält seine Puffergröße, „Schließen“ wirkt. Ein Mechanismus passt zum Bild: Dialoge fester Größe (Einstellungen, Konverter, Radio, Planer, Podcasts, intelligente Playlist, Info) werten die Maus nach ihrer festen Größe aus, gezeichnet wurde aber in der Größe, die der Compositor vorgab. Setzt der Compositor die Größe beim Öffnen bzw. Schließen des (modalen) Portal-Dialogs um, liegen die gezeichneten Knöpfe woanders als ihre Klickflächen; Esc wirkt weiter.
+**Lösung:** Die Fensterschicht zeichnet weitere Fenster in den Grenzen ihrer Mindest-/Höchstgröße (wie das Hauptfenster) und erbittet bei einem Fenster fester Größe die eigene Größe erneut, wenn der Compositor eine andere setzt (`fixed_size_mismatch`).
+**Tests:** `jam-render` `fixed_dialogs_keep_their_size`; `wayland.rs` `wayland_settings_folder_field_keeps_dialog_usable` (weston, Faktor 2 automatisch/130 %, Faktor 1/130 %).
+
+## BUG-110 – Skin-Editor: Klickbereiche der Vorschau passen nach Zoomwechsel nicht mehr
+
+**Gemeldet:** nach 0.14.2. Seit der Skalierung (BUG-088): Beim ersten Start steht die Vorschau auf 130 %, Rahmen passen und sind bearbeitbar. Nach einem Wechsel der Zoomstufe kommt man nicht mehr auf 130 % zurück, und bei keiner Zoomstufe passen Rahmen bzw. Klickbereiche noch zu den Elementen; Elemente lassen sich nicht mehr auswählen/verändern. Verdacht [UNBESTÄTIGT]: Oberflächen-Skalierung (`--scale`/`ui_scale`) und Vorschau-Zoom werden bei der Umrechnung Maus ↔ Skin-Koordinaten doppelt oder gar nicht berücksichtigt; die Zoomliste kennt 130 % nicht.
+**Status:** behoben in 0.14.3 (t143-n1).
+**Ursache:** Die Stufen waren fest 100/125/150/175/200 %; die Startstufe (Faktor des Editorfensters, z. B. 130 %) fehlte. Bei jeder anderen Stufe als der des Fensters zeigte die Vorschau das skalierte Ruhebild, Maus und Rahmen rechneten aber weiter 1:1 in Skin-Pixeln (D5: „nur zum Ansehen“) – Rahmen passten nicht, Klicks gingen ins Leere.
+**Lösung:** Stufenliste = feste Stufen plus die des Fensters, aufsteigend, ringsum. Umrechnung an einer Stelle (`Editor::to_skin`/`to_view`): Skin = logisch · Fensterfaktor / Zoom (Fensterfaktor und Zoom je genau einmal); Klick, Griffe, Ziehen (Schwelle in Fensterpixeln), Auswahlrahmen, Hilfslinien und Gummiband nutzen sie. Die skalierte Vorschau ist damit auch bearbeitbar.
+**Tests:** `tests_z6.rs` `preview_hits_at_every_zoom_and_window_scale` (alle Stufen, Fenster 100 % und 130 %, Klick und Ziehen).
+
+## BUG-111 – Skin-Editor: „Verwendete Ressourcen“ folgt Verweisen über das Ressourcenverzeichnis nicht
+
+**Gemeldet:** nach 0.14.2, Beispiel Messa `mwbMenu`. Beobachtet (Spec-Team, Skin-Daten): `mwbMenu.Skin` → `link="Skin.TextureEx.Button.Menu"`; im Ressourcenverzeichnis (Schema) ist das ein Eintrag `ResourceClassName` `TASETexture` mit `Resource` = `Skin.TextureEx.Button.MenuResource` (`Scalable="1"`); dazu gibt es den Bildsatz `Skin.TextureEx.Button.MenuResource.imgset` mit `dpi` 96/120/144/192 → `…MenuResource`, `…-120`, `…-144`, `…-192`. Der Editor zeigt beim Button unter „verwendete Ressourcen“ nichts.
+**Erwartet:** Die Kette Element → Verzeichniseintrag → Ressource → Bildsatz → DPI-Varianten wird angezeigt (und ist anklickbar).
+**Status:** behoben in 0.14.3 (t143-n1).
+**Ursache:** „Verwendete Ressourcen“ suchte nur Eigenschaftswerte, die einen Ressourcennamen nennen; ein `link` ist die ID eines Verzeichniseintrags (`skin-resources.md` §4.1) und wurde nicht aufgelöst.
+**Lösung:** Das Modell liest das Verzeichnis des Schemas (`Resources::from_schema`) und verfolgt Bildeigenschaften mit `link` über die Einträge (`TASETexture`/`TACLResourceTexture`, Verweisketten, Zyklen enden wie in der Engine) zur Bildressource, ihrem Bildsatz (`.imgset`) und dessen DPI-Varianten. Der Inspektor zeigt jedes Glied als Zeile (Eintrag mit Klasse und Zusatzattributen wie `Scalable=1`; fehlende Varianten als „fehlt“); Klick springt zur Ressource (Eintrag: zur Bildressource). Umgekehrt nennen Bild, Bildsatz und Varianten das Element („Skin → ID“).
+**Tests:** `tests_res.rs` `used_resources_follow_directory_chain` (eigenes Muster: zwei Einträge in Kette, Bildsatz 96/120/144/192, 192 fehlt).
+
+- **W-6 Playlist:** Kontextmenü „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“.
+  **Umsetzung (0.14.3, t143-n1):** zwei Einträge am Ende des Kontextmenüs (nach „Sortieren“), jeweils nur verfügbar, wenn es etwas zu tun gibt; ein Fokus auf einem verborgenen Eintrag geht an den Kopf seiner Gruppe, der Bildlauf bleibt in den Grenzen. Tests: `skinwin.rs` `playlist_menu_collapses_and_expands_all_groups`, `playlist_context_menu` und `gui.rs` `context_menu_items` (angepasst: drei Zeilen mehr).
+
+## Rückmeldungen Prüfliste 0.14.3 (für 0.14.4)
+
+- **BUG-112 – Farbschemata der Skins (M5, Messa):** Die Skins bieten Hell/Dunkel/Auto (Skript `ThemeSwitcher`, Menü `ThemeSwitcherMenu`, `AIMPMainForm.NightMode`); JamPlayer zeigt nicht die vorgesehenen Farben, u. a. die Hervorhebung beim Überfahren (`Skin.Color.Item.Hovered`). Prüfen: Umschalten über den Skin-Knopf, NightMode aus dem Desktop, Neuauflösen der Farben nach `EndUpdateResources`, Zuordnung der Listenfarben je Liste. Spec: skin-library.md §3d.
+- **BUG-106 Nachtrag:** Gruppenüberschrift nach „Sortieren nach Album“: „Interpret – Album“ (Interpret weiter davor); ohne Album: Ordnername in Klammern, z. B. „Interpret – (Ordner)“ [Vorschlag: ohne Interpret nur „(Ordner)“].
+- **W-7 Bibliotheksfilter je Spaltenart:** Textfilter mit Ergänzung (Album, Interpret, Titel) mit „(leer)“ und „alle“; Bereichsfilter von–bis für Jahr und Zuletzt gespielt (mit kleinem Kalender); Auswahlliste nur noch für Genre/Bewertung/Format; kein Filter bei #, Dateiname usw. Spec: skin-library.md §3c.
+
+## BUG-112 – Farbschemata der Skins (M5, Messa): Hell/Dunkel/Auto wirken nicht
+
+**Gemeldet:** Prüfliste 0.14.3. Die Skins schalten Hell, Dunkel und Auto per Skript (`ThemeSwitcher`, `FindResource(Name).Set('ID', Name + '.Light'/'.Dark')` zwischen `BeginUpdateResources`/`EndUpdateResources`), ausgelöst über `ThemeController` (`LogicalOperatorCounter`, `Module` 3) und `AIMPMainForm.NightMode` (`skin-library.md` v0.3 §3d). JamPlayer zeigte nicht die vorgesehenen Farben, u. a. bei der Hervorhebung beim Überfahren.
+**Status:** behoben in 0.14.3 (t143-n3); Skin-Menü `ThemeSwitcherMenu` nach Antwort 548 in t143-n4.
+**Befund (eigener Muster-Skin mit der beschriebenen Kette):** `Set('ID', …)` wirkt auf Verzeichniseinträge, nach `EndUpdateResources` werden die Farben neu aufgelöst und gezeichnet, auch die Listenfarben (`RowColorHovered` über einen Verzeichniseintrag) – innerhalb eines Formulars. Lücken: (1) Jedes Formular (Hauptfenster, eingebettete und eigene Fenster wie Bibliothek, Equalizer, Infobox) hat eigene Provider und ein eigenes Verzeichnis; die Änderung des Skripts blieb in dem Formular, in dem es lief, und die Wahl am Zähler ebenso. (2) Die Position von `ThemeController` wurde nicht gespeichert. (3) `NightMode` war fest 0. (4) Ein Zähler ließ sich nur per Klick, nicht über `Form::write_pin` (Menüeintrag eines anderen Fensters) setzen.
+**Lösung:** Engine: Formulare melden von der Bedienung gesetzte Zählerpositionen und von Skripten geänderte Verzeichniseinträge (`Form::take_shared_changes`), der Player wendet sie auf alle Formulare des Skins an (`apply_shared_changes`, auch eingebettete; danach laufen dort die Zählerskripte) und zeichnet neu (`themectl.rs`). Positionen der Zähler ohne gebundene Quelle werden je Skin im Fensterzustand gespeichert (`WindowLayout::skin_counters`, Schlüssel Dateiname klein) und beim Start bzw. Skinwechsel vor dem Zeichnen gesetzt. `write_pin` setzt die Position eines Zählers. `NightMode` = 1, wenn das XDG-Portal `org.freedesktop.portal.Settings` `org.freedesktop.appearance` `color-scheme` = 1 meldet (`ReadOne`, ältere Portale `Read`; Änderungen über `SettingChanged` zur Laufzeit; ohne Portal 0; `jam-desktop` `appearance.rs`, `PlaybackState::night_mode`). Hervorhebung je Liste: die Listen lesen ihre eigenen `RowColor*`-Eigenschaften und lösen Verweise beim Zeichnen auf; mit Antwort 545 (nur Alpha > 0) gilt die Regel je Liste, auch nach dem Wechsel.
+**Nachtrag t143-n4 (Antwort 548):** Provider `CustomContextMenu` lesen ihre Einträge `<items><item>` (`Caption` mit `@Lng:N;`, `RadioItem`, `RadioGroupIndex`, `Glyph`, Bindungen `Action`/`State`/`Accessibility`; `ProviderItem`). Ein Knopf an `<Menü>.ContextMenu` öffnet das Menü beim Rechtsklick (auch mit eigener `Action`), der Linksklick behält seine `Action`; ohne `Action` öffnet auch der Linksklick das Menü. Einträge: Radio-Punkt bzw. Haken, solange `State` wahr ist, gesperrt bei `Accessibility` = 0; die Wahl schreibt den Wert des `Action`-Ausdrucks in den Quell-Pin (Zähler `ThemeController.Position`, Pin eines Elements, sonst Aktion) – über die geteilten Änderungen in allen Formularen und je Skin gespeichert (`Form::custom_menu_entries`/`custom_menu_choose`, `extractl.rs`, Befehle `custom:<Nr>`). `State`/`Accessibility`/`Action` mit Ausdruck wirken an Knöpfen wie bisher (Einzelbild, Verfügbarkeit, Pin schreiben). Ohne Einträge zeigt das Menü weiter das Hauptmenü (Antwort 489). `Glyph` wird gelesen, aber nicht gezeichnet (Radio-Punkt hat Vorrang; Bilder anderer Ressourcen kennt das Menü nicht).
+**Nachtrag t143-n4 (Hover-Farben, §3d):** Tabelle und Baum bleiben bei der Regel aus Antwort 545 (M5/Messa: keine Hervorhebung, wie die Referenz). Der Filterdialog (W-7) übernimmt die Farben aus `MLTable` › `StyleFilterBox` › `StyleTreeList` (`Form::filter_box_colors`): `BackgroundColor` (Grund, Felder), `RowColor1`/`RowColor2` (Zeilen der Listen), `RowColorHovered`/`RowColorHoveredText` (Zeile unter der Maus), `RowColorText` (Schrift), `RowColorSelectedText`, `BorderColor`; Auswahl wie in der Tabelle als Schriftfarbe mit Deckkraft 0x50 [Festlegung W2]. Werte mit Alpha 0 gelten als nicht gesetzt; ohne Werte die bisherigen Farben. Nach einem Farbschema-Wechsel werden sie neu gelesen.
+**Tests:** `jam-skin-engine` `theme_b112.rs` (`theme_switcher_chain_recolors`, `theme_choice_reaches_other_forms`, `hover_color_follows_theme`, `night_mode_from_playback_state`); `jam-desktop` `appearance_portal.rs` (Test-Portal auf privatem Bus: Startwert, Wechsel, älteres Portal, kein Portal), `appearance.rs` (Varianten); `themectl.rs` `theme_position_saved_per_skin`; t143-n4: `pins_h5c.rs` `custom_context_menu_items`, `themectl.rs` `theme_menu_from_button_context`, `theme_b112.rs` `filter_box_colors_follow_theme`, `filterwin.rs` `skin_filter_box_colors`.
+
+**BUG-106 Nachtrag (0.14.3, t143-n3):** Nach „Sortieren nach Album“ heißen die Gruppen „Interpret – Album“ (Albuminterpret, sonst Interpret), ohne Album „Interpret – (Ordner)“, ohne Interpret „(Ordner)“ bzw. nur das Album (`artist_album_name`, `PlaylistData::album_with_artist`; die Playlist „Podcasts“ bleibt bei den Podcastnamen). Tests: `playlist.rs` `album_groups_with_artist` (neu), `skinwin.rs` `sort_by_album_groups_by_album` (angepasst: „Band – Alpha“).
+
+**W-7 Umsetzung (0.14.3, t143-n3, `skin-library.md` v0.3 §3c):**
+- Filterknopf je Spaltenart: Titel, Album, Interpret → Textfilter im eigenen Dialog (Eingabezeile, bis zu zehn Vorschläge „enthält“ ohne Groß-/Kleinschreibung, Eingabe/Klick nimmt den Vorschlag, Eingabe ohne Wahl den Text als „enthält“-Eintrag, ✕ je Eintrag, feste Einträge „alle“ und „(leer)“, OK/Abbrechen). Jahr → Bereich von–bis (nur Jahreszahlen, ↑/↓ und Mausrad ±1), Zuletzt gespielt → Bereich mit Datum nach Sprache (`TT.MM.JJJJ` bzw. `JJJJ-MM-TT`, beide angenommen) und kleinem Kalender (Monat blättern, Tag anklicken); jeweils „(leer)“ und „alle“. ODER innerhalb einer Spalte, UND zwischen Spalten.
+- Auswahlliste (Menü wie N6) bleibt für Genre, Labels (Format/Typ) und die Bewertungen; „#“, Dateiname und Dauer haben keinen Filterknopf mehr. Spalten wie Albuminterpret, Komponist, Pfad, Größe, Bitrate, Abtastrate, Spielzähler, Hinzugefügt hat die Tabelle nicht (Rückfrage 549).
+- Aktiver Filter: Symbol in Akzentfarbe, Zähler folgt; Zustand je Ansicht in der Sitzung (`LibraryColumns::text`, `ranges`).
+- Leistung: 10 000 Titel, Vorschläge und Neuzeichnen je Taste im Debug-Build unter 150 ms (Messung im Test).
+- Ortszeit (Antwort 549, t143-n4): Spalte „Zuletzt gespielt“ und ihr Bereichsfilter rechnen in Ortszeit (Sommerzeit je Zeitpunkt, `mlwin::date_text`/`local_offset`, `filterwin::today`); gespeichert bleibt UTC. Test: `mlwin.rs` `texts` (angepasst: `date_text_at` mit festem Abstand, Bereichswert über Mitternacht).
+- Tests: `filterwin.rs` (`text_filter_completion_and_entries`, `at_most_ten_suggestions`, `completion_fast_with_10000_titles`, `year_range`, `date_range_with_calendar`), `mlwin.rs` `text_and_range_filters`, `text_filter_fluid_with_10000_titles` (neu), `column_headers_sort_and_filter` und `column_headers_embedded` (angepasst: Auswahlliste an „Genre“ statt „#“, Spalten schmal gezogen), `lists_v03.rs` `case15_mltable` und `case16_mltable_borders_empty` (angepasst: kein Filterknopf bei „#“, Lage am Knopf von „Title“ geprüft), `mlwin.rs` `rows_show_cells` (angepasst: Genre „G1“ der Testbibliothek).
+
+## Rückmeldungen Prüfliste 0.14.3, zweite Runde
+
+- **BUG-113 – Bibliotheksfilter als Dialogfenster:** Die neuen Filter (W-7) öffnen ein eigenes Fenster, das offen bleibt, wenn man ins Fenster dahinter klickt. Gewünscht: Aufklappfeld direkt am Spaltenkopf wie vorher, schließt bei erneutem Klick auf den Filterknopf oder Klick woanders. Spec: skin-library.md §3c v0.4.
+- **BUG-114 – Farbschema-Menü M5 unlesbar:** Rechtsklick auf das Paletten-Symbol zeigt 5 Einträge, weiße Schrift auf weißem Grund. Ursache vermutlich: Menüstil des Skins (`<menu>`, `ColorID` der Schrift) nicht verwendet oder nach dem Farbschema nicht neu aufgelöst [UNBESTÄTIGT]; Trennlinie (`-`) und Häkchen-Eintrag prüfen. Spec: skin-library.md §3d.
+- **BUG-115 – Eigene Fenster des Skins fehlen (M5 „Skin Settings“ u. a.):** Linksklick auf das Paletten-Symbol meldet „Fenster „opt.Visible“ wird noch nicht unterstützt (ignoriert)“. Betrifft alle eigenen Formulare mit `master` (M5: opt, EQ1, Lyrics, LyricsTRY, info, VisualizationFrame, QFI, DropWheel). Spec: skin-data-providers.md „Eigene Formulare des Skins als Fenster“.
+
+## BUG-113 – Bibliotheksfilter als Dialogfenster
+
+**Gemeldet:** Prüfliste 0.14.3, zweite Runde. Die Filter aus W-7 öffneten ein eigenes Fenster mit Titelleiste, das offen blieb, wenn man ins Fenster dahinter klickte.
+**Status:** behoben in 0.14.3 (t143-n5).
+**Befund:** Der Filter war ein weiteres Fenster (`ExtraSpec`, Schlüssel `FILTER_KEY`) mit eigener Titelleiste und Lage; Klicks in andere Fenster erreichten ihn nicht.
+**Lösung:** Text-, Jahres- und Datumsfilter sind jetzt ein Aufklappfeld wie die Menüs (`PopupSpec`, X11 Fenster ohne Verwaltung, Wayland `xdg_popup`) ohne Rahmen und Titel, links am Spaltenkopf, Oberkante = Unterkante der Kopfzeile, angebunden an das Fenster der Bibliothek (eingebettet: Hauptfenster). Es schließt ohne Übernahme bei erneutem Klick auf den Filterknopf, bei jedem Klick in dasselbe oder ein anderes Fenster (der Klick wirkt sonst nicht), bei Esc, wenn der Compositor die Popups schließt (Wayland: Klick außerhalb, Fokusverlust), beim Verschieben und bei Größenänderung des Fensters. Tasten aus jedem Fenster gehen in das Feld, Vorschlagsliste und Kalender liegen darin. Die Auswahlliste (Genre, Labels, Bewertungen) öffnet ihr Menü ebenfalls links am Spaltenkopf (`filterctl.rs`, `filterwin.rs`, `mlwin.rs` `ml_header_anchor`). Testzugang `JAMPLAYER_TEST_COMMAND=ml.filter:<Spalte>|any`, dazu `sleep:<ms>`.
+**Tests:** `mlwin.rs` `filter_dropdowns_close_like_menus` (neu), `text_and_range_filters` und `column_headers_sort_and_filter` (angepasst: Aufklappfeld statt Fenster, Menü an der linken Kante des Kopfs); `gui.rs` `library_filter_is_dropdown_x11` (neu: Fenster ohne Verwaltung unter dem Kopf, Esc und Klick in die Tabelle schließen); `wayland.rs` `wayland_filter_dropdown_and_skin_window` (neu: ein `xdg_popup` mit Anker unter dem Kopf, Klick ins Hauptfenster zerstört es).
+
+## BUG-114 – Farbschema-Menü M5 unlesbar (weiß auf weiß)
+
+**Gemeldet:** Prüfliste 0.14.3, zweite Runde.
+**Status:** behoben in 0.14.3 (t143-n5).
+**Befund (eigener Muster-Skin in M5-Bauart):** Der Menüstil `<menu>` wurde schon verwendet und bei jedem Öffnen neu aufgelöst, `ColorID` der Schrift hatte schon Vorrang. Den Grund setzt M5 aber über `ColorItem` (`Skin.Color.Menu.Item`, je Farbschema), das JamPlayer nicht kannte – der Grund blieb hell (F0F0F0), im dunklen Schema stand helle Schrift (EBEBEB) darauf. Trennlinie „-“ wurde als Eintrag gezeigt.
+**Lösung:** `menu_look` liest `ColorItem` (Grund), `ColorItemSelected` (Eintrag unter der Maus) und `CornerRadius` (runde Ecken, außerhalb durchsichtig) [UNBESTÄTIGT, Rückfrage 550]. Einträge eines `CustomContextMenu`: Beschriftung „-“ ist eine Trennlinie (nicht wählbar), ohne `RadioItem` mit `State`-Bindung ein Häkchen-Eintrag, `Action` mit Ausdruck `(Value + 1) mod 2` schaltet um. Gilt für alle Menüs, auch das Hauptmenü (gleicher Stil).
+**Tests:** `themectl.rs` `theme_menu_drawn_with_skin_menu_style` (neu: Muster-Skin mit Schrift-ID + `ColorID`, hell/dunkel; Pixel von Schrift und Grund in beiden Schemata, runde Ecke, Hauptmenü, Häkchen-Eintrag), `theme_menu_from_button_context` (angepasst: fünf Einträge mit Trennlinie und Häkchen-Eintrag).
+
+## BUG-115 – Eigene Fenster des Skins fehlen (M5 „Skin Settings“ u. a.)
+
+**Gemeldet:** Prüfliste 0.14.3, zweite Runde.
+**Status:** behoben in 0.14.3 (t143-n5).
+**Befund:** Formulare mit `master` und eigener Layoutdatei kannte der Player nur, wenn er sie selbst als Fenster vorsah (Infobox, Schnellinfo, Tray-Steuerung, Bibliothek, Equalizer, Playlist); `<Formular>.Visible` anderer Formulare wurde gemeldet und ignoriert, `.Visible` las 0.
+**Lösung:** Alle übrigen Formulare aus `<forms>` mit `master` und eigener Layoutdatei, die kein Dock-Bereich zeigt, werden als eigene Fenster geladen (`jam_skin_engine::skin_window_forms`, `skinforms.rs`, Schlüssel ab 100). `<Formular>.Visible` als `Action` schaltet sie um (vor der Meldung), `.Visible` und `.Active` lesen 1, solange sie sichtbar sind [UNBESTÄTIGT, Rückfrage 551]. Geöffnet ohne Systemrahmen in der Größe des Formulars, beim ersten Mal mittig über dem Hauptfenster (X11; Wayland nach Compositor), verschoben über freie Flächen wie die übrigen Fenster. `RegisterInMenu` = True: Eintrag mit `DisplayName` im Hauptmenü (Haken = sichtbar). Sichtbarkeit und Lage je Skin im Fensterzustand (`WindowLayout::skin_windows`), beim ersten Start verborgen. Provider, Verzeichnis und Farbschema teilen sie mit den übrigen Fenstern (geteilte Änderungen aus BUG-112), auch `CustomContextMenu` aus ihnen. `CaptionAreaHeight`/`MagnetRectOffsets` werden wie bei den übrigen Fenstern nicht ausgewertet (Rückfrage 551).
+**Tests:** `themectl.rs` `skin_owned_form_as_window` (neu: Knopf `opt.Visible` öffnet mittig, Schließen-Knopf, gleiche Lage, `opt.Active` blendet eine Fläche, Farbschema im Zusatzfenster, Menüeintrag, je Skin gespeichert), `skinforms.rs` `acs5_sample_has_skin_window` (neu); `gui.rs` `skin_owned_window_x11` (neu: Fenster „Skin Settings“, Größe, Farbe, mittig, Schließen-Knopf per XTEST, gleiche Lage); `wayland.rs` `wayland_filter_dropdown_and_skin_window` (neu: zweites `xdg_toplevel`, schließen, wieder öffnen); `jam-session` `state.rs` (angepasst: Feld `skin_windows` im Rundlauf).
+- **BUG-116 – M5 „Skin Settings“ zu hoch und außerhalb des Bildschirms:** Fenster öffnet mit 314×1211 bei y = −350 statt 314×526 (Referenz). Ursache: Inhalt des `LayoutScrollView` zählt zur Anfangsgröße. Spec: skin-data-providers.md v0.8.
+- **BUG-117 – Große schwarze Symbole über Beschriftungen (M5 „Skin Settings“):** `TextDisplay` mit Symbolschrift (`FluentSystemIcons-Filled`, Zeichen im privaten Unicode-Bereich) und `BlendingModeOpacity` = 10 wird mit Ersatzschrift und voller Deckkraft gezeichnet. Spec: skin-text.md v0.25.
+
+## BUG-116 – M5 „Skin Settings“ zu hoch und außerhalb des Bildschirms
+
+**Gemeldet:** Prüfung mit echtem M5 nach 0.14.3/N5. Das Fenster öffnete mit 314×1211 bei y = −350 (Referenz: 314×526, mittig über dem Hauptfenster, beim ersten Start sichtbar).
+**Status:** behoben in 0.14.3 (t143-n6).
+**Befund (Muster-Skin in M5-Bauart):** Die Mindestgröße zählte den Inhalt des `LayoutScrollView` (399 + 414 + 287) mit; die erste Lage wurde nicht auf den Bildschirm begrenzt; `InitialVisible` wurde nicht gelesen (erster Start verborgen); unter Wayland ohne Elternfenster.
+**Lösung:** Ein `LayoutScrollView` trägt seinen Inhalt nicht zur Mindest- bzw. Anfangsgröße bei (`Form::children_size`); sein Inhalt wird in der eigenen Höhe angeordnet (mindestens die der Ansicht) und gerollt, Hintergrundobjekte im Inhalt zählen zur Inhaltshöhe (`content_height_at`). Erste Lage eines eigenen Fensters: mittig über dem Hauptfenster (Lage gemeldet oder aus der Fensterschicht), ganz im Bildschirm (`skin_window_first_pos`). `InitialVisible` (fehlt = sichtbar, `False` = verborgen) gilt ohne gemerkten Stand. Unter Wayland ist das Hauptfenster Elternfenster (`ExtraSpec::transient`, `xdg_toplevel.set_parent`, Antwort 551).
+**Tests:** `jam-skin-engine` `skinwin_b116.rs` `scroll_view_content_not_in_initial_size` (neu: M5-Struktur → 314×526, Inhalt 399/414/287 rollbar); `skinforms.rs` `acs5_sample_has_skin_window` (angepasst: ohne `InitialVisible` beim Start sichtbar, mittig, Größe aus der Textur trotz höherem Inhalt der Ansicht (seit BUG-118 drei Blöcke, 180 Pixel), `transient`), `first_position_inside_screen` (neu); `themectl.rs` `skin_owned_form_as_window` (angepasst: `InitialVisible` = False); `gui.rs` `skin_owned_window_x11` (angepasst: beim Start sichtbar, im Bildschirm); `wayland.rs` `wayland_filter_dropdown_and_skin_window` (angepasst: beim Start offen, `set_parent`, Filter mit eigenem Skin).
+
+## BUG-117 – Große schwarze Symbole über Beschriftungen (M5 „Skin Settings“)
+
+**Gemeldet:** Prüfung mit echtem M5 nach 0.14.3/N5.
+**Status:** behoben in 0.14.3 (t143-n6).
+**Befund:** `TextDisplay` mit `FluentSystemIcons-Filled` bzw. `Segoe Fluent Icons` (nicht installiert) und Zeichen des privaten Unicode-Bereichs: die Rückfallschrift bzw. eine Ersatzschrift zeichnete das Zeichen (bzw. eine Ersatzglyphe); `BlendingModeOpacity` = 10 wurde nicht ausgewertet.
+**Lösung:** Zeichen des privaten Bereichs (U+E000–U+F8FF, U+F0000–U+10FFFF) werden nur in der Schrift des Elements selbst gezeichnet (eingebettet, installiert oder Ersatztabelle, mit Glyphe); sonst entfallen sie ohne Vorschub, ein Text nur aus ihnen zeichnet nichts (`text::layout_text_in`, `FontDb::has_family`). `BlendingModeOpacity` (0–255, Vorgabe 255) ist die Deckkraft des Elements selbst (Farbe, Bild, Text; `Surface::with_opacity`) [UNBESTÄTIGT: Kinder, Rückfrage 552].
+**Nachtrag (Antwort 550):** `ColorItem` und `ColorItemSelected` liegen über `Texture` (`MenuLook::item_color`, `item_color_selected`); die runden Ecken (`CornerRadius`) sind an der Kante geglättet.
+**Tests:** `jam-skin-engine` `text.rs` `private_use_without_font_draws_nothing`, `private_use_in_own_font_drawn`, `blending_mode_opacity` (neu), `fallback_per_character` (angepasst: Ersatzglyphe an einem Zeichen außerhalb des privaten Bereichs); `ui_menus.rs` `item_colors_over_texture_and_smooth_corners` (neu); `skinforms.rs` `acs5_sample_has_skin_window` (Symbol ohne Schrift: keine Pixel; Deckkraft 10: 96 % des Grunds).
+- **BUG-118 – Knöpfe in M5 „Skin Settings“ reagieren nicht (gefunden vom Spec-Team mit echtem M5, 2026-12-31):** Klicks auf die Radioknöpfe (Layout, Theme „Dark“, Playback „Simplified“) ändern nichts; der Schließen-Knopf oben (außerhalb des ScrollViews) wirkt. Die Knöpfe liegen in `Panel` › `LayoutContainer` › `LayoutScrollView` › `LayoutContainer31` (Knopf: `Button`, Skin `Skin.TextureEx.Skinopt`, `PlaceInfo anchors="0,0,1,1" margins="185,36,7,7" Size="26,26"`, Bindungen `Accessibility` `Value <> 2`, `Action` `2`, `State` `Value = 2` an `ThemeController.Position`; daneben die Beschriftung als eigener `Button` nur mit `Accessibility`). Außerdem änderte ein Klick auf „Dark“ im Farbschema-Menü (Rechtsklick Palette) unter Xvfb `ThemeController` nicht (gespeichert blieb 0) [UNBESTÄTIGT, ob nur die Testumgebung].
+
+## BUG-118 – Knöpfe in M5 „Skin Settings“ reagieren nicht
+
+**Gemeldet:** Spec-Team mit echtem M5, 2026-12-31: Die Radioknöpfe im ScrollView von „Skin Settings“ ändern nichts, der Schließen-Knopf wirkt; „Dark“ im Farbschema-Menü ließ `ThemeController` (auch in `skin_counters`) unter Xvfb bei 0.
+**Status:** behoben in 0.14.3 (t143-n8; t143-n7 behob nur gebundene Zähler, Antwort 553: M5 bindet keine).
+**Befund (eigener Muster-Skin mit der beschriebenen Struktur: Zusatzfenster › `LayoutContainer31` › `LayoutScrollView` › Block › `Panel` › Radioknopf `anchors` 0,0,1,1 mit `Accessibility`/`Action`/`State` an `ThemeController.Position`, Beschriftung als eigener `Button`, Leiste an `ScrollBarVert`):** Mit einem `LogicalOperatorCounter` als `ThemeController` wirken Klicks im ScrollView des Zusatzfensters, auch nach dem Rollen an der verschobenen Stelle (Trefferprüfung, Beschnitt und Zeichnen nutzen dieselben Rechtecke; die Beschriftung und die Container überdecken den Knopf nicht; `Accessibility` = 1). Auch der Klick auf einen Eintrag des Farbschema-Menüs per XTEST unter Xvfb ohne Fensterverwaltung wirkt und wird gespeichert – die Testumgebung ist nicht die Ursache. Beide Fehlerbilder entstehen dagegen, wenn der Zähler ein `ScriptableOperatorCounter` mit Binding auf `Position` ist (wie `ThemeSettingLayout` in M5, §9.1 v0.12): Schreiben in dessen `Position` wurde übergangen (`is_counter_position` schloss gebundene Zähler aus, der Ausgang war immer der Wert der Quelle); der Klick lief als unbekannte Aktion ins Leere, der Menüeintrag ebenso.
+**Lösung:** Auch gebundene Zähler nehmen geschriebene Positionen an (Knopf mit `Action`, `write_pin` aus Menüs, geteilte Änderungen aus anderen Fenstern): Der Zähler merkt sich den Wert der Quelle beim Schreiben (`ProviderState::Counter::held`); solange die Quelle ihn behält, gilt die geschriebene Position, ändert sie sich, wieder die Quelle (`release_held_counters` in `refresh_bindings`) [UNBESTÄTIGT, Rückfrage 553]. Geschriebene Positionen gebundener Zähler werden wie die übrigen je Skin gespeichert; Zählerskripte laufen danach wie gewohnt.
+**Tests:** `jam-skin-engine` `counter_b118.rs` `bound_counter_takes_writes_until_source_changes` (neu: Knopf, `write_pin`, Speichern, Quelle ändert sich); `skinforms.rs` `radio_buttons_in_scroll_view_react` (neu: Muster-Skin `acs5_skin_window` mit drei Blöcken, gebundener `ThemeController`, Klick, Mausrad bis ans Ende, Klick an der verschobenen Stelle, alte Stelle trifft nicht mehr); `themectl.rs` `radio_buttons_in_skin_window_scroll_view` (neu: ungebundener Zähler, Rollen per `set_scroll_view_offset`); `gui.rs` `skin_window_radio_buttons_x11` (neu: XTEST-Klicks im ScrollView, Mausrad, Farbschema-Menü per Rechtsklick und Klick im Popup, `skin_counters` nach dem Beenden).
+- **BUG-118 Nachtrag (Spec-Team, echtes M5):** Nach N7 reagieren die Knöpfe weiter nicht. Ursache laut Skin-Daten: Über jedem Block liegt ein Rahmen-`Panel` „…line“ (späteres Geschwister, gleiche Größe) mit `HitTestMode="2"` – es fängt die Klicks ab. Regel: skin-resources.md Nachtrag (`HitTestMode` 2 = nur deckende Pixel). Farbschema-Menü wirkt mit echtem M5 (Dunkel in allen Fenstern).
+
+**Nachtrag t143-n8 (Ursache mit echtem M5, `skin-resources.md` Nachtrag 2026-12-31):** Über jedem Block liegt als späteres Geschwister ein gleich großes Rahmen-`Panel` „…line“, dessen `Skin` `HitTestMode="2" HitTestMask="0"` trägt; JamPlayer wertete `HitTestMode` nicht aus, das Rahmen-Panel war das oberste Element unter der Maus und fing die Klicks. **Lösung:** Die Trefferprüfung (`Form::hit_test`, damit auch Hover, Mausrad und Kontextmenü) liest `HitTestMode` an der Ressourcen-Referenz bzw. am Verzeichniseintrag (aufgelöste Textur): 1 = das Element lässt die Maus immer durch, 2 = nur wo sein gezeichnetes Bild (Einzelbild wie beim Zeichnen) nicht durchsichtig ist (Alpha > 0; `HitTestMask` 0 = Alphakanal des Bildes, andere Masken wie 0 [UNBESTÄTIGT, Rückfrage 554]), 0/fehlend wie bisher. Die Änderung aus t143-n7 (gebundene Zähler) bleibt. **Tests:** `jam-skin-engine` `hittest_b118.rs` (neu: Block mit Radioknopf, darüber Rahmen-Panel mit innen durchsichtigem Rahmenbild im ScrollView; `HitTestMode` 2, 1, 0/fehlend, Angabe am Verzeichniseintrag); Muster-Skin `acs5_skin_window` mit Rahmen „…line“ (`HitTestMode` 2) über jedem Block; `skinforms.rs` `radio_buttons_in_scroll_view_react` und `gui.rs` `skin_window_radio_buttons_x11` (erweitert: Klick auf den deckenden Rahmen über dem Knopf wirkt nicht, Klick ins Innere wirkt, per XTEST).
+
+## Rückmeldungen Prüfliste 0.14.3, dritte Runde
+
+- **BUG-119 – Schnellsuchen nicht getrennt (M5):** Die Suchfelder unter Baum, Tabelle und Playlist sollen nur ihre jeweilige Liste filtern (Bindung an `MLGroupingTree`/`MLTable`/`Playlist.QuickSearch`). In der Referenz bestätigt. Spec: skin-library.md §3e.
+- **BUG-120 – Segoe UI wird durch Liberation Sans ersetzt, Beschriftungen abgeschnitten:** Neuer Ersatz Selawik (OFL, `assets/fonts/selawik/`). Spec: skin-text.md v0.26.
+- **M5 allgemein:** Projektinhaber meldet „da stimmt einiges noch nicht“ – Einzelheiten stehen aus. Bekannt offen: Layout-Umschaltung Modern/Classic (Skript `ThemeSettingLayout`).
+- **BUG-121 – M5: „Equalizer“ zweimal im Hauptmenü, einer öffnet das falsche Layout:** Das eigene Formular `EQ1` (`RegisterInMenu` True, `DisplayName` `@Lng:16;`) kommt zusätzlich zum festen Equalizer-Eintrag. Regel: skin-data-providers.md v0.9 (Formular ersetzt den festen Eintrag; ebenso `info` → Infobox).
+- **BUG-122 – M5: unabhängiges rechteckiges Fenster:** Vermutlich `DropWheel` (oder `LyricsTRY`), das fälschlich als eigenes Skin-Fenster geöffnet wird (Fehler in der Spec v0.7, Spec-Team). Berichtigung skin-data-providers.md v0.10. **Nachtrag:** Laut Projektinhaber ist es das Visualisierungsfenster (`VisualizationFrame`, master `AIMPMainForm`, `InitialVisible` = False, `RegisterInMenu` = False). Es ist zu Recht ein eigenes Skin-Fenster, darf aber beim Start nicht offen sein (InitialVisible False), außer der gespeicherte Zustand sagt offen. Prüfen, wodurch es aufgeht (Startzustand, alter Fensterzustand, Knopf mit `VisualizationFrame.Visible`), und ob „zu tief“ (BUG-124) dieses Fenster meint.
+- **BUG-123 – M5: Fortschrittsleiste im Hauptfenster verschwunden (Rückschritt durch BUG-117):** `SeekBar` mit `BlendingModeOpacity` 0/10 ohne `BlendingMode` wird seit N6 durchsichtig gezeichnet. Berichtigung skin-text.md v0.27: Deckkraft nur bei `BlendingMode` ≠ `bmNormal`.
+- **BUG-124 – M5: Visualisierung im Hauptfenster zu tief:** Meldung Projektinhaber. Verdacht: Rückschritt durch BUG-116 (ScrollView zählt nicht mehr zur Mindestgröße) oder BUG-123-Ursache [UNBESTÄTIGT]; mit Stand vor N6 vergleichen.
+  **Nachtrag 2 (Spec-Team, Referenz):** Im Original öffnet ein **Rechtsklick auf das Cover/die runde bzw. eckige Fläche im M5-Hauptfenster** das Visualisierungsfenster: Bindung `<link Source="VisualizationFrame" SourcePin="Visible" TargetPin="ContextMenu"/>` an `CoverArtDisplay` und den Panels `ROUNDED`/`CIRCLE`. Referenzfoto: Quadrat 286×286 mit Logo (keine Wiedergabe), mittig über dem Hauptfenster. Regel: `<Formular>.Visible` → `ContextMenu` = Rechtsklick schaltet das Fenster um (statt eines Menüs). In JamPlayer bewirkt der Rechtsklick aufs Cover nichts; dafür war das Fenster beim Projektinhaber offen. Das Fenster selbst ist also gewollt, nur Öffnen/Startzustand prüfen.
+
+## BUG-119 – Schnellsuchen nicht getrennt (M5)
+
+**Gemeldet:** Prüfliste 0.14.3, dritte Runde. **Status:** behoben in 0.14.3 (t143-n9).
+**Befund (Stand vor t143-n9):** Jedes Formular hatte genau einen Suchzustand, der an alle eingebetteten und abgedockten Formulare weitergegeben wurde. Im Hauptfenster zeigten darum alle `SearchEdit` (auch die der eingebetteten Bibliothek) denselben Text, und er filterte die Playlist; die Bibliothek führte daneben einen eigenen Text für die Tabelle, der über denselben Zustand mit dem der Playlist vermischt wurde (eingebettet: Eingaben in ein Feld unter der Tabelle landeten in der Playlist-Suche). Der Gruppierungsbaum wurde nie gefiltert. Die Bindung `<Liste>.QuickSearch` wurde nicht ausgewertet (nur `MLTable.QuickSearch` als Aktion, die den Fokus setzte).
+**Lösung:** Suchzustand je Liste (`SearchTarget`: Playlist, `MLTable`, `MLGroupingTree`; aus der Bindung `<Liste>.QuickSearch` → `Action` des Felds, nach Name, `link` oder Klasse; ohne Bindung die Tabelle im Formular der Bibliothek ohne Playlist, sonst die Playlist). Mehrere Felder derselben Liste teilen den Text. Klick ins Feld setzt den Fokus auf seine Liste, Tasten gehen an deren Editor (Hauptfenster, eingebettete Bibliothek, Bibliotheksfenster); Esc und `<Edit>.Cancel` leeren nur das eigene Feld; `<Edit>.Text`/`Cancel` folgen dem eigenen Feld. Baum: Einträge, deren Beschriftung den Text enthält, mit ihren Unterknoten bzw. ihrem oberen Eintrag; „(alle anzeigen)“ bleibt. Tabelle wie bisher (Statuszeile folgt). Playlist: ohne Treffer mittig oben „No results matching search query“ (übersetzt, `skin.no_results`) [Vorschläge, Rückfrage 555].
+**Tests:** `mlwin.rs` `three_quick_searches_are_separate` (neu: Muster-Skin `acs5_three_searches` mit drei Feldern und ✕), `quick_search_filters` und `embedded_library_found_by_controls` (angepasst: Zustand der Tabelle statt der Playlist).
+
+## BUG-120 – Segoe UI wird durch Liberation Sans ersetzt
+
+**Gemeldet:** Prüfliste 0.14.3, dritte Runde. **Status:** behoben in 0.14.3 (t143-n9).
+**Lösung (skin-text.md v0.26):** Selawik (Light, Semilight, Regular, Semibold, Bold) ist ins Programm gebunden und ersetzt `Segoe UI`, `… Light`, `… Semilight`, `… Semibold`, `… Bold` (fett → Bold, kursiv künstlich) nach eingebetteten und installierten Schriften und der Ersatztabelle für Tahoma, vor Liberation Sans. .deb und AppImage beider Programme liefern den Lizenztext (`OFL-1.1-Selawik`, Eintrag in `copyright` bzw. `THIRD-PARTY`), `check-dist` prüft ihn. Messung „SKIN SETTINGS“ in Segoe UI Semibold, Height 13: Selawik Semibold Textmaß 79 (gezeichnet 76) Pixel, vorher Liberation Sans 93 (90).
+**Tests:** `text.rs` `case5_font_lookup` und `search_edit_ignores_embedded_fonts` (angepasst: Selawik je Gewicht statt Liberation Sans; Kürzung relativ zur eigenen Breite statt fester Breiten).
+
+## BUG-121 – „Equalizer“ zweimal im Hauptmenü (M5)
+
+**Status:** behoben in 0.14.3 (t143-n9).
+**Lösung (skin-data-providers.md v0.9):** Ein eigenes Fenster mit `RegisterInMenu` True und `DisplayName` `@Lng:16;` (Equalizer), `@Lng:2;` (Musikbibliothek) bzw. „Information Box“ ersetzt den festen Eintrag des Hauptmenüs (gleicher Text und Platz, Haken = Fenster sichtbar, Befehl schaltet das Skin-Formular) und erscheint nicht zusätzlich. `@Lng:3;`, `@Lng:8;`, `@Lng:43;` haben im Hauptmenü keinen festen Fenstereintrag und bleiben eigene Einträge. `pmEqualizer` und „Equalizer-Einstellungen ▸“ bleiben.
+**Tests:** `skinforms.rs` `skin_equalizer_replaces_fixed_menu_entry` (neu).
+
+## BUG-122 – Unabhängiges rechteckiges Fenster (M5)
+
+**Status:** behoben in 0.14.3 (t143-n9).
+**Befund:** Seit t143-n6 waren eigene Fenster ohne `InitialVisible` beim ersten Start sichtbar; `InitialVisible` wurde nur aus dem Schema gelesen. Steht es (wie möglicherweise bei M5 `VisualizationFrame`) im Layout-Dokument, galt das Fenster als sichtbar – und dieser Zustand wurde beim Beenden je Skin gespeichert, sodass es danach auch ohne den Fehler offen blieb (gespeicherter Zustand hat Vorrang). `DropWheel`, `LyricsTRY` (`master="TrayControl"`) wurden wie Fenster des Hauptfensters behandelt; ein Rechtsklick auf das Cover (`VisualizationFrame.Visible` → `ContextMenu`) tat nichts.
+**Lösung (skin-data-providers.md v0.10):** Feste Formulare (`DropWheel`, `QFI`, `TrayControl(Flow)`, `InfoBoxWindow`, `EqualizerFrame`, `MusicLibraryFrame`, `PlaylistFrame`) und Formulare ohne `master` sind keine eigenen Fenster. Formulare, deren `master` nicht das Hauptfenster ist, sind beim Start zu und nur sichtbar, solange ihr Master sichtbar ist (Equalizer, Bibliothek, Infobox, Tray-Steuerung, ein anderes eigenes Fenster). `InitialVisible`, `RegisterInMenu`, `DisplayName` auch aus dem Layout-Dokument, wenn das Schema sie nicht nennt. `<Formular>.Visible` als `ContextMenu` eines Elements: Rechtsklick schaltet das Fenster um, kein Menü. Ein früher gespeichertes „offen“ gilt weiter; einmal schließen genügt.
+**Tests:** `skinforms.rs` `only_proper_skin_windows_at_start`, `right_click_on_cover_toggles_visualization_frame` (neu: Muster-Skin `acs5_skin_forms_more`; Größe 286 × 286, Inhalt bei 13/13); `wayland.rs` `wayland_start_opens_only_proper_skin_windows` (neu: beim Start nur Hauptfenster und „Skin Settings“).
+
+## BUG-123 – Fortschrittsleiste im M5-Hauptfenster verschwunden
+
+**Status:** behoben in 0.14.3 (t143-n9).
+**Lösung (skin-text.md v0.27):** `BlendingModeOpacity` wirkt nur mit einem `BlendingMode` ≠ `bmNormal` (vorerst als Deckkraft bei normaler Mischung); ohne Modus bzw. mit `bmNormal` wird sie ignoriert.
+**Tests:** `text.rs` `blending_mode_opacity` (angepasst: Deckkraft nur mit `bmScreen`, ohne Modus und mit `bmNormal` voll deckend); Muster-Skin `acs5_skin_window` (Fläche mit Deckkraft 10 jetzt mit `bmScreen`).
+
+## BUG-124 – Visualisierung im M5-Hauptfenster zu tief
+
+**Status:** Rückschritt-Quelle beseitigt in 0.14.3 (t143-n9) [UNBESTÄTIGT mit echtem M5, Rückfrage 557].
+**Befund:** Die Regel aus BUG-116 (Inhalt eines `LayoutScrollView` zählt nicht zur Mindestgröße, Inhalt in eigener Höhe angeordnet) galt seit t143-n6 für alle Formulare, also auch für das Hauptfenster und seine eingebetteten Formulare: Enthält ein Hauptfenster-Layout einen `LayoutScrollView`, sanken seine Mindestgröße und die Höhe der umgebenden Container, und Elemente darunter rückten an andere Stellen (Muster-Skin: `skinwin_b116.rs`, ohne die Regel 1100 statt 394 Pixel Inhalt in der Mindestgröße). Ob das M5-Hauptfenster einen `LayoutScrollView` enthält, ist hier nicht zu sehen. Eine zweite mögliche Lesart ist der Inhalt von `VisualizationFrame` (BUG-122): Dessen Anfangsgröße ist die Mindestgröße (13 + 260 + 13), der Inhalt liegt bei (13, 13) – geprüft im Muster-Skin.
+**Lösung:** Die Regel gilt nur noch für eigene Fenster des Skins (`Form::set_scroll_content_free`, gesetzt beim Laden der eigenen Fenster); Hauptfenster und übrige Formulare ordnen wieder wie vor t143-n6 an.
+**Tests:** `skinwin_b116.rs` `scroll_view_content_not_in_initial_size` (angepasst: ohne Einschalten zählt der Inhalt wie vor BUG-116, eingeschaltet 314 × 526); `skinforms.rs` `right_click_on_cover_toggles_visualization_frame` (Lage des Inhalts).
+
+## Kompatibilitätsprüfung Runde 1 (Standard-Skins der Editoren V3/V4/V5, 2026-12-31)
+Spec: `docs/spec/skin-kompatibilitaet.md`.
+- **BUG-125 – Bliss-Skins starten kompakt ohne eingebettete Playlist/Bibliothek** (ACS4 und ACS5; schon in 0.14.2). K2.
+- **BUG-126 – Charm: Navigationsknöpfe oberhalb des Hauptfensters.** K3.
+- **BUG-127 – BB-Codes/Verweise in `TextDisplayEx` als Rohtext** (`[url=]…[/url]`, `OnHyperlinkClick`, `FontColorForHyperlinks`, MultiLine). K4.
+- **BUG-128 – Skript: `FindObject('Theme:ContextMenu')` liefert nil.** K5.
+- **Formatgrenzen prüfen:** formatabhängige Verzweigungen außerhalb der Umwandlung auflisten und begründen oder verlegen (§1).
+- **BUG-123 Nachtrag (Spec-Team, 2026-12-31):** Die Berichtigung v0.27 war falsch und ist mit skin-text.md v0.28 zurückgenommen (Deckkraft gilt immer; mit v0.27 kamen die schwarzen Symbole in „Skin Settings“ zurück). Die Fortschrittsleiste im Modus „Slider“ ist `SeekBar3`: Kette `TOP1` (Visibility `ThemeSettingLayout.Position <> 1`) › `LayoutSplitView3` (laBottom, SizeMinimal 0,36, AlignmentLevel 1) › `LayoutTabbedGroup7` (Seiten: `sliderseek` = Seite 0, Visibility `seek.Position = 0`; weitere Seiten für Wellenform) › Panel `normalslider` (Visibility `NOT acPlayerRadioCapture.Action`) › `SeekBar3` (Visibility `acPlayerStopAtEnd.Action`, PlaceInfo `1,0,1,1` `63,19,63,10` 100×14). Referenz beim Abspielen: Cover, Titel, Interpret, Format und die Leiste mit 0:04 / 1:35 sichtbar (`spec-ref/shots/m5-play.png`), aktive Seite `sliderseek`. In JamPlayer bleibt der Bereich beim Abspielen leer (auch schon 0.14.2 unter Xvfb). Prüfen: `acPlayerStopAtEnd.Action` = 1, sobald ein Titel geladen ist; gespeicherte/Vorgabe-Seite der `LayoutTabbedGroup`; Wellenform-Seiten: `mwSeekBarWaveform…` zeichnen (Visibility über `SeekBarWaveformDisplayHelper`, `WaveformEnabled` = 1).
+
+## BUG-123 Nachtrag – Fortschrittsleiste (t143-n10)
+
+**Status:** behoben in 0.14.3 (t143-n10) [UNBESTÄTIGT mit echtem M5].
+**Deckkraft:** Stand vor t143-n9 wiederhergestellt (skin-text.md v0.28: `BlendingModeOpacity` gilt immer).
+**Befund der Kette:** `acPlayerStopAtEnd.Action` blieb beim Abspielen 0 (Ruhewert „nicht verfügbar“ aus v0.9), damit war `SeekBar3` (Visibility `acPlayerStopAtEnd.Action`) immer verborgen. Die `LayoutTabbedGroup` zeigt die erste sichtbare Seite (Vorgabe Seite 0, kein gespeicherter Stand); mit `seek.Position` = 0 ist das `sliderseek`. `TOP1` (`ThemeSettingLayout.Position <> 1`) und `normalslider` (`NOT acPlayerRadioCapture.Action`) sind ohne Radioaufnahme sichtbar. Wellenform-Seiten: `WaveformEnabled` = 1 gilt; ihre Zeichnung habe ich nicht weiter geprüft.
+**Lösung:** Mit geladenem Titel ist `acPlayerStopAtEnd.Action` = 1. Warum Cover und Titel im Infobereich des M5-Hauptfensters fehlen, ist damit nicht geklärt (Rückfrage 561).
+**Tests:** `seek_b123.rs` `m5_seekbar_visible_and_moving_while_playing` (neu: Kette wie M5; gestoppt verborgen, beim Abspielen sichtbar an 63/100×14, Position folgt); `text.rs` `blending_mode_opacity` (angepasst: Deckkraft wieder immer).
+
+## BUG-127 – BB-Codes und Verweise in `TextDisplayEx`
+
+**Status:** behoben in 0.14.3 (t143-n10).
+**Lösung:** Textanzeigen verstehen BB-Codes (`skin-templates.md` §5, K4): `[b]`, `[i]`, `[u]`, `[s]`, `[color=RRGGBB]` (mit/ohne `#`, auch AARRGGBB), `[backcolor=…]` (gelesen, nicht gezeichnet), `[url=…]…[/url]`, ohne Beachtung der Groß-/Kleinschreibung, verschachtelt, offen bis zum Ende; unbekannte Codes bleiben wörtlich. Verweise in `FontColorForHyperlinks` und unterstrichen. `Layout` MultiLine bricht an Wortgrenzen um, Ausrichtung je Zeile; `AutoSize` csHeight passt die Höhe an (`form/richtext.rs`). Klick auf einen Verweis: `OnHyperlinkClick` (Argument `URL`), sonst `http(s)`-Adressen über den Player öffnen; `[url=]` ohne Adresse ruft nur den Handler. `HitTestByText` wird als gesetzt angenommen [Rückfrage 558].
+**Tests:** `richtext.rs` `bb_codes_case_insensitive_nested_unclosed` (neu), `runtime_t6.rs` `hyperlink_in_text_display_ex` (neu: Charm-Text, zwei Zeilen rechtsbündig, Höhe folgt, Verweisfarbe, Klick ruft den Handler).
+
+## BUG-128 – `FindObject('Theme:ContextMenu')` liefert nil
+
+**Status:** behoben in 0.14.3 (t143-n10).
+**Lösung:** `FindObject('Theme:<Gruppe>')` liefert ein Objekt für eine Eigenschaftsgruppe des Schemas; `ContextMenu`/`Menu` ist der Abschnitt `menu`. `Set`/`Get` mit Pfaden: `Name` bzw. `Name.Value` = Wert, `Name.All` = `Left`/`Top`/`Right`/`Bottom` (und Wert), sonst Untereigenschaft. Änderungen am Menüstil wirken beim nächsten Öffnen (`CornerRadius`); `Borders` wertet das Menü noch nicht aus. Andere Gruppen: Aufruf protokolliert und ignoriert [Rückfrage 558].
+**Tests:** `script_b128.rs` `theme_context_menu_object_sets_menu_style` (neu).
+
+## Formatgrenzen (`skin-kompatibilitaet.md` §1), Stand t143-n10
+Nach Containerformat bzw. Dialekt verzweigen außerhalb der Umwandlung (`jam-skin-format`): (1) `skinwin.rs` `fold_docks` – Skins aus ACS4 (`compatibility_mode` 4) und `.jamps` starten mit eingeklappten Dock-Bereichen (R2c/BUG-058, Rückfragen 499–501, `jamps-format.md` §6); Kommentar mit Spec-Verweis ergänzt, aber Widerspruch zu K2 (Rückfrage 560); daran hängen `winvis.rs` (Auf-/Zuklappen, gemerkter Zustand) und `winlayout.rs` (Ablösen ändert die Fenstergröße). (2) `addonctl.rs` – nur der Hinweis „eingeschränkt“ beim Installieren von ACS2/ACS3. Die Engine verzweigt nicht nach Format. Offen in dieser Runde: Vergleichstests ACS3/ACS4/ACS5, BUG-125, BUG-126.
+- **BUG-129 – Charm: `FindObject` findet Elemente anderer Formulare nicht** (K7).
+- **BUG-130 – Charm: weiße Rechtecke statt Symbolen in der unteren Leiste** (K8).
+- **BUG-131 – M5: Titelzeilen im Infobereich fehlen** (Antwort 561: `TextFormat` an Bindungen, `StringOperatorConcatenatorNotificator`, `%UserTemplate4/5`).
+
+## BUG-125 – Bliss-Skins starten kompakt ohne eingebettete Playlist
+
+**Status:** behoben in 0.14.3 (t143-n11) [UNBESTÄTIGT mit echtem BlissLite].
+**Befund:** (1) Skins aus ACS4 (und `.jamps`) klappten beim ersten Start alle Dock-Bereiche ein – formatabhängig (R2c/BUG-058). (2) Für einen Dock-Bereich mit eingebettetem Formular zählte nur dessen Mindestgröße, nicht `SizeMinimal` des Bereichs (§7.12 v0.12/v0.13): BlissLite 450×207 statt 450×607.
+**Lösung (Antworten 559/560, `skin-kompatibilitaet.md` v0.2):** Startsichtbarkeit eingebetteter Formulare nach `InitialVisible` (fehlt = sichtbar), unabhängig vom Format (`docked_initially_hidden`); kompakt starten Skins, die es an `PlaylistFrame`/`MusicLibraryFrame` auf False setzen (Messa, Deep Dark). Die Bibliothek ohne Dock-Bereich öffnet beim ersten Start als eigenes Fenster, außer ihr `InitialVisible` ist False. Das `SizeMinimal` des Dock-Bereichs zählt zur Mindestgröße (das Größere aus ihm und der Mindestgröße des Formulars); beim Anordnen bleibt es keine Untergrenze. Dass das Hauptfenster beim Ein-/Ausblenden den Dock-Bereichen folgt, bleibt an `CompatibilityMode` 4 bzw. `.jamps` gebunden (BUG-061, `jamps-format.md` §6; Rückfrage 562). JAM Dark setzt jetzt `InitialVisible` = False an der Playlist (Grundzustand kompakt, `theme-jamdark.md` §5).
+**Tests:** `winvis.rs` `bliss_structure_same_in_acs4_and_acs5` (neu: Nachbau BlissLite als ACS4 und ACS5 → 450×607, Playlist eingebettet, Bibliothek als Fenster, gleiches Bild), `acs4_frames_start_compact_and_unfold` (Muster jetzt mit `InitialVisible` = False wie Messa/Deep Dark), `jamdark_playlist_hide_and_detach` (angepasst: die ACS5-Fassung startet ebenfalls kompakt); `layout_v13.rs` `case27_dock_without_lower_bound` (angepasst: Mindestgröße mit `SizeMinimal`); Testskins: Dock-Bereich des Grund-Testskins `SizeMinimal` 120,8 (vorher 120,40, zählte nicht), Bibliotheksfenster des Formular-Testskins mit `InitialVisible` = False.
+
+## BUG-129 – Charm: `FindObject` findet Elemente anderer Formulare nicht
+
+**Status:** behoben in 0.14.3 (t143-n11).
+**Lösung (K7):** `FindObject` sucht im eigenen Formular, dann in eingebetteten/abgelösten Formularen, dann in den übrigen Formularen des Skins (Namen setzt der Player in jedes Formular, `set_foreign_elements`). Eingebettete Elemente werden direkt gelesen und gesetzt; `Set` an Elementen anderer Fenster geht über die geteilten Änderungen (`SharedChanges::elements`) an das Formular, das sie hat; `Get` dort liefert nil (außer `Name`) [Rückfrage 563].
+**Tests:** `themectl.rs` `find_object_reaches_other_forms` (neu).
+
+## BUG-131 – M5: Titelzeilen im Infobereich fehlen
+
+**Status:** behoben in 0.14.3 (t143-n11) [UNBESTÄTIGT mit echtem M5].
+**Lösung (Antwort 561):** Attribut `TextFormat` an Links: Vorlage auf den Anzeigewert der Quelle (Eingänge von Providern, `DisplayValue` von Textanzeigen und Knöpfen). `StringOperatorConcatenatorNotificator` gab es schon (wie `StringOperatorConcatenator`, ohne Benachrichtigung). `%UserTemplate4` = `%IF(%Artist,%Artist,) - %Album`, `%UserTemplate5` = `%FileFormat, %SampleRate, %BitRate, %BitDepth, %Channels` [UNBESTÄTIGT]. `Layout` Marquee: Textanzeigen, deren Text breiter ist als das Element, laufen wie die Laufschrift mit ihrem eigenen Text [UNBESTÄTIGT: Takt].
+**Tests:** `title_b131.rs` `m5_title_lines` (neu).
+
+## BUG-126, BUG-130 – offen
+Ohne Skin-Daten nicht nachstellbar; Struktur erfragt (Rückfragen 564, 565).
+
+## BUG-126 – Charm: Navigationsknöpfe über dem Fenster (Stand t143-n12)
+
+**Status:** offen – mit der Struktur aus Anhang A nicht nachgestellt (Rückfrage 566).
+**Befund:** Nachbau von `skin-kompatibilitaet.md` Anhang A (`charm_b126.rs`): Bei 920×640 ist `mwControls` 117 hoch, `mwNavigation` 310×117 (`SizeMaximal`/`SizeMinimal` 310,0 – die 0 gilt bereits als „keine Grenze“, `place_clients`), `mwbPlay` bei y = (117 − 60)/2 = 28 über der Oberkante der Zeile, alle Navigationsknöpfe innerhalb der Zeile. Das Selbstausblenden wirkt: unter 720 Pixeln verschwindet `mwNavigation`, `mwCompactNavigationHost` und `mwControlPanelCompact` erscheinen, `mwControlPanel` verschwindet. Die Ursache liegt also außerhalb der gelieferten Struktur (Texturen/Content Offsets von `mwFrame`/`mwContent`, Bilder der Knöpfe, tatsächliche Fenstergröße o. Ä.).
+**Tests:** `charm_b126.rs` `charm_navigation_inside_controls_row` (neu, hält die Anordnung fest).
+
+## BUG-130 – Charm: weiße Rechtecke statt Symbolen
+
+**Status:** behoben in 0.14.3 (t143-n12).
+**Lösung (`skin-image-formats.md` v1.11):** Die Regel „lauter gleiche Zeilen (Spalten) füllen die Höhe (Breite)“ gilt nur mit Rändern A ≠ 0 oder ohne Streckmodus Center; Center ohne Ränder zeichnet das Einzelbild unverändert mittig.
+**Tests:** `image_v16.rs` `center_without_margins_keeps_equal_rows_small` (neu: 13×3 in 34×34 → Strich in der Mitte; mit A = 0,2,0,2 wie WMP11Beta weiter gefüllt), `equal_rows_other_direction_keeps_mode` (angepasst: jetzt mit Rändern A 0,2,0,2, ohne Ränder füllt Center nicht mehr).
+
+## Nachträge zu BUG-119/127 (Antworten 555, 558), t143-n12
+- Im Suchfeld des Baums bewegen ↑/↓ (Bild ↑/↓: zehn) die Baumauswahl, nicht die Tabelle. Test: `mlwin.rs` `tree_search_arrows_move_tree_selection` (neu).
+- `OnHyperlinkClick`: `Arguments` ist veränderbar (`Arguments.Set(…)`); `Handled` = True unterdrückt das Öffnen der Adresse, sonst wird sie nach dem Handler geöffnet. `HitTestByText` = False: das ganze Rechteck nimmt den Klick für den ersten Verweis an. `[backcolor=…]` wird als Fläche hinter dem Abschnitt gezeichnet. Test: `runtime_t6.rs` `hyperlink_handled_hit_area_and_backcolor` (neu).
+
+## Formatgrenzen – Vergleichstest ACS3 (t143-n12)
+Der BlissLite-Nachbau (`testskin::bliss_like`) gibt es jetzt auch als ACS3 Variante B (BXML-Layouts, Bilder ASEIMG32, Dock-Bereich mit `ControlName`, `skin-migration.md` §1/§4.6). Nach der Umwandlung ergibt er denselben Objektbaum: gleiche Anfangsgröße 450×607, eingebettete Playlist, Bibliothek als Fenster, pixelgleiches Bild wie ACS4 und ACS5. Test: `winvis.rs` `bliss_structure_same_in_acs4_and_acs5` (erweitert um ACS3).
+
+## Hinweis – instabile Tests in `make ci` (t143-n12)
+Ohne Codebezug zu N12 je zeitweise rot, im nächsten Lauf grün: `wayland.rs` `wayland_settings_folder_field_keeps_dialog_usable` (3 von 6 Läufen; mal Sitzung s2-auto, mal s2-130 – Klick trifft vor dem Umskalieren des Dialogs, Zeitverhalten unter weston) und `jam-session` `state.rs` `resume_continues_at_saved_position` (1 von 6; Position 0 statt 5024). Noch nicht behoben.
+- **BUG-130 Nachtrag (Spec-Team, echtes Charm nach N12):** „···“ und „+“ erscheinen jetzt, der Knopf „Entfernen“ (`pwbRemove`/`mlbDelete`, `Skin.Button.Delete`) zeigt weiter ein weißes Rechteck (34 breit). Vermutung: das Bild hat im ACS5-Binärformat doch Ränder A/D oder einen anderen Streckmodus als im Editor-Export angegeben [UNBESTÄTIGT]; Ist-Werte mit dem Diagnosewerkzeug (N13) ermitteln.
+
+## Diagnosewerkzeug für BUG-126/130 (t143-n13)
+`jam-theme layout <skin> <formular> [B H] [--scale=…]` und `jam-theme res <skin> <ID> [B H]` (BUILD.md, „Skin-Werkzeug“) liefern die Ist-Werte aus dem echten Skin: für BUG-126 Rechteck, Sichtbarkeit mit Grund und errechnete Mindestgröße von `mwControls`/`mwNavigation` und ihren Eltern; für BUG-130 die Kette von `Skin.Button.Delete` bis zum Bild, Ränder A/D, Streckmodus, Flags, „Zeilen/Spalten gleich“ und die greifende Zeichenregel (dieselbe Entscheidung wie beim Zeichnen, `jam_skin_engine::draw_rule`). Der Skin wird wie im Player gelesen und umgewandelt; ohne Größenangabe gilt `InitialSize` – weicht die Fenstergröße im Player ab, die tatsächliche Größe angeben. Nachtrag: `res` zeigt je Bild den Kopf von `fram`/`ifam` und je Einzelbild deren Werte (X, Y als Code oder Farbe) – für BUG-130 (meldet „Farbfläche (einfarbig)“ für `Skin.Button.Delete`; vorläufige Regel zu `ifam` erst nach Zustimmung des Spec-Teams).
+**Tests:** `crates/jam-tools/tests/diag_golden.rs` (neu: `layout_golden`, `res_golden`, `layout_unknown_form_is_an_error`, `cli_layout_and_res_match_library`) mit dem Muster `testdata/own/diagmuster`.
+
+## BUG-126 – Charm: Navigationsknöpfe über dem Fenster – behoben (t143-n13)
+
+**Status:** behoben in 0.14.3 (t143-n13).
+**Ursache (mit `jam-theme layout` am echten Charm):** `mwNavigation | 305,8,310,0 | … SizeMinimal 310,0 SizeMaximal 310,0 AutoHide 720 fest BH`. „fest BH“ kommt aus `AllowResizeByWidth`/`AllowResizeByHeight` = False am Element (in Anhang A nicht aufgeführt), nicht aus der Gleichheit von `SizeMinimal` und `SizeMaximal`: Die Engine hielt damit die Wunschgröße, in der Höhe also 0; `mwbPlay` lag bei y −22. Der Nachbau ohne diese Eigenschaften zeigte den Fehler deshalb nicht.
+**Lösung:** Eine 0 in `SizeMaximal` heißt in dieser Richtung immer „keine Grenze“, auch bei `AllowResizeBy…` = False und gleichem `SizeMinimal`; eine 0 in `SizeMinimal` „keine Untergrenze“ (`BackgroundProps::grows_width`/`grows_height`, Verweis auf `skin-layout.md` §2.2). Ohne `SizeMaximal` hält `AllowResizeBy…` = False weiter die Wunschgröße (§7.11, Pandemic). `mwNavigation` ist damit 310 breit fest und 117 hoch, `mwbPlay` 28 unter der Oberkante von `mwControls` (y 36 im Fenster). Regel als [UNBESTÄTIGT] in Rückfrage 567.
+**Tests:** `charm_b126.rs` `charm_fixed_navigation_height_is_free` (neu; ohne die Änderung: 305,8,310,0 wie im echten Charm).
+
+## Hinweis – bekannter Hänger in `make ci` (t143-n13)
+`jam-desktop` `tests/tray_portal.rs` `logind_suspend_and_power_off` hängt gelegentlich (über 60 s, Stufe test rot, Prozess muss beendet werden); in t143-n13 zweimal hintereinander, vorher selten. Ohne Codebezug zu N13 (jam-desktop unverändert). Noch nicht behoben, Ursache offen (Aufruf an den Test-Bus ohne Antwort?).
+- **BUG-132 – Charm: Titel/Interpret/Album fehlen** (`%UserTemplate1–3`, K9).
+- **BUG-133 – Charm: Wellenform-Fortschrittsleiste fehlt** (K10).
+- **BUG-129 Rest:** `FindObject` auf Layout-Elemente anderer Formulare (K11).
+
+## BUG-130 – Charm: Knopf „Entfernen“ weiß – behoben (t143-n14)
+
+**Status:** behoben in 0.14.3 (t143-n14).
+**Ursache (mit `jam-theme res`):** `Skin.Button.Delete.AccentResource` hat einfarbige Einzelbilder (13×3, Center); die Regel §4.5 v1.5 machte daraus eine Fläche über den ganzen Knopf. Das Bild hat `ifam` mit X ≠ Y.
+**Lösung (`skin-image-formats.md` §4.5 v1.12):** Farbfläche nur, wenn `ifam` für das Einzelbild X = Y nennt; sonst nach Streckmodus (Center ohne Ränder: kleiner Strich mittig). Umgewandelte ACS3/ACS4-Skins (Stufe gesetzt) ohne `ifam` bekommen es beim Entpacken wie von der Umwandlung (`legacy_ifam`: X = Y = Farbe bei einfarbigen Einzelbildern) – dort bleibt die Pixelprüfung. `draw_skin_image`, Varianten (dpi) und `draw_rule`/`jam-theme res` entscheiden gleich; `res` zeigt „einfarbig ja/nein“ und die Zeile „Umwandlung“.
+**Tests:** `layout_v12.rs` `uniform_frame_fills_target` (angepasst: ACS5 ohne `ifam` bzw. mit X ≠ Y mittig, mit X = Y Fläche, ACS4/ACS3 ohne `ifam` Fläche), `legacy_ifam_marks_uniform_frames` (neu); `diag_golden.rs` `res_golden` (erweitert: einfarbiges Bild wie Charm, ACS5 ohne `ifam`, ACS4).
+
+## BUG-132 – Charm: Titel/Interpret/Album fehlen – behoben (t143-n14)
+
+**Status:** behoben in 0.14.3 (t143-n14).
+**Lösung:** `%UserTemplate1` = `%IF(%Title,%Title,%FileName)`, `%UserTemplate2` = `%Artist`, `%UserTemplate3` = `%Album` (skin-templates.md, Nachtrag 2026-12-31) [UNBESTÄTIGT], wie 4 und 5 auch in `TextFormat` von Bindungen.
+**Tests:** `title_b131.rs` `charm_user_templates_1_to_3` (neu: Notificator mit `TextFormat="%UserTemplate1"`, Zeilen mit `%UserTemplate2/3`).
+
+## BUG-133 – Charm: Wellenform-Fortschrittsleiste fehlt – Übergang (t143-n14)
+
+**Status:** teilweise – Fläche mit Fortschritt, ohne Wellenform; Ist-Werte erfragt (Rückfrage 568).
+**Befund:** `SeekBar` zeichnete nur sein `Skin` (dünne Linie); `Waveform.Color`/`Waveform.ColorProgress` wurden nie gelesen, `prvPlayingFileInfo.Waveform` gibt es nicht.
+**Übergang [UNBESTÄTIGT]:** Ein `SeekBar` mit Binding auf den Eingang `Waveform` zeichnet bei geladenem Titel (`prvPlayerState.State` ≠ 0) die Fläche in `Waveform.Color` und den Fortschritt ⌊p · W⌋ in `Waveform.ColorProgress` (innerhalb `Waveform.Offsets`), darüber wie bisher `Skin`/`SkinThumb`. Gestoppt bleibt es beim bisherigen Bild. Ob `mwSeekBarWaveform` bei uns sichtbar ist und was `SeekBarWaveformDisplayHelper` liefert, zeigt jetzt `jam-theme layout … --playing` (Bindungen und Provider mit Werten).
+**Tests:** `waveform_b133.rs` `waveform_seekbar_area_with_progress` (neu; Farben als Gruppe und flach).
+
+## BUG-129 Rest – `FindObject` auf Layout-Elemente anderer Formulare – behoben (t143-n14)
+
+**Status:** behoben in 0.14.3 (t143-n14).
+**Ursache:** Die Namen für `FindObject` über Fenstergrenzen kamen nur aus geladenen Formularen; `Set('Color.ID', …)` schrieb nur eine flache Eigenschaft, die Farbe des Elements blieb.
+**Lösung:** `skin_element_names` sammelt die Namen aller `item`/`control` aus allen Layout-Dokumenten des Skins (auch nicht geladene Formulare); `Set('Color'|'Color.Value'|'Color.ID', …)` ändert die Farbe des Elements (Verweis bzw. eigener Wert), auch über die geteilten Änderungen in anderen Fenstern.
+**Tests:** `themectl.rs` `find_object_sets_color_of_layout_elements_elsewhere` (neu; ohne die Änderung „Zugriff auf nil“).
+
+## BUG-129 Rest 2 – „Zugriff auf nil (Set)“ beim Start (t143-n15)
+
+**Status:** behoben in 0.14.3 (t143-n15).
+**Ursache:** Die Elementnamen aller Formulare bekam jedes Formular erst nach dem Laden vom Player (`with_shared_element_names`). Läuft ein Formularskript schon beim ersten Layout davor (eingebettete Formulare, Zusatzfenster wie „Skin Settings“), fand `FindObject` Elemente anderer Formulare nicht – je Ziel genau einmal (Charm `ThemeAppearanceSwitcher` 32:34, 34:30, 36:33: `mlTableToolbar`, `pwToolbar`, `mlbSeparator`).
+**Lösung:** Der Lader (`FormLoader`, auch `Form::load`) gibt jedem Formular – auch eingebetteten – die Namen aller `item`/`control` aller Layout-Dokumente des Skins schon beim Laden mit (`skin_element_names`, einmal je Ladevorgang).
+**Tests:** `findobject_b129.rs` `find_object_in_every_form_context`, `single_form_load_knows_other_documents` (neu: Schema-Skript, Zusatzfenster, eingebettete Bibliothek, nie geladenes Formular; ohne die Änderung genau „Zugriff auf nil („Set“)“).
+
+## BUG-133 Nachtrag – `Waveform.Offsets` (t143-n15)
+Antwort 568 bestätigt den Übergang (Farben `Waveform.*`, Fläche innerhalb `Waveform.Offsets`; gestoppt verborgen über den Helper). Die Ränder wirkten schon (in der Gruppe bzw. flach), jetzt mit Test und ohne Unterscheidung der Groß-/Kleinschreibung. **Tests:** `waveform_b133.rs` `waveform_offsets_inset_area_and_progress` (neu: 1,4,1,4 → 198×27).
+
+## BUG-130 Nachtrag – `ifam` aus der Umwandlung (Antwort 569, t143-n15)
+Die Umwandlung ACS3/ACS4 → ACS5 schreibt `ifam` wie die Referenz (`SkinImage::reference_ifam`: einfarbig X = Y = Farbe, sonst X = Y = Code der Deckkraft 0/1/2 [Code UNBESTÄTIGT]) für ASEIMG32 und für ACLIMG32 ohne `ifam`; `fram` bleibt. Ein vorhandenes `ifam` bleibt bytegleich. Die Ergänzung beim Entpacken in der Engine (`legacy_ifam`, N14) entfällt – Formatwissen nur in der Umwandlung (`skin-kompatibilitaet.md` §1). **Tests:** `migrate.rs` `conversion_writes_reference_ifam` (neu), `scrollbar_orientation_and_offsets` (angepasst: ACLIMG32 mit gesetztem B unverändert bis auf das ergänzte `ifam`); `layout_v12.rs` `uniform_frame_fills_target` (angepasst: Fall „umgewandelt“ über `reference_ifam` statt Stufe ohne `ifam`; `legacy_ifam_marks_uniform_frames` entfällt); `diag_golden.rs` `res_golden` (Fall ACS4 über `reference_ifam`).
+
+## Hinweis – instabile Tests, Stand t143-n15
+Bei hoher Last (Load 11–13) scheiterte `wayland_settings_folder_field_keeps_dialog_usable` in N14/N15 in 6 von 12 Läufen (je eine Sitzung, s2-auto oder s2-130: Klick auf den Dialog ohne Wirkung) und `resume_continues_at_saved_position` in 2 von 12; einmal `jam-skin-editor` `import_assign_save_reopen` („X-Server: Connection reset“). Ohne Codebezug, noch nicht behoben.
+- **BUG-129 Abschluss (Spec-Team, echtes Charm nach N15):** Es bleibt eine Meldung bei `ThemeAppearanceSwitcher` 36:33: `FindObject('pwbSeparator')` – dieses Element gibt es in Charm **nicht** (in keinem Layout-Dokument). `nil` ist hier also richtig; ob die Referenz bei `Set` an `nil` abbricht oder es übergeht, ist offen [UNBESTÄTIGT]. Kein sichtbarer Unterschied, weil die folgenden Zeilen nur Vorgaben setzen, die schon gelten.
+
+## Rückmeldungen Prüfliste 0.14.3, vierte Runde
+- Ok: Suchfelder, M5-Hauptmenü, M5-Visualisierung bei normalen Titeln. Schrift: Prüfung später. M5 beim Abspielen: „passt noch nicht“ (Einzelheiten folgen, evtl. mit weiteren Skin-Funktionen).
+- **BUG-134 – M5: Rechtsklick aufs Cover öffnet die Visualisierung nicht bei Radio/Podcast:** Ohne Cover sind `CoverArtDisplay`/`Panel107` verborgen (`prvPlayingFileInfo.CoverArt` → `Visibility`); die Bindung `VisualizationFrame.Visible` → `ContextMenu` steht aber auch an den sichtbaren Panels `ROUNDED`/`CIRCLE` (80×80, Visibility nach `ShowHideArt7`). Rechtsklick dort muss ebenfalls umschalten [aus den Skin-Daten].
+- **BUG-135 – Link-Text (Charm „old skin“) wirkt beim Projektinhaber nicht:** Handler `ThemeBackToOldSkinHelper` ruft `ApplySkin('Bliss 4K')`. Prüfen: Klick erreicht den Handler? `ApplySkin` mit Skinnamen (Suche in den Skin-Ordnern, mit/ohne Endung, Leerzeichen im Namen); ist der Skin nicht installiert, Hinweis statt nichts.
+- **BUG-136 – Fehlende Bildlaufleisten:** Podcast-Dialog (Ergebnisliste und Liste der abonnierten Kanäle), Dialog „Podcast suchen und abonnieren“ (Ergebnisliste), Radio-Browser (Ergebnisliste). Listen mit mehr Einträgen als Platz brauchen eine senkrechte Bildlaufleiste wie die übrigen eigenen Listen (Mausrad, Ziehen, Klick in die Bahn).
+- **W-8 – JAM Dark: blinkendes „recording“ bei laufender Aufnahme.** Spec: theme-jamdark.md v0.7.
+
+## BUG-134 – M5: Rechtsklick aufs Cover ohne Cover – behoben (t143-n16)
+
+**Status:** behoben in 0.14.3 (t143-n16).
+**Ursache:** Der Rechtsklick wertete `VisualizationFrame.Visible` → `ContextMenu` nur am getroffenen Element aus. An `ROUNDED`/`CIRCLE` liegt ein sichtbares Kind darüber (ohne eigene Aktion), das den Klick bekam; die Bindung des Panels wurde nicht gefunden.
+**Lösung:** Fehlt die Bindung am getroffenen Element, gilt die des nächsten Elternteils (nicht, wenn das getroffene Element ein Knopf mit eigenem Menü ist).
+**Tests:** `cover_b134.rs` `right_click_on_panel_without_cover_toggles_visualization` (neu: Muster ohne Cover, Klick aufs Kind, aufs Panel und auf `CIRCLE`; ohne die Änderung nichts beim Kind).
+
+## BUG-135 – Verweis „old skin“ (Charm) – behoben (t143-n16)
+
+**Status:** behoben in 0.14.3 (t143-n16).
+**Ursache:** Der Klick erreichte den Handler `ThemeBackToOldSkinHelper`, aber `ApplySkin` war nicht umgesetzt (nur Protokoll „nicht ausgeführt“).
+**Lösung:** `ApplySkin(Name)` geht über `ActionHandler::apply_skin` an den Player; nach dem Skript sucht er den Skin in allen Skin-Ordnern (`start::find_skin_by_name`: ohne Groß-/Kleinschreibung, genauer Dateiname, Name ohne Endung, zuletzt ohne Leerzeichen/`_`/`-`; `''` = Standard-Skin) [Vorschlag] und wechselt; ist er nicht installiert, erscheint der Hinweis „Skin nicht installiert“, der Skin bleibt.
+**Tests:** `skinforms.rs` `old_skin_link_applies_skin_by_name` (neu: echte Kette Klick → Handler → `ApplySkin('bliss 4k')` → Wechsel auf „Bliss 4K.acs5“; ohne installierten Skin Hinweis), `find_skin_by_name_rules` (neu).
+
+## BUG-136 – Fehlende Bildlaufleisten – behoben (t143-n16)
+
+**Status:** behoben in 0.14.3 (t143-n16).
+**Lösung:** Gemeinsame Bildlaufleiste der eigenen Listen `jam_ui::listbar` (wie die Kürzelliste der Einstellungen: Mausrad 3 Zeilen, Schieber ziehen, Klick in die Bahn seitenweise; nur bei Überlauf, Zeilen werden schmaler). Eingebaut in: Podcast-Fenster (Abos und Folgen), „Podcast suchen und abonnieren“ (Treffer), Radio-Browser (Ergebnisse); bei der Durchsicht der übrigen eigenen Dialoge zusätzlich die Filterliste der Bibliothek (Text-Filter) und die Aufklapplisten der Einstellungen. Ohne überlaufende Listen: Konverter, Zeitplaner, intelligente Playlist, Namen, Meldungen; Dateiinfo (Liedtext) und Kürzel hatten schon eine Leiste.
+**Tests:** `jam-ui` `listbar::tests` (neu), `rbwin.rs` `result_list_has_scrollbar`, `pcwin.rs` `both_lists_have_scrollbars`, `pcsearch.rs` `hit_list_has_scrollbar`, `filterwin.rs` `filter_list_has_scrollbar` (neu, gemeinsame Prüfung `listbar_check.rs`).
+
+## W-8 – JAM Dark: blinkendes „recording“ – umgesetzt (t143-n16)
+Nach `theme-jamdark.md` v0.7 §5 Nr. 1: `TextDisplay` `mfRecording` (13, 42, 80 × 14 in `mfBottom`, 11 px, Farbe `Rec` `#E04040`), sichtbar über `acPlayerRadioCapture.State` und `RecBlink.Position = 0`; Zeitgeber `RecBlinkTimer` (`LogicalOperatorTimer`, 1000 ms, `Accessibility` = Aufnahme) schaltet den Zähler `RecBlink` (`Module` 2) – nur Skin-Mittel, im ACS5-Export gleich. Generator `themes/jamdark/gen/layouts.py`, Quellen neu erzeugt. **Tests:** `winvis.rs` `jamdark_recording_indicator_blinks` (neu: `.jamps` und ACS5-Export; Lage, Blinken 1 s, ohne Aufnahme verborgen).
+- **BUG-137 – Layout-Wahl per Skript (M5, Charm: Standard/Modern/Classic) wirkt nicht aufs Hauptfenster.** Spec: skin-kompatibilitaet.md §3 (Formular-Objekte mit `Dock`/`Undock`, `Visible`, `RegisterInMenu`; Dock-Bereich `Restriction`; `Width`/`Height` = 1 → Mindestgröße; Zähler-Skript `Execute(var ALayout)`; `Sender.Get('Tag')`).
+
+## BUG-137 – Layout-Wahl per Skript (Charm, M5) – Teil 1 (t143-n17)
+
+**Status:** teilweise behoben (Teil 1); Teil 2 offen: eigenes Fenster für ein per Skript abgedocktes Formular außer der Playlist (Charm Classic: Bibliothek 496×542, Rückfrage 570).
+**Ursache:** Mehrere fehlende Teile der Skriptschnittstelle (`skin-kompatibilitaet.md` §3): `Sender.Get('Tag')` lieferte ohne Eigenschaft nil; das Skript eines `ScriptableOperatorCounter` ohne Binding auf `Position` (Charm `ThemeSettingLayout`) lief nie; eine per Skript gesetzte Position erreichte die übrigen Formulare nicht; Formular-Objekte nahmen `Visible`/`RegisterInMenu`/`Width`/`Height` nicht an; `Dock`/`Undock` wirkten nur im eigenen Formular; `Restriction` und `WindowState` fehlten.
+**Lösung (Teil 1):**
+- `Get('Tag')` (Vorgabe 0); Zählerskript ohne Binding: einmal beim Laden mit der (gespeicherten) Position [UNBESTÄTIGT, Vorschlag], dann bei jeder Änderung; `Set('Position')` aus einem Skript gilt in allen Formularen und wird je Skin gemerkt.
+- Formular-Objekt: `Get('WindowState')` (`wsNormal`/`wsMaximized`, vom Fenster gemeldet); `Set('Width'/'Height', 1)` = Mindestgröße des neuen Layouts (auch aus einem anderen Fenster, Charm „Skin Settings“); `Set('Visible')` zeigt einen Dock-Bereich bzw. öffnet das eigene Fenster; `Set('RegisterInMenu')` für alle Kopien des Formulars; `Dock`/`Undock` führt der Player aus – die Playlist über die Mechanik des Ab-/Andockens per Maus, andere eingebettete Formulare im Hauptformular (ohne eigenes Fenster, Teil 2).
+- Dock-Bereich `Set('Restriction', 'NoUndocking')`: kein Abdocken per Ziehen.
+- `jam-theme layout --counter Name=Wert` für die Ist-Werte je Layout.
+**Tests:** `skinforms.rs` `layout_switch_by_script` (neu: Muster `testskin::acs5_layout_switch` – Klick im Fenster „Skin Settings“, Wechsel der sichtbaren Teile, Modern ohne Abdocken, Classic ab-, Standard angedockt, Mindestgröße je Layout, gespeicherter Zustand nach Neustart, maximiert kein Verkleinern), `diag_golden.rs` `layout_with_counter_position` (neu), `providers_v12.rs` `script_calls_are_logged` (angepasst: Zähler ohne Binding läuft einmal beim Laden).
+
+## BUG-137 – Teil 2: eigenes Fenster für per Skript abgedockte Formulare – behoben (t143-n18)
+
+**Status:** behoben in 0.14.3 (t143-n18); BUG-137 damit vollständig.
+**Lösung (Antwort 570):** Ein per Skript (`Undock`) abgedocktes Formular außer der ablösbaren Playlist bekommt ein eigenes Fenster (`undockwin.rs`, gleiche Mechanik wie das abgelöste Playlist-Fenster: das Formular bleibt Teil des Hauptformulars).
+- Größe: Dock-Bereich + `ContentExtends` aus dem letzten fertigen Layout (`Form::undocked_window_size`; das Skript dockt während des Layouts nach dem Wechsel ab, die Referenz nimmt den Dock-Bereich des vorigen Layouts: Charm Modern 478×524 → 496×542), mindestens die Mindestgröße des Formulars.
+- Lage: mittig über dem Hauptfenster, ganz im Arbeitsbereich; gemerkte Lage und Größe haben Vorrang [Vorschlag].
+- Schließen (Fensterverwaltung, `<Formular>.Visible`) blendet nur aus, das Formular bleibt abgedockt; mit `RegisterInMenu` = True steht es im Hauptmenü. `Dock` schließt das Fenster und merkt Lage und Größe. Gemerkt je Skin (`skin_windows`, neu mit Größe).
+- `jam-theme layout`: abgedockte Formulare in der Größe ihres Fensters, Kopfzeile `# Fenster …`.
+**Tests:** `skinforms.rs` `classic_library_gets_own_window` (neu: Muster mit Dock-Bereich `ContentExtends` 9 und 9-px-Rahmen; Classic → Fenster 318×218 mittig, Schließen/Menü, Neustart mit gemerkter Lage/Größe, Standard → angedockt, Fenster weg, erneut Classic an gemerkter Lage), `diag_golden.rs` `layout_lists_undocked_window_size` (neu); `layout_switch_by_script` (Muster erweitert, unverändert grün).
+- **BUG-137 Nachtrag (Spec-Team, echtes Charm nach N18, `spec-ref/shots/compat/j-charm-classic.png`):** Modern 1018×626 = Referenz; Classic: Bibliotheksfenster 496×542 = Referenz. Abweichungen: (a) Hauptfenster in Classic **416×458** statt 416×506 (Referenz und `jam-theme layout --counter ThemeSettingLayout=2` ergeben 506); (b) die per Skript abgedockte Bibliothek ist **leer** (Baum ohne Einträge, Tabelle „0 / 00:00:00:00 / 0 B“), obwohl die Bibliothek 5 Titel hat.
+
+## BUG-137 Nachtrag (a)/(b) – behoben (t143-n19)
+
+**(a) Hauptfenster in Classic 416×458 statt 416×506.** Ursache: `Width`/`Height` = 1 berechnete die Mindestgröße bei der bisherigen Fenstergröße (Modern, 1018 breit). Dort ist Charm `mwNavigation` (`AutoHide`, Schwelle 720) noch sichtbar und `mwCompactNavigationHost` (48 hoch) verborgen; erst bei 416 Breite blendet sich die Navigation aus und die Ersatzzeile erscheint. `jam-theme layout 1 1` rechnet bei der kleinsten Größe und ergab 506. Lösung: Mindestgröße bei der Zielgröße neu berechnen, bis sie sich nicht mehr ändert (`take_script_resize`, höchstens 6 Runden) – beide Wege ergeben dieselbe Größe.
+**(b) Abgedockte Bibliothek leer.** Ursache: Der Listen-Controller kannte nur das Bibliotheksfenster und die eingebettete Bibliothek; die Daten der Bibliothek werden nur bei sichtbarer Bibliothek aufgebaut (`ml_visible`), das per Skript abgedockte Formular galt nicht als solche. Lösung: dritter Ort der Bibliothek – das abgedockte Formular mit `MLTable`/`MLGroupingTree` im offenen eigenen Fenster (`ml_undocked_name`, `ml_window_key`): Daten, Maus (über `ml_pointer`), Tasten, Menüs und Filter gehören zu diesem Fenster.
+**Tests:** `skinforms.rs` `layout_switch_by_script` (angepasst: Muster mit `Nav`/`CompactHost` wie Charm, Mindestgrößen 300×278 / 450×230 / 200×118, Classic = `jam_tools::diag::settled_form_with(…, (1, 1), ThemeSettingLayout=2)`; mit nur einer Runde 200×70), `classic_library_gets_own_window` (unverändert grün), `mlwin.rs` `script_undocked_library_shows_titles` (neu: fünf Titel, Classic per Klick – Inhalt „5 …“, Zeile per Klick gewählt; ohne die Änderung leer).
+- **BUG-138 – M5: Layout-Schalter (`Switch` mit `OnClick`) lösen den Handler nicht aus** (skin-kompatibilitaet.md §4).
+- **BUG-139 – Skriptmeldungen bei Aufrufen an nicht vorhandene Elemente** (Charm, M5): Aufrufe an `nil` still übergehen, Skript läuft weiter (§4, [UNBESTÄTIGT]).
+
+## BUG-138 – M5: Layout-Wahl per `Switch` wirkt nicht – mit dem Muster nicht nachgestellt (t143-n20)
+
+**Status:** offen (Rückfrage 571).
+**Befund:** Ein `Switch` mit `Tag`, `OnClick` = `ThemeClickHandler` und Bindungen nur für `Accessibility` (`Value <> N`) und `State` (`Value = N`) an `ThemeSettingLayout.Position` ruft beim Klick den Handler mit `Sender` = Schalter auf – Muster `testskin::acs5_layout_switch_m5`: Modern und Classic wechseln, die Position wird gemerkt. `OnClick` läuft für `Switch` über denselben Weg wie für `Button` (`press_action`). Die Ursache in M5 liegt also woanders (Treffer auf ein anderes Element, nicht verfügbar, Name doppelt o. Ä.); `jam-theme layout` zeigt jetzt dafür je Element `Ereignisse OnClick=… Tag=…`.
+**Tests:** `skinforms.rs` `m5_switches_run_on_click_handler` (neu, grün; hält das Verhalten fest).
+
+## BUG-139 – Aufrufe an nil – behoben (t143-n20)
+
+**Status:** behoben in 0.14.3 (t143-n20).
+**Lösung (`skin-kompatibilitaet.md` §4 [UNBESTÄTIGT], ersetzt für diesen Fall „Laufzeitfehler“ in `skin-script-runtime.md`):** `Set`, Methodenaufrufe (`Execute` …) und Zuweisungen an nil tun nichts, `Get` an nil liefert nil; die Argumente werden ausgewertet, das Skript läuft weiter. Vermerkt nur im Skriptprotokoll, auf stderr mit `JAMPLAYER_DEBUG`. Betrifft Charm `pwbSeparator`, M5 `coverart`/`coverart2`/`ContainerS1/2`/`pwTabsArea1`.
+**Tests:** `script_interp.rs` `testfall2_findobject_nil` (angepasst: `nil.Set`, `nil.Get`, `nil.Execute`, danach laufen die folgenden Anweisungen), `exit_and_finally` (angepasst: Laufzeitfehler jetzt Division durch 0), `script_form.rs` `runtime_error_is_logged_and_skin_continues` und `runtime_t6.rs` `runtime_error_reported_once` (angepasst: echter Laufzeitfehler – unbekannte Methode – statt nil-Zugriff).
+- **BUG-138 erledigt (kein Fehler):** Testablauf des Spec-Teams (xdotool `click`); mit `mousedown`/`mouseup` wechselt M5 auf Modern (1001×606). Offen [UNBESTÄTIGT]: erster Klick ins nicht aktive Fenster „Skin Settings“ ohne Wirkung.
+- **BUG-140 – M5 Modern: Playlist ohne Einträge.** Nach dem Wechsel auf Modern zeigt die Playlist rechts „Default“, aber keine Einträge und „0 / 00:00:00:00 / 0 B“ (`spec-ref/shots/compat/j20-m5-modern.png`); die M5-Layout-Skripte docken `playlistframe` per `Dock` (Skript `ThemeSettingLayout`, Dock-Bereiche `LayoutDockSite`/`LayoutDockSite1`). Vermutlich wie BUG-137 (b): das umgedockte Formular hängt nicht an den Playlist-Daten.
+- **BUG-141 – Bei Skalierung ≠ 100 % fehlen Steuerelemente im LayoutScrollView (M5 „Skin Settings“):** Projektinhaber (Wayland, 130 %) sieht unter „Layout“, „Theme“, „Playback buttons“ nur graue Flächen. Nachgestellt mit `--scale 130` unter X11 (`spec-ref/shots/compat/j-m5-130.png`): Die Panels werden gezeichnet, ihre Kinder (Schalter, Beschriftungen, Symbole) nicht. `jam-theme layout … --scale=130` rechnet die Rechtecke richtig (z. B. `chModernLayout` Gerät 315,173,34,34) → Fehler beim Zeichnen/Beschneiden im ScrollView mit Skalierung. Bei 100 % korrekt.
+
+## BUG-141 – Skalierung ≠ 100 %: Steuerelemente im LayoutScrollView fehlen – nicht nachgestellt (t143-n21)
+
+**Status:** offen (Rückfrage 572).
+**Befund:** Mit synthetischen Mustern zeichnet die Engine die Kinder eines `Panel` im `LayoutScrollView` bei 100, 130 und 200 % an der skalierten Stelle: Farbflächen, ein `Button` mit Bildsatz (96/192 dpi, Variantenweg), mit und ohne `set_scroll_content_free` (wie die eigenen Fenster des Skins) und gescrollt; die Trefferprüfung bei 130 % (logische Koordinaten) trifft das Kind. Das eigene Fenster „Skin Settings“ zeichnet genauso (`layout`, `Surface::for_ui`, `render`). Die Ursache liegt also in den M5-Daten (z. B. Bilder, Sichtbarkeit, Schriften) – Ist-Werte erfragt.
+**Tests:** `scale_b141.rs` `scroll_view_children_drawn_at_every_scale`, `scroll_view_hit_test_at_130_percent`, `scrolled_scroll_view_moves_panel_children`, `image_set_button_in_scroll_view_at_scale` (neu, grün; Absicherung).
+
+## BUG-140 – M5 Modern: Playlist ohne Einträge – nicht nachgestellt (t143-n21)
+
+**Status:** offen (Rückfrage 573).
+**Befund:** Muster wie M5 (`testskin::acs5_m5_dock_switch`: `LayoutDockSite1` mit `ml`, `LayoutDockSite` mit `playlistframe`; Standard dockt die Playlist ab, Modern per Klick auf einen `Switch` in „Skin Settings“ wieder an, mit `Restriction`): Nach dem Wechsel zeigt die angedockte Playlist die 5 Einträge der aktiven Playlist, `Playlist.ContentInfo` zählt sie. Die Daten kommen für alle Formulare aus derselben Quelle (`PlaybackState`, auch eingebettet/abgedockt); der Zwischenspeicher der Zeilen erneuert sich bei geänderten Daten. Die Ursache liegt in der M5-Struktur.
+**Tests:** `skinwin.rs` `m5_redocked_playlist_shows_entries` (neu, grün; Absicherung).
+
+## Hinweis – erster Klick in „Skin Settings“ (t143-n21, [UNBESTÄTIGT])
+Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit dem Fokus erst danach (`skinforms.rs` `first_click_in_settings_window_acts`, neu); die Fensterschicht (`jam-render`) verschluckt keinen Druck in weiteren Fenstern. Bleibt es beim Projektinhaber, liegt es an der Fensterverwaltung bzw. am Testablauf (`xdotool click`, vgl. Antwort 571).
+
+## BUG-141 Nachtrag (Antwort 572) – t143-n22
+
+**Status:** offen (Rückfrage 574).
+**Befund:** Muster wie M5 – Block (grau) mit Kind, darüber das gleich große Geschwister-Panel „…line“ mit 9-Slice-Rahmen 30×30, A 8, durchsichtiger Mitte, `ifam` Code 1/0, Bildsatz 96/120/144/192 dpi (38×38 A 10, 45×45 A 12, 60×60 A 16), `HitTestMode` 2, `ColorMode` 0 mit auflösbarer bzw. nicht auflösbarer `ColorID` (eingefärbt ohne Varianten bzw. mit Variantenweg): Bei 100, 110, 125, 130, 150 und 200 % bleiben Kind und Block sichtbar, der Rahmen wird gezeichnet. Die Vermutung „Rahmen deckt zu“ trifft auf diese Daten nicht zu.
+**Werkzeug:** `jam-theme res` gibt je Einzelbild mit Rändern A die Deckkraft der Mitte aus (`Mitte BxH Alpha min..max`); `jam-theme preview … --hide Name` verbirgt Elemente vor dem Zeichnen (z. B. `--hide Panellayout1line`), um den Verursacher einzugrenzen.
+**Tests:** `scale_b141.rs` `frame_panel_keeps_children_visible_at_scale` (neu), `diag_golden.rs` `res_golden` (erweitert: Deckkraft der Mitte; Golden-Datei angepasst), `preview_hides_elements` (neu).
+
+## BUG-140 Nachtrag (Antwort 573) – t143-n22
+
+**Status:** offen (Rückfrage 575).
+**Befund:** Genau der vermutete Fall – `playlistframe` bleibt in beiden Layouts in `LayoutDockSite`, das Skript ruft `Dock`, `Set('Visible', True)` und `Set('RegisterInMenu', True)` für das schon angedockte Formular (auch `ml`) – zeigt nach jedem Wechsel alle 5 Einträge, die Statuszeile zählt sie, die Playlist bleibt angedockt. `Dock` auf ein angedocktes Formular ändert nichts (`script_dock`), `Visible` zeigt nur den Dock-Bereich. Da die M5-Statuszeile über `FormatterPlaylistInfo` (`Playlist.Count/Duration/Size`) „0 / … / 0 B“ zeigt, hat das sichtbare Formular offenbar leere Quellen – ein Formular, das die Daten nicht bekommt.
+**Tests:** `skinwin.rs` `m5_dock_on_docked_playlist_keeps_entries` (neu; Muster `testskin::acs5_m5_dock_on_docked`).
+
+## BUG-141 behoben (Antwort 574) – t143-n23
+
+**Status:** behoben (Bestätigung mit M5: Rückfrage 576).
+**Ursache:** Der Zwischenspeicher umgerechneter Bildteile in `jam-render` (`scaled.rs`, nur bei Skalierung ≠ 100 % bzw. Dichte ≠ 1) erkannte ein Bild an der Adresse und Länge seiner Pixel. Eingefärbte Bilder (`ColorMode`/`ColorID`) sind kurzlebige Kopien: Nach dem Zeichnen wird ihr Speicher frei, und die nächste gleich große Kopie bekommt oft dieselbe Adresse. Bei gleichem Ausschnitt und gleicher Zielgröße kamen so die Teile des vorigen Bildes aus dem Zwischenspeicher – in M5 bekam der Rahmen „…line“ die deckende Fläche des Blocks (Kinder zugedeckt) bzw. der Block den Rahmen (Fläche leer). Ob es trifft, hängt von der Speicherverwaltung ab (daher bei 110 % nur „Layout“).
+**Behebung:** Jeder Eintrag hält die Quellpixel seines Ausschnitts und gilt nur, wenn sie mit dem gezeichneten Bild übereinstimmen (zeilenweiser Vergleich); der Schlüssel enthält zusätzlich die Bildbreite. Damit sind Bild, Variante, Farbe und Einzelbild (Inhalt bzw. Ausschnitt) und Zielgröße eindeutig. Außerdem wählen eingefärbte Bilder bei Skalierung jetzt erst die passende dpi-Variante des Grundbildes und färben dann diese ein (`draw_skin_image_tinted`; vorher wurde das 96-dpi-Grundbild hochgerechnet). Ausnahme: Elemente, die das eingefärbte Bild weiterreichen (`tinted_image`: Anzeigen, Meter, Visualisierung u. a.), nutzen weiter das Grundbild.
+**100 %:** Unskalierter Puffer und Dichte 1 zeichnen direkt ohne Zwischenspeicher; die Engine nutzt Varianten nur bei Skalierung. Bei 100 % nutzt den Zwischenspeicher nur das Logo der Seite „Über“ (festes Bild) – der Fehler konnte dort nicht auftreten.
+**Tests:** `jam-render` `scaled.rs` `reused_buffer_is_not_served_from_cache` (neu); `scale_b141.rs` `two_tinted_images_keep_their_own_pixels_at_scale` (neu: zwei Blöcke „Layout“/„Theme“ mit `T.Sett` und Rahmen `T.Line`, beide `ColorMode` 0 mit verschiedener Farbe und Varianten; 100/110/125/130/150/200 %, beide Zeichenreihenfolgen, je zweimal gezeichnet), `hiding_one_block_keeps_the_other_filled_at_scale` (neu: wie `--hide Panellayout1`), `tinted_image_uses_dpi_variant` (neu). Mit dem alten Zwischenspeicher schlagen die beiden Blocktests fehl (Fläche leer, Rahmen deckend).
+
+## BUG-140 Stand – t143-n23
+
+**Status:** offen (Rückfrage 577).
+**Befund:** Hängt nicht am Bild-Zwischenspeicher: Einträge und Statuszeile („0 / 00:00:00:00 / 0 B“ aus `FormatterPlaylistInfo`) sind Text aus den Playlist-Daten, keine Bildteile. Andere Zwischenspeicher mit Adressen als Schlüssel geprüft: Schriften (`hint.rs`, mit Inhalts-Prüfsumme), Varianten (`variant_for`, mit schwachem Verweis) – ohne Befund. Erneute Prüfung mit M5 nach BUG-141 erbeten.
+
+- **BUG-141 bestätigt behoben** (Spec-Team, echtes M5, `preview` 110/130/150 %).
+- **BUG-140 erledigt (kein Fehler):** Prüflauf des Spec-Teams ohne Dateien.
+- **BUG-142 – M5: Nach Layout-Wechsel wird das Hauptfenster nicht angepasst.** Ein Klick auf „Modern“ (einziger Klick nach dem Start, Wiedergabe läuft) schaltet den Inhalt um, das Fenster bleibt aber 751×511 (Inhalt abgeschnitten); in einem früheren Lauf (vorher ein anderer Klick) wurde es 1001×606. Vermutung: `AIMPMainForm.WindowState` ist vor dem ersten Größenereignis leer statt `wsNormal`, daher überspringt `ThemeClickHandler` `Width`/`Height` = 1 [UNBESTÄTIGT]. `WindowState` muss vom Start an gelten.
+
+## BUG-142 – M5: Hauptfenster nach Layout-Wechsel nicht angepasst – t143-n24
+
+**Status:** behoben (Bestätigung mit M5: Rückfrage 578).
+**Befund:** `WindowState` gilt schon vom Start an: Jedes Formular beginnt mit `wsNormal`, der Player meldet erst bei einem Größenereignis ggf. `wsMaximized` (X11 und Wayland gleich). Im Muster läuft `Width`/`Height` = 1 des Handlers auch, wenn die Layout-Wahl die allererste Aktion nach dem Start ist (kein Zeichnen, kein Größenereignis vorher); danach hat das Fenster die Mindestgröße. Warum M5 bei 751×511 blieb, ist damit nicht nachgestellt.
+**Behebung (`skin-layout.md` §2.2, Mindestgröße als Untergrenze):** Nach jeder Layout-Umschaltung per Skript (geänderter Zähler, `Dock`/`Undock`) prüft der Player beim nächsten Takt, ob das Fenster kleiner als die Mindestgröße des neuen Layouts ist, und vergrößert es dann – auch ohne Größenwunsch des Skripts (angeordnet bei der Zielgröße, bis sie sich nicht mehr ändert; `AutoHide`). Verkleinert wird nur auf Wunsch des Skripts; ein maximiertes Fenster bleibt, wie es ist. Mit `JAMPLAYER_DEBUG` schreibt der Player die Entscheidung („Layout-Größe: Fenster …, Mindestgröße …, neu …, WindowState“).
+**Tests:** `skinforms.rs` `layout_switch_as_first_action_sets_min_size` (neu; `Button` und `Switch` wie M5), `layout_switch_grows_window_to_min_without_script_size` (neu; Muster `testskin::acs5_layout_switch_no_resize`).
+
+## BUG-142 Nachtrag (Antwort 578) – t143-n25
+
+**Status:** behoben (Bestätigung mit M5: Rückfrage 579).
+**Ursache:** Der Player verglich die gewünschte Größe mit der zuletzt **gezeichneten** Größe. Die Fensterschicht zeichnet aber mindestens in der Mindestgröße des Formulars (`draw`: Fenstergröße auf die Mindestgröße begrenzt, das Bild wird beschnitten). Nach der Layout-Wahl wurde das Hauptfenster neu gezeichnet, bevor der Takt die Größe prüfte – mit der neuen Mindestgröße 1001×606, während das X-Fenster 751×511 blieb. Danach war „Fenster = Ziel“, es ging keine Anforderung an das Fenstersystem (Debug-Zeile „Fenster (1001, 606) … neu Some((1001, 606))“). Die Anforderung ging nicht an das falsche Fenster: Größenwünsche aus „Skin Settings“ laufen über den Player an das Hauptformular und von dort als `Reaction::resize` an das Hauptfenster.
+**Behebung:** Die Fensterschicht meldet dem Inhalt die vom Fenstersystem bestätigte Größe (`WindowContent::surface_resized`: beim Öffnen, bei jedem Größenereignis – X11 `ConfigureNotify`, Wayland `configure` – und wenn `request_surface_size` sofort gilt, wie unter Wayland). Der Player vergleicht mit dieser Größe; eine Anforderung gilt erst mit der Bestätigung als erledigt und wird bis dahin alle 10 Takte wiederholt (nach 60 Takten aufgegeben, mit Debug-Zeile). Unter X11 und Wayland gleich. Die gezeichnete Größe bleibt fürs Layout.
+**Tests:** `skinforms.rs` `layout_resize_waits_for_window_system` (neu: Zeichnen in der Mindestgröße vor dem Takt, Wiederholung, Bestätigung); `gui.rs` `layout_switch_resizes_real_main_window` (neu, X11 unter Xvfb: Klick in „Skin Settings“, Größe des echten Fensters vom X-Server). Mit dem alten Vergleich schlagen beide fehl (X-Fenster bleibt 320×278).
+
+- **BUG-143 – ACS3 `NewSkin`: Equalizer-Fenster fehlt beim ersten Start** (Referenz zeigt es rechts neben dem Hauptfenster; `Placement` value 2). Spec: skin-kompatibilitaet.md §5 (K12).
+- **BUG-144 – M5 „Skin Settings“: Optionsknöpfe zeigen den falschen Zustand** (Playlist tabs, Cover art …): Bild mit 7 Einzelbildern wird in Gruppen zu 3 nach `State` gewählt; Referenz nutzt nur 0–3 (normal/hot/gedrückt/nicht verfügbar), `State` wirkt nicht. Spec: skin-data-providers.md §5 v0.11. Gewählte Einstellung selbst wirkt richtig (Projektinhaber).
+
+## BUG-143 – ACS3: Equalizer-Fenster beim ersten Start nicht offen – t143-n26
+
+**Status:** behoben (Lage [UNBESTÄTIGT], Rückfragen 580, 581).
+**Befund (`skin-kompatibilitaet.md` §5, K12):** Das Equalizer-Fenster des Skins (`EqualizerFrame` als eigenes Fenster) war beim ersten Start immer zu und lag unter dem Hauptfenster; `InitialVisible` und `Placement` wurden nicht ausgewertet.
+**Behebung:**
+- Erster Start (kein gespeicherter Fensterzustand): das Equalizer-Fenster des Skins ist offen, außer `InitialVisible` = False – wie Bibliothek und eigene Fenster (Antwort 560). Später gilt der gespeicherte Zustand; ein Skinwechsel öffnet es nicht.
+- `Placement` `value` 2 setzt die erste Lage rechts neben dem Hauptfenster: Oberkante = die des Hauptfensters + `margins` oben, waagerecht anschließend um `margins` links + rechts überlappend (Schatten) [UNBESTÄTIGT]. Andere Werte: wie bisher unter dem Hauptfenster. Eine gespeicherte Lage hat Vorrang. `Placement` gilt auch aus dem Layout-Dokument, wenn das Schema es nicht nennt (wie `InitialVisible`).
+- Umwandlung: `Placement` bleibt bei ACS3 → ACS5 unverändert erhalten; `PreventExceedScreenEdges="1"` gehört zu den AIMP-Ergänzungen (`skin-migration.md` Stufe 2, §6) und wird nicht ergänzt.
+**Betroffen:** Skins mit `EqualizerFrame` (eigenes Fenster) ohne `InitialVisible` = False zeigen beim ersten Start jetzt den Equalizer – auch alle umgewandelten AIMP2-Skins mit `EqFrame` (die Umwandlung schreibt keine Formular-Eigenschaften). JAM Dark (`InitialVisible` = False) und Skins ohne `EqualizerFrame` (eigener Equalizer, S8) nicht.
+**Tests:** `eqwin.rs` `acs3_equalizer_placement_at_first_start` (neu; Muster `testskin::acs3_eq_placement`); Testskin der U5-Tests mit `InitialVisible` = False am `EqualizerFrame` (die Tests öffnen es per Knopf).
+
+## BUG-144 – M5 „Skin Settings“: Optionsknöpfe im falschen Zustand – t143-n26
+
+**Status:** behoben.
+**Ursache:** Ohne `FramesPerState` galt bisher Gruppengröße 4 nur bei n durch 4 teilbar, sonst 3. Das M5-Bild mit 7 Einzelbildern wurde so in Gruppen zu 3 nach `State` gewählt (`State` 1 → Bilder 3–5); die Referenz nutzt nur 0–3 (normal, Maus darüber, gedrückt, nicht verfügbar).
+**Behebung (`skin-data-providers.md` §5 v0.11):** Gruppengröße 3 nur, wenn n durch 3, aber nicht durch 4 teilbar ist, sonst 4. `State` = k gilt nur bei vollständiger Gruppe ((k + 1) · Gruppengröße ≤ n), sonst Gruppe 0 (vorher: begrenzt auf die letzte Gruppe). Fehlt das Bild „nicht verfügbar“ (n < 4), gilt wie bisher das erste Bild der Gruppe. Die Beschriftungen neben den Kreisen sind unverändert (Entscheidung des Projektinhabers offen).
+**Auswirkung auf andere n:** unverändert bei n = 1, 2, 3, 4, 6, 8, 9, 12, 16 … (durch 4 teilbar, oder durch 3 und nicht durch 4) mit `State` im Bereich. Geändert: n = 5, 7, 10, 11, 13, 14 … (weder durch 3 noch durch 4 teilbar) – jetzt eine Gruppe zu 4 bzw. ⌊n/4⌋ Gruppen, „nicht verfügbar“ = Bild 3 der Gruppe statt Bild 0; und bei jedem n ein `State` jenseits der letzten vollständigen Gruppe (jetzt Gruppe 0 statt der letzten). JAM Dark (Bilder mit 1, 2, 3, 6, 57 Einzelbildern) unverändert.
+**Tests:** `layout_v08.rs` `case15_button_frames`: neu 7 Bilder (`State` 1 verfügbar → 0, nicht verfügbar → 3), 12 Bilder (`State` 2 → 8), 5 Bilder (nicht verfügbar → 3), 2 Bilder (→ 0); Fall „High“ (8 Bilder, `State` 6) erwartet jetzt Bild 0 statt 4. 6/8-Fälle unverändert.
+
+- **BUG-145 – Rückschritt aus N11 (Antwort 559 war falsch): Dock-Bereich-`SizeMinimal` zählt nicht.** ACS3 `NewSkin`: Referenz 353×475, JamPlayer seit N11 353×501. `PlaylistFrameSite` hat `SizeMinimal` 353,333 (auch in AIMPs eigener Umwandlung), das eingebettete `PlaylistFrame` aber Mindestgröße 353×307 (ohne eigene Titelzeile) → Referenz nimmt **307**, also die Mindestgröße des eingebetteten Formulars, nicht das `SizeMinimal` des Dock-Bereichs (wie skin-layout.md §7.12 v0.13 „Dock ohne Untergrenze“). Gegenprobe BlissLite: eingebettetes Formular 332×412 inkl. `ContentExtends` 6 → Dock 400 → 450×607 wie Referenz; Bliss4k ebenso. Regel aus N11 zurücknehmen.
+- **BUG-143 Nachtrag:** gemessen x(EQ) − x(Haupt) = 339 = Breite − `margins` rechts (nicht −28); JamPlayer setzt 325.
+
+## BUG-145 – Dock-`SizeMinimal` zählte zur Mindestgröße (Rückschritt aus N11) – t143-n27
+
+**Status:** behoben.
+**Ursache:** Mit BUG-125 (N11, Antwort 559) zählte das `SizeMinimal` eines Dock-Bereichs mit eingebettetem Formular zusätzlich zur Mindestgröße (das Größere aus beiden). Antwort 559 ist berichtigt: maßgeblich ist nur die Mindestgröße des eingebetteten Formulars (minus `ContentExtends`), wie `skin-layout.md` §7.12 v0.13. ACS3 `NewSkin`: `PlaylistFrameSite` `SizeMinimal` 353,333, `PlaylistFrame` 353×307 → Referenz 353×475 (168 + 307), bei uns seit N11 353×501.
+**Behebung:** Regel aus N11 zurückgenommen (`Form::preferred_size`).
+**Tests:** `layout_v13.rs` `case27_dock_without_lower_bound` wieder 100×150; `eqwin.rs` `acs3_equalizer_placement_at_first_start` mit NewSkin-Struktur (353×475; mit der N11-Regel 353×501); `winvis.rs` `bliss_structure_same_in_acs4_and_acs5` mit BlissLite-Struktur (eingebettetes Formular 332×412 einschließlich `ContentExtends` 6 → Dock 400, 450×607).
+
+## BUG-143 Nachtrag (Antwort 580) – t143-n27
+
+**Status:** behoben. `Placement` value 2: x = x(Haupt) + Breite − `margins` rechts (gemessen + 339 bei 353 Breite), y = y(Haupt) + `margins` oben (+ 11); vorher − (links + rechts) = + 325.
+
+- **BUG-146 – Classic: per Skript abgedocktes Bibliotheksfenster nur im Listenbereich bedienbar** (Prüfliste 0.14.3, 6. Runde, Projektinhaber; M5/Charm): Titelleiste lässt sich nicht anklicken, nicht verschieben, nicht maximieren/vergrößern, nicht schließen; Fußzeile (Schnellsuche, Menüknöpfe) reagiert nicht. Liste/Baum funktionieren (N19). Vermutung: Maus/Tasten des eigenen Fensters gehen nur an den Listen-Controller, nicht an die Steuerelemente des abgedockten Formulars (Knöpfe, SearchEdit, Ziehbereich `CaptionAreaHeight`, Rahmen zum Vergrößern).
+
+## BUG-146 – Abgedockte Bibliothek (Classic) nur in Liste und Baum bedienbar – t143-n28
+
+**Status:** behoben.
+**Ursache:** Im Fenster der per Skript abgedockten Bibliothek gingen Maus und Tasten an den Listen-Controller der Bibliothek (`ml_pointer`, seit N19). Alles, was dieser nicht selbst bedient (Knöpfe, `SearchEdit`, freie Flächen zum Ziehen), reichte er an das Formular des **eigenen** Bibliotheksfensters weiter statt an das abgedockte Formular – dort fiel es ins Leere. Ebenso hielt das Formular des eigenen Bibliotheksfensters den Zustand der Schnellsuche.
+**Behebung:** Übrige Ereignisse gehen an das Formular, das die Bibliothek zeigt (`ml_host_mut`: eingebettet, abgedockt oder eigenes Fenster): Aktionen, Menüknöpfe, Hover, Ziehen über freie Flächen. Die Schnellsuche gehört dem abgedockten Formular (Klick gibt dem `SearchEdit` den Fokus, Tasten filtern), sein Fenster wird bei Änderungen neu gezeichnet. `MusicLibraryFrame.Visible` (bzw. ein anderer Bibliotheksname) blendet bei abgedockter Bibliothek deren Fenster aus statt das eigene Bibliotheksfenster zu öffnen. Rand (Größe ändern) und Maximieren liefen schon über die Fensterschicht; Schließen blendet weiter nur aus (N18).
+**Tests:** `mlwin.rs` `script_undocked_library_controls_work` (neu; mit dem alten Weg: Ziehen am Kopf ohne Wirkung); `gui.rs` `undocked_library_window_controls` (neu, X11: Kopf ziehen, Rand ziehen, Suchfeld, Menüknopf, Schließen; mit dem alten Weg: „Kopf ziehen verschiebt nicht“); `wayland.rs` `wayland_undocked_library_close_and_search` (neu: Suchfeld und Schließen). Muster `testskin::acs5_layout_switch_lib_controls`.
+- **BUG-147 – AIMP2-Skins (`.acs2`) öffnen kein Fenster** (K13).
+- **BUG-148 – ACS3 (Siveria, A-Graph, Amazonite): Playlist wird nach unserer Umwandlung nicht eingebettet, Hauptfenster zu niedrig** (K14; AIMPs eigene Umwandlung ergibt mit unserer Engine die Referenz).
+- **BUG-149 – Gravity (1×1) und Windows 8 Media Player AIO (kein Fenster)** (K15/K16).
+- **BUG-150 – zusätzliche 1×1-Fenster bei K-2 (`LidOpen`) und Saturn AIO (`Equalizer`)** (K17).

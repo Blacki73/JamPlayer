@@ -734,3 +734,12 @@ Pandemic pausiert, p ≈ 0,058, W 339: 19 px (gerundet wären es 20) [UNBESTÄTI
 28. SplitView 300×100, Kind A `laLeft` 100 breit, Kind B `laClient`, `TextureSplitter` 3×10
    einfarbig rot: A = (0, 0, 100, 100), Teiler rot bei x 100..102, B = (103, 0, 197, 100). Ohne
    `TextureSplitter`: B = (100, 0, 200, 100).
+
+## Nachtrag (2026-12-31, Antwort 567): `SizeMaximal` 0 und `AllowResizeBy…`
+- Eine 0 in einer Richtung von `SizeMaximal` bedeutet dort „keine Obergrenze“, auch wenn
+  `AllowResizeByWidth`/`AllowResizeByHeight` = False gesetzt ist: Die Größe ist in dieser Richtung
+  frei (folgt der Anordnung). Eine 0 in `SizeMinimal` bedeutet „keine Untergrenze“. Beleg: Charm
+  `mwNavigation` (`SizeMinimal`/`SizeMaximal` 310,0, AllowResizeBy… False, laClient) ist in der
+  Referenz 310 breit und so hoch wie die Zeile (117) [aus Daten und Bild abgeleitet].
+- Ohne `SizeMaximal` hält `AllowResizeBy…` = False weiter die Wunschgröße (§7.11). Ob
+  `AllowResizeBy…` bei `laClient`-Kindern sonst wirkt: [UNBESTÄTIGT], bisheriges Verhalten behalten.

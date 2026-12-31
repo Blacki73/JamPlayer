@@ -237,11 +237,18 @@ fn case12_equal_columns_fill_width() {
     }
 }
 
-/// Gleiche Zeilen in einer breiteren Ausgabe: senkrecht gefüllt, waagerecht mittig
-/// (Streckmodus 2 gilt in der anderen Richtung weiter).
+/// Gleiche Zeilen in einer breiteren Ausgabe mit Rändern A: senkrecht gefüllt, waagerecht
+/// mittig (Streckmodus 2 gilt in der anderen Richtung weiter). BUG-130 (v1.11): vorher ohne
+/// Ränder geprüft – ohne Ränder füllt Center nicht mehr (siehe unten).
 #[test]
 fn equal_rows_other_direction_keeps_mode() {
-    let img = center_image(4, 3, |x, _| x, Margins::default());
+    let wmp = Margins {
+        left: 0,
+        top: 2,
+        right: 0,
+        bottom: 2,
+    };
+    let img = center_image(4, 3, |x, _| x, wmp);
     let got = drawn_codes(&img, 8, 6);
     for row in &got {
         let want: Vec<Option<u32>> = (0..8)
@@ -249,6 +256,48 @@ fn equal_rows_other_direction_keeps_mode() {
             .collect();
         assert_eq!(*row, want);
     }
+}
+
+/// BUG-130 (`skin-image-formats.md` v1.11, Charm): Streckmodus Center **ohne** Ränder – ein
+/// Einzelbild 13×3 mit lauter gleichen Zeilen in einem 34×34-Knopf bleibt ein kleiner Strich
+/// in der Mitte (vorher ein 13×34-Balken). Mit Rändern A = 0,2,0,2 (WMP11Beta) füllt es
+/// weiter die Höhe.
+#[test]
+fn center_without_margins_keeps_equal_rows_small() {
+    let img = center_image(13, 3, |_, _| 5, Margins::default());
+    // einfarbig wäre eine Fläche (§4.5) – daher zwei Farben je Zeile
+    let img = {
+        let mut data = Vec::new();
+        for _y in 0..3 {
+            for x in 0..13u32 {
+                data.extend_from_slice(&col(if x < 6 { 5 } else { 6 }));
+            }
+        }
+        let mut i = img;
+        if let Some(p) = i.pixels.as_mut() {
+            p.data = data;
+        }
+        i
+    };
+    let got = drawn_codes(&img, 34, 34);
+    let rows: Vec<usize> = (0..34)
+        .filter(|&y| got[y].iter().any(Option::is_some))
+        .collect();
+    assert_eq!(rows, (15..18).collect::<Vec<_>>(), "Strich in der Mitte");
+    let cols: Vec<usize> = (0..34).filter(|&x| got[16][x].is_some()).collect();
+    assert_eq!(cols, (10..23).collect::<Vec<_>>());
+    // WMP11Beta: Ränder 0,2,0,2 → füllt die Höhe
+    let mut wmp = img.clone();
+    if let Some(l) = wmp.layout.as_mut() {
+        l.margins = Margins {
+            left: 0,
+            top: 2,
+            right: 0,
+            bottom: 2,
+        };
+    }
+    let got = drawn_codes(&wmp, 34, 34);
+    assert!((0..34).all(|y| got[y][16].is_some()), "füllt die Höhe");
 }
 
 /// Testfall 13 (v1.8 §3): Ränder breiter als das Bild werden anteilig gekürzt. 10×1 mit

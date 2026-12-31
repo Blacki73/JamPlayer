@@ -101,6 +101,7 @@ fn playlist_head(p: &PlaylistState) -> String {
         name: p.name.clone(),
         locked: p.locked,
         smart: p.smart,
+        group_by_album: p.group_by_album,
         entries: Vec::new(),
     })
     .unwrap_or_default()

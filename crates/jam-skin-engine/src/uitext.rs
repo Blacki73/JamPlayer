@@ -15,13 +15,20 @@ pub struct UiTexts {
     pub columns: [String; ML_COLUMNS.len()],
     /// Hinweistext des leeren Suchfelds
     pub search_hint: String,
+    /// BUG-119 (`skin-library.md` §3e): Hinweis der Playlist, wenn die Schnellsuche nichts
+    /// findet
+    pub no_results: String,
 }
+
+/// Englische Vorgabe für [`UiTexts::no_results`].
+pub const NO_RESULTS: &str = "No results matching search query";
 
 impl Default for UiTexts {
     fn default() -> Self {
         UiTexts {
             columns: ML_COLUMNS.map(|c| c.0.to_owned()),
             search_hint: SEARCH_HINT.to_owned(),
+            no_results: NO_RESULTS.to_owned(),
         }
     }
 }

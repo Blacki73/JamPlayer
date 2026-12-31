@@ -243,6 +243,10 @@ Hilfebeispielen).
 
 ## 5. Fehlerverhalten [UNBESTÄTIGT]
 Vorgabe für JamPlayer, bis es am Original beobachtet ist:
+- **Ausnahme (2026-12-31, skin-kompatibilitaet.md §4, [UNBESTÄTIGT]):** Methodenaufrufe an `nil`
+  (`Set`, `Execute`, `Dock` …) tun nichts, `Get` an `nil` liefert `nil`; das Skript läuft weiter,
+  Meldung nur mit `JAMPLAYER_DEBUG=1`. Grund: mitgelieferte Skins (Charm, M5) rufen `Set` an
+  nicht vorhandenen Elementen, die Referenz zeigt keinen Fehler.
 - Ein Laufzeitfehler (unbekannter Bezeichner, Methode an `nil`, Typfehler) bricht nur den
   aktuellen Aufruf ab.
 - Er wird protokolliert; im Skin-Editor erscheint er im Debug-Fenster.

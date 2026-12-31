@@ -304,11 +304,15 @@ impl Editor {
 
     /// Mausereignisse in der Vorschau (Strukturansicht).
     pub(super) fn preview_pointer(&mut self, ev: PointerEvent) -> Reaction {
-        // D5: skalierte Vorschau nur zum Ansehen
-        if self.preview_scaled() {
-            return Reaction::default();
-        }
+        // BUG-110: auch skaliert bearbeitbar; Lage in Skin-Pixeln
         let (ox, oy) = self.preview_origin();
+        let (sn, sd) = (i64::from(self.window_pct()), i64::from(self.preview_pct()));
+        let skin = move |x: i32, y: i32| {
+            (
+                super::scale_div(x - ox, sn, sd),
+                super::scale_div(y - oy, sn, sd),
+            )
+        };
         let Some(fi) = self.current_form() else {
             return Reaction::default();
         };
@@ -319,13 +323,14 @@ impl Editor {
                 let handles_shown = self.focus == Focus::Preview;
                 self.focus = Focus::Preview;
                 self.history.seal();
-                let (px, py) = (x - ox, y - oy);
+                let (px, py) = skin(x, y);
                 let ctrl = self.mods.ctrl;
-                // Griff der Auswahl?
+                // Griff der Auswahl? (Abstand in der Vorschau gemessen)
                 if !ctrl && self.multi.is_empty() && handles_shown {
                     if let Some(p) = self.primary_placed() {
-                        if let Some(h) = arrange::handles(p.rect).iter().position(|&(hx, hy)| {
-                            (hx - px).abs() <= HANDLE + 1 && (hy - py).abs() <= HANDLE + 1
+                        let v = self.view_rect(p.rect);
+                        if let Some(h) = arrange::handles(v).iter().position(|&(hx, hy)| {
+                            (hx - x).abs() <= HANDLE + 1 && (hy - y).abs() <= HANDLE + 1
                         }) {
                             self.pdrag = Some(PreviewDrag {
                                 kind: DragKind::Resize(h),
@@ -420,12 +425,13 @@ impl Editor {
                 redraw()
             }
             PointerEvent::Moved(x, y) => {
+                let cur = skin(x, y);
+                let min = self.to_skin(DRAG_MIN).max(1);
                 let Some(d) = &mut self.pdrag else {
                     return Reaction::default();
                 };
-                d.cur = (x - ox, y - oy);
-                if !d.active
-                    && (d.cur.0 - d.start.0).abs().max((d.cur.1 - d.start.1).abs()) >= DRAG_MIN
+                d.cur = cur;
+                if !d.active && (d.cur.0 - d.start.0).abs().max((d.cur.1 - d.start.1).abs()) >= min
                 {
                     d.active = true;
                 }
@@ -439,9 +445,9 @@ impl Editor {
                 let Some(mut d) = self.pdrag.clone() else {
                     return Reaction::default();
                 };
-                d.cur = (x - ox, y - oy);
-                if !d.active
-                    && (d.cur.0 - d.start.0).abs().max((d.cur.1 - d.start.1).abs()) >= DRAG_MIN
+                d.cur = skin(x, y);
+                let min = self.to_skin(DRAG_MIN).max(1);
+                if !d.active && (d.cur.0 - d.start.0).abs().max((d.cur.1 - d.start.1).abs()) >= min
                 {
                     d.active = true;
                 }
@@ -506,7 +512,8 @@ impl Editor {
         }
         let (ox, oy) = self.preview_origin();
         let c = &self.palette;
-        let at = |r: Rect| Rect::new(r.x + ox, r.y + oy, r.w, r.h);
+        // BUG-110: Skin-Pixel → Vorschau (Zoom)
+        let at = |r: Rect| self.view_rect(r);
         let frame = |s: &mut Surface, r: Rect, col: u32| {
             for (k, cc) in [(1, col), (2, 0xFFFF_FFFF)] {
                 ui::outline_clipped(
@@ -551,14 +558,14 @@ impl Editor {
         if let Some(x) = gx {
             ui::fill(
                 s,
-                Rect::new(x + ox, area.y, 1, area.h).intersect(&area),
+                Rect::new(self.to_view(x) + ox, area.y, 1, area.h).intersect(&area),
                 0xFFFF_00FF,
             );
         }
         if let Some(y) = gy {
             ui::fill(
                 s,
-                Rect::new(area.x, y + oy, area.w, 1).intersect(&area),
+                Rect::new(area.x, self.to_view(y) + oy, area.w, 1).intersect(&area),
                 0xFFFF_00FF,
             );
         }

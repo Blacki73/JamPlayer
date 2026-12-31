@@ -1251,6 +1251,17 @@ fn context_menu_items(en: bool) -> Vec<jam_skin_engine::menu::MenuItem> {
         .glyph(15),
         MenuItem::separator(),
         MenuItem::submenu("sort", t("Sortieren", "Sort"), sort),
+        // W-6: Gruppen (alle offen: nur Einklappen verfügbar)
+        MenuItem::separator(),
+        MenuItem::new(
+            "groups.collapse",
+            t("Alle Gruppen einklappen", "Collapse all groups"),
+        ),
+        MenuItem::new(
+            "groups.expand",
+            t("Alle Gruppen ausklappen", "Expand all groups"),
+        )
+        .enabled(false),
     ];
     items
 }
@@ -6328,5 +6339,621 @@ fn redock_by_edge_drag_after_restore() {
         std::thread::sleep(Duration::from_millis(50));
     }
     exit(&mut child, mx, my);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Sichtbare Fenster ohne Fensterverwaltung (`override_redirect`: Menüs, Aufklappfelder) als
+/// (Fenster, x, y, Breite, Höhe).
+fn override_windows(conn: &RustConnection, root: Window) -> Vec<(Window, i32, i32, u32, u32)> {
+    let Some(tree) = conn.query_tree(root).ok().and_then(|c| c.reply().ok()) else {
+        return Vec::new();
+    };
+    tree.children
+        .iter()
+        .filter(|&&c| {
+            conn.get_window_attributes(c)
+                .ok()
+                .and_then(|x| x.reply().ok())
+                .is_some_and(|a| a.map_state == MapState::VIEWABLE && a.override_redirect)
+        })
+        .map(|&c| {
+            let (x, y, w, h) = geometry(conn, c, root);
+            (c, x, y, w, h)
+        })
+        .collect()
+}
+
+/// Startet jamplayer mit Skin, Sitzung und Testbefehlen; Rückgabe: Prozess und Protokolldatei.
+fn spawn_with_commands(
+    dir: &std::path::Path,
+    skin: &std::path::Path,
+    session: &std::path::Path,
+    command: &str,
+) -> (Kill, std::path::PathBuf) {
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(session)
+        .arg("--skin")
+        .arg(skin)
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .env("JAMPLAYER_TEST_COMMAND", command)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    (Kill(child), log)
+}
+
+/// Wartet, bis `ok` zutrifft (höchstens [`TIMEOUT`]); sonst Abbruch mit `what` und Protokoll.
+fn wait_for<T>(
+    child: &mut Kill,
+    log: &std::path::Path,
+    what: &str,
+    mut ok: impl FnMut() -> Option<T>,
+) -> T {
+    let t = Instant::now();
+    loop {
+        if let Some(v) = ok() {
+            return v;
+        }
+        let err = std::fs::read_to_string(log).unwrap_or_default();
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{err}"
+        );
+        assert!(t.elapsed() < TIMEOUT, "{what}\n{err}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// BUG-113 (`skin-library.md` v0.4 §3c „Darstellung“): Der Textfilter der Bibliothek öffnet
+/// als Aufklappfeld (eigenes Fenster ohne Rahmen, `override_redirect`) direkt unter dem
+/// Spaltenkopf, links an ihm; Esc an das Bibliotheksfenster schließt es (die Tasten gehen in
+/// das Feld). Erneut geöffnet schließt es ein Klick in dieselbe Tabelle.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn library_filter_is_dropdown_x11() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-b113-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_forms()).unwrap();
+    let session = dir.join("sitzung.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.windows.library_open = true;
+    st.windows.library = Some(jam_session::state::WindowGeom {
+        x: 300,
+        y: 40,
+        // breiter als die Anfangsgröße: Spalte „Title“ (Textfilter) sichtbar
+        w: 700,
+        h: testskin::ML_SIZE.1,
+    });
+    st.save(&session).unwrap();
+    let (mut child, log) = spawn_with_commands(
+        &dir,
+        &skin,
+        &session,
+        "wait;wait;wait;wait;ml.filter:any;sleep:6000;ml.filter:any",
+    );
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let ml = wait_for(&mut child, &log, "kein Bibliotheksfenster", || {
+        find_titled(&conn, root, "Musikbibliothek")
+    });
+    let popup = wait_for(&mut child, &log, "kein Aufklappfeld", || {
+        override_windows(&conn, root).into_iter().next()
+    });
+    let (ox, oy, mw, _) = geometry(&conn, ml, root);
+    let (_, px, py, pw, ph) = popup;
+    eprintln!("test-gui: Bibliothek bei ({ox}, {oy}), Aufklappfeld ({px}, {py}) {pw}×{ph}");
+    assert!(px >= ox && px < ox + mw as i32, "links am Spaltenkopf");
+    assert!(
+        py > oy && py < oy + 60,
+        "direkt unter dem Kopf: {py} (Fenster {oy})"
+    );
+    assert!(pw >= 200 && ph >= 100, "Größe des Textfilters");
+    // Esc an das Bibliotheksfenster: schließt
+    conn.set_input_focus(xproto::InputFocus::PARENT, ml, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    tap(&conn, root, XK_ESCAPE);
+    wait_for(&mut child, &log, "Esc schließt nicht", || {
+        override_windows(&conn, root).is_empty().then_some(())
+    });
+    // erneut geöffnet (Testbefehl); Klick in die Tabelle schließt
+    let err = || std::fs::read_to_string(&log).unwrap_or_default();
+    wait_for(&mut child, &log, "nicht wieder geöffnet", || {
+        (err().matches("Filter der Spalte").count() >= 2
+            && !override_windows(&conn, root).is_empty())
+        .then_some(())
+    });
+    let (cx, cy) = (
+        (ox + testskin::ML_TREE_W + testskin::ML_SPLITTER + 30) as i16,
+        (oy + testskin::ML_SIZE.1 as i32 - 30) as i16,
+    );
+    fake(&conn, root, "move", cx, cy);
+    fake(&conn, root, "down", cx, cy);
+    fake(&conn, root, "up", cx, cy);
+    wait_for(
+        &mut child,
+        &log,
+        "Klick in die Tabelle schließt nicht",
+        || override_windows(&conn, root).is_empty().then_some(()),
+    );
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// BUG-115/116 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“ v0.8): Das
+/// eigene Formular `opt` (ohne `InitialVisible`) erscheint beim ersten Start als Fenster
+/// „Skin Settings“ in seiner Größe und Farbe mittig über dem Hauptfenster, ganz im
+/// Bildschirm; sein Schließen-Knopf (`opt.Visible`, per XTEST) verbirgt es, erneut geöffnet
+/// (Menübefehl) liegt es an derselben Stelle.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn skin_owned_window_x11() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-b115-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_skin_window()).unwrap();
+    let session = dir.join("sitzung.json");
+    jam_session::state::SessionState::default()
+        .save(&session)
+        .unwrap();
+    let (mut child, log) = spawn_with_commands(
+        &dir,
+        &skin,
+        &session,
+        "wait;wait;wait;sleep:6000;skinwin:opt",
+    );
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let main = wait_for(&mut child, &log, "kein Hauptfenster", || {
+        find_titled(&conn, root, "JAM|Player")
+    });
+    let opt = wait_for(&mut child, &log, "kein Fenster „Skin Settings“", || {
+        find_titled(&conn, root, "Skin Settings")
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let (mx, my, mw, mh) = geometry(&conn, main, root);
+    let (x, y, w, h) = geometry(&conn, opt, root);
+    eprintln!("test-gui: Hauptfenster ({mx}, {my}) {mw}×{mh}, opt ({x}, {y}) {w}×{h}");
+    assert_eq!((w, h), testskin::SKINWIN_SIZE);
+    let centre = |a: i32, l: u32| a + l as i32 / 2;
+    // mittig über dem Hauptfenster, aber ganz im Bildschirm (Hauptfenster oben links)
+    let g = conn.get_geometry(root).unwrap().reply().unwrap();
+    let want = |m: i32, ml: u32, l: u32, span: u16| {
+        (centre(m, ml) - l as i32 / 2).clamp(0, i32::from(span) - l as i32)
+    };
+    assert!(
+        (x - want(mx, mw, w, g.width)).abs() <= 2 && (y - want(my, mh, h, g.height)).abs() <= 2,
+        "mittig über dem Hauptfenster, im Bildschirm"
+    );
+    let bg = testskin::SKINWIN_BG;
+    let shot = win_shot(&conn, opt, (10, 40, 1, 1));
+    assert_eq!(shot[0], [bg[0], bg[1], bg[2]], "Farbe des Formulars");
+    // Schließen-Knopf
+    let (bx, by, bw, bh) = testskin::SKINWIN_CLOSE;
+    let (cx, cy) = ((x + bx + bw / 2) as i16, (y + by + bh / 2) as i16);
+    fake(&conn, root, "move", cx, cy);
+    fake(&conn, root, "down", cx, cy);
+    fake(&conn, root, "up", cx, cy);
+    wait_for(&mut child, &log, "Schließen-Knopf schließt nicht", || {
+        find_titled(&conn, root, "Skin Settings")
+            .is_none()
+            .then_some(())
+    });
+    // wieder geöffnet (Testbefehl): gleiche Lage
+    let opt = wait_for(&mut child, &log, "nicht wieder geöffnet", || {
+        find_titled(&conn, root, "Skin Settings")
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let (x2, y2, _, _) = geometry(&conn, opt, root);
+    assert_eq!((x2, y2), (x, y), "gleiche Lage");
+    let err = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(!err.contains("wird noch nicht unterstützt"), "{err}");
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// BUG-118 (M5 „Skin Settings“) unter X11 per XTEST: Im eigenen Fenster `opt` liegen
+/// Radioknöpfe in einem `LayoutScrollView` (`LayoutContainer31` › Ansicht › Block › `Panel` ›
+/// `Button`, `Action`/`State`/`Accessibility` an `ThemeController.Position`), darüber je ein
+/// gleich großes Rahmen-Panel „…line“ mit `HitTestMode` 2. Ein Klick auf den deckenden Rahmen
+/// wirkt nicht, ein Klick ins durchsichtige Innere auf den ersten Knopf setzt 1 (Marke 1); nach dem Rollen mit dem Mausrad trifft ein
+/// Klick den dritten Knopf an der verschobenen Stelle (2, Marke 2). Danach wählt das
+/// Farbschema-Menü des Skins (Rechtsklick auf den Knopf im Fenster, Klick auf „Light“ im
+/// Popup ohne Fensterverwaltung) wieder 1; die Position steht nach dem Beenden in
+/// `skin_counters`.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn skin_window_radio_buttons_x11() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-b118-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_skin_window()).unwrap();
+    let session = dir.join("sitzung.json");
+    jam_session::state::SessionState::default()
+        .save(&session)
+        .unwrap();
+    let (mut child, log) = spawn_with_commands(&dir, &skin, &session, "wait");
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let opt = wait_for(&mut child, &log, "kein Fenster „Skin Settings“", || {
+        find_titled(&conn, root, "Skin Settings")
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    let (ox, oy, _, _) = geometry(&conn, opt, root);
+    let click = |x: i32, y: i32| {
+        let (x, y) = ((ox + x) as i16, (oy + y) as i16);
+        fake(&conn, root, "move", x, y);
+        fake(&conn, root, "down", x, y);
+        fake(&conn, root, "up", x, y);
+    };
+    let mark = |k: usize| {
+        let (x, y, w, h) = testskin::SKINWIN_MARKS[k];
+        let c = testskin::SKINWIN_MARK_COLORS[k];
+        win_shot(&conn, opt, (x + w / 2, y + h / 2, 1, 1))[0] == [c[0], c[1], c[2]]
+    };
+    let (rx, ry, rw, rh) = testskin::SKINWIN_RADIO;
+    let bh = testskin::SKINWIN_BLOCK_H;
+    // N8: Klick auf den deckenden Rahmen „…line“ (`HitTestMode` 2) über dem Knopf wirkt nicht
+    click(rx + rw / 2, testskin::SKINWIN_LINE - 1);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!mark(0) && !mark(1), "Rahmen fängt den Klick");
+    // erster Knopf (Wert 1), durch das durchsichtige Innere des Rahmens
+    click(rx + rw / 2, ry + rh / 2);
+    wait_for(
+        &mut child,
+        &log,
+        "Klick auf den ersten Knopf wirkt nicht",
+        || (mark(0) && !mark(1)).then_some(()),
+    );
+    // Mausrad über der Ansicht bis ans Ende, dann der dritte Knopf an der neuen Stelle
+    for _ in 0..20 {
+        fake_wheel(&conn, root, (ox + 25) as i16, (oy + 40) as i16, true);
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let off = 3 * bh - testskin::SKINWIN_SIZE.1 as i32;
+    click(rx + rw / 2, 2 * bh + ry + rh / 2 - off);
+    wait_for(
+        &mut child,
+        &log,
+        "Klick nach dem Rollen wirkt nicht",
+        || (mark(1) && !mark(0)).then_some(()),
+    );
+    // Farbschema-Menü des Skins: Rechtsklick auf den Knopf, „Light“ im Popup
+    let (tx, ty, tw, th) = testskin::SKINWIN_THEME;
+    let (bx, by) = ((ox + tx + tw / 2) as i16, (oy + ty + th / 2) as i16);
+    fake(&conn, root, "move", bx, by);
+    fake_right(&conn, root, bx, by, true);
+    fake_right(&conn, root, bx, by, false);
+    let (_, mx, my, _, _) = wait_for(&mut child, &log, "kein Menü", || {
+        override_windows(&conn, root).into_iter().next()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let items = vec![
+        jam_skin_engine::menu::MenuItem::new("custom:0", "Light"),
+        jam_skin_engine::menu::MenuItem::new("custom:1", "Dark"),
+    ];
+    let (lx, ly) = menu_row(items, mx as i16, my as i16, 0);
+    fake(&conn, root, "move", lx, ly);
+    std::thread::sleep(Duration::from_millis(150));
+    fake(&conn, root, "down", lx, ly);
+    fake(&conn, root, "up", lx, ly);
+    wait_for(&mut child, &log, "„Light“ im Menü wirkt nicht", || {
+        (mark(0) && !mark(1) && override_windows(&conn, root).is_empty()).then_some(())
+    });
+    // beenden wie per Signal (Sitzung wird gespeichert)
+    let _ = Command::new("kill").arg(child.0.id().to_string()).status();
+    let t = Instant::now();
+    while child.0.try_wait().unwrap().is_none() {
+        assert!(t.elapsed() < TIMEOUT, "nicht beendet");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let st = jam_session::state::SessionState::load(&session)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        st.windows
+            .skin_counters
+            .get("fenster.acs5")
+            .and_then(|m| m.get("ThemeController")),
+        Some(&1),
+        "{:?}",
+        st.windows.skin_counters
+    );
+    let err = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(!err.contains("Skriptfehler"), "{err}");
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Sichtbare Fenster mit „JAM|Player“ im Titel (rekursiv unter der Wurzel): (Fenster, Titel).
+fn player_windows(conn: &RustConnection, w: Window, out: &mut Vec<(Window, String)>) {
+    let Some(tree) = conn.query_tree(w).ok().and_then(|c| c.reply().ok()) else {
+        return;
+    };
+    for &c in &tree.children {
+        let viewable = conn
+            .get_window_attributes(c)
+            .ok()
+            .and_then(|x| x.reply().ok())
+            .is_some_and(|a| a.map_state == MapState::VIEWABLE);
+        let t = title(conn, c);
+        if viewable && t.contains("JAM|Player") {
+            out.push((c, t));
+        }
+        player_windows(conn, c, out);
+    }
+}
+
+/// BUG-142 (Antwort 578): Die Layout-Wahl per Klick im zweiten Fenster („Skin Settings“)
+/// vergrößert das **echte** Hauptfenster auf die Mindestgröße des neuen Layouts – abgefragt
+/// beim X-Server, nicht aus dem internen Wert. Muster: Hauptfenster 320 breit, Modern
+/// braucht 450×278; der Handler setzt keine Größe (nur die Untergrenze wirkt).
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn layout_switch_resizes_real_main_window() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-b142-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("wechsel.acs5");
+    std::fs::write(&skin, testskin::acs5_layout_switch_no_resize()).unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .env("JAMPLAYER_DEBUG", "1")
+        .arg("--new-instance")
+        .arg("--no-session")
+        .arg("--skin")
+        .arg(&skin)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let start = Instant::now();
+    // Hauptfenster und „Skin Settings“ (beim ersten Start offen)
+    let (main, opt) = loop {
+        let mut all = Vec::new();
+        player_windows(&conn, root, &mut all);
+        let opt = all.iter().find(|(_, t)| t.starts_with("Skin Settings"));
+        let main = all.iter().find(|(_, t)| !t.starts_with("Skin Settings"));
+        if let (Some(m), Some(o)) = (main, opt) {
+            break (m.0, o.0);
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "jamplayer vorzeitig beendet:\n{}",
+            stderr()
+        );
+        assert!(start.elapsed() < TIMEOUT, "Fenster fehlen: {all:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    let (_, _, w0, h0) = geometry(&conn, main, root);
+    assert_eq!(w0, 320, "Anfangsbreite ({w0}×{h0})");
+    // Klick auf „Modern“ (Tag 1, 40…80) im zweiten Fenster
+    let (ox, oy) = origin(&conn, opt, root);
+    for ev in ["move", "down", "up"] {
+        fake(&conn, root, ev, ox + 60, oy + 20);
+    }
+    let t = Instant::now();
+    loop {
+        let (_, _, w, h) = geometry(&conn, main, root);
+        if (w, h) == (450, 278) {
+            break;
+        }
+        assert!(
+            t.elapsed() < TIMEOUT,
+            "echtes Hauptfenster {w}×{h} statt 450×278:\n{}",
+            stderr()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // bleibt so (keine weitere Anforderung, kein Zurückspringen)
+    std::thread::sleep(Duration::from_millis(1500));
+    let (_, _, w, h) = geometry(&conn, main, root);
+    assert_eq!((w, h), (450, 278), "nach 1,5 s");
+    assert!(child.0.try_wait().unwrap().is_none());
+    drop(child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Anzahl sichtbarer Fenster direkt unter der Wurzel (Menüs sind eigene Fenster).
+fn viewable_top_windows(conn: &RustConnection, root: Window) -> usize {
+    let Some(tree) = conn.query_tree(root).ok().and_then(|c| c.reply().ok()) else {
+        return 0;
+    };
+    tree.children
+        .iter()
+        .filter(|&&c| {
+            conn.get_window_attributes(c)
+                .ok()
+                .and_then(|x| x.reply().ok())
+                .is_some_and(|a| a.map_state == MapState::VIEWABLE)
+        })
+        .count()
+}
+
+/// BUG-146 (Muster aus N18/N19 mit Kopf- und Fußleiste der Bibliothek): Nach dem Wechsel auf
+/// Classic per Klick in „Skin Settings“ ist das Fenster der per Skript abgedockten Bibliothek
+/// ganz bedienbar – Ziehen am Kopf verschiebt es, Ziehen am Rand ändert die Größe, der
+/// Menüknopf öffnet sein Menü, Tippen ins Suchfeld zeigt den Text, Schließen blendet es aus.
+#[test]
+#[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
+fn undocked_library_window_controls() {
+    if std::env::var_os("DISPLAY").is_none() {
+        eprintln!("test-gui: kein DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-b146-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("wechsel.acs5");
+    std::fs::write(&skin, testskin::acs5_layout_switch_lib_controls()).unwrap();
+    let log = dir.join("stderr.txt");
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .arg("--new-instance")
+        .arg("--no-session")
+        .arg("--skin")
+        .arg(&skin)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let stderr = || std::fs::read_to_string(&log).unwrap_or_default();
+    let (conn, screen) = RustConnection::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let wait_for = |what: &str, f: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !f() {
+            assert!(t.elapsed() < TIMEOUT, "{what}\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let opt = {
+        let t = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, "Skin Settings") {
+                break w;
+            }
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "jamplayer vorzeitig beendet:\n{}",
+                stderr()
+            );
+            assert!(t.elapsed() < TIMEOUT, "kein „Skin Settings“\n{}", stderr());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    // Classic (Tag 2, 80…120)
+    let (ox, oy) = origin(&conn, opt, root);
+    for ev in ["move", "down", "up"] {
+        fake(&conn, root, ev, ox + 100, oy + 20);
+    }
+    let lib = {
+        let t = Instant::now();
+        loop {
+            if let Some(w) = find_titled(&conn, root, "Library") {
+                break w;
+            }
+            assert!(
+                t.elapsed() < TIMEOUT,
+                "kein Bibliotheksfenster\n{}",
+                stderr()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    // Ziehen am Kopf (freie Fläche) verschiebt
+    let (x0, y0, w0, h0) = geometry(&conn, lib, root);
+    let (hx, hy) = testskin::LIBC_HEAD_FREE;
+    drag_by(&conn, root, (x0 + hx, y0 + hy), (40, 30));
+    wait_for("Kopf ziehen verschiebt nicht", &|| {
+        let (x, y, _, _) = geometry(&conn, lib, root);
+        (x, y) == (x0 + 40, y0 + 30)
+    });
+    let (x1, y1, _, _) = geometry(&conn, lib, root);
+    // Ziehen am rechten Rand (gleich innerhalb des durchsichtigen Rahmens von 9 px)
+    drag_by(
+        &conn,
+        root,
+        (x1 + w0 as i32 - 10, y1 + h0 as i32 / 2),
+        (50, 0),
+    );
+    wait_for("Rand ändert die Größe nicht", &|| {
+        let (_, _, w, _) = geometry(&conn, lib, root);
+        w >= w0 + 40
+    });
+    let (_, _, w1, h1) = geometry(&conn, lib, root);
+    eprintln!("test-gui B146: verschoben, Größe {w0}×{h0} → {w1}×{h1}");
+    // Suchfeld: Klick, dann Tippen – der Text erscheint im Feld
+    let (sx, sw, sh) = testskin::LIBC_SEARCH;
+    let sy = h1 as i32 - 9 - 20 + 2;
+    let field = (sx, sy, sw, sh);
+    let shot = || win_shot(&conn, lib, field);
+    for ev in ["move", "down", "up"] {
+        fake(
+            &conn,
+            root,
+            ev,
+            (x1 + sx + sw / 2) as i16,
+            (y1 + sy + sh / 2) as i16,
+        );
+    }
+    // ohne Fensterverwaltung (Xvfb) den Tastaturfokus selbst setzen
+    conn.set_input_focus(xproto::InputFocus::PARENT, lib, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let empty = shot();
+    for k in [0x62u32, 0x65, 0x6e] {
+        fake_key(&conn, root, k, true);
+        fake_key(&conn, root, k, false);
+    }
+    wait_for("Tippen ins Suchfeld zeigt keinen Text", &|| shot() != empty);
+    // Menüknopf öffnet ein Menü (eigenes Fenster), Escape schließt es
+    let before = viewable_top_windows(&conn, root);
+    let (mx, my, mw, mh) = testskin::LIBC_MENU;
+    for ev in ["move", "down", "up"] {
+        fake(
+            &conn,
+            root,
+            ev,
+            (x1 + mx + mw / 2) as i16,
+            (y1 + my + mh / 2) as i16,
+        );
+    }
+    wait_for("Menüknopf öffnet kein Menü", &|| {
+        viewable_top_windows(&conn, root) > before
+    });
+    fake_key(&conn, root, 0xff1b, true);
+    fake_key(&conn, root, 0xff1b, false);
+    wait_for("Menü bleibt offen", &|| {
+        viewable_top_windows(&conn, root) == before
+    });
+    // Schließen (rechts im Kopf) blendet das Fenster aus
+    let cx = x1 + w1 as i32 - testskin::LIBC_CLOSE_RIGHT + 8;
+    for ev in ["move", "down", "up"] {
+        fake(&conn, root, ev, cx as i16, (y1 + 9 + 10) as i16);
+    }
+    wait_for("Schließen blendet nicht aus", &|| {
+        find_titled(&conn, root, "Library").is_none()
+    });
+    assert!(child.0.try_wait().unwrap().is_none(), "läuft weiter");
+    drop(child);
     let _ = std::fs::remove_dir_all(&dir);
 }

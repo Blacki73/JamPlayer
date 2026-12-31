@@ -30,6 +30,10 @@ impl<'a> ImageView<'a> {
         self.data.as_ptr() as usize
     }
 
+    pub(crate) fn width(&self) -> u32 {
+        self.width
+    }
+
     pub(crate) fn data_len(&self) -> usize {
         self.data.len()
     }

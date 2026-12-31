@@ -25,6 +25,9 @@ pub enum HostKind {
     Resource,
     /// Aktion bzw. eingebaute Quelle des Players (`ac…`, `prv…`).
     Action,
+    /// BUG-128: Eigenschaftsgruppe des Schemas (`FindObject('Theme:<Gruppe>')`, z. B.
+    /// `Theme:ContextMenu` = Abschnitt `menu`).
+    Theme,
 }
 
 /// Visualisierungsdaten (`skin-script-runtime.md` §3.4).
@@ -41,9 +44,9 @@ pub struct VisData {
 pub enum Obj {
     /// Objekt des Hosts.
     Host(HostRef),
-    /// Zusatzdaten eines Ereignisses (`Arguments.Get(…)`), Namen ohne Beachtung der
-    /// Groß-/Kleinschreibung.
-    Args(Rc<Vec<(String, Value)>>),
+    /// Zusatzdaten eines Ereignisses (`Arguments.Get(…)`, BUG-127: auch `Set`, etwa
+    /// `Handled`), Namen ohne Beachtung der Groß-/Kleinschreibung.
+    Args(Rc<std::cell::RefCell<Vec<(String, Value)>>>),
     /// Visualisierungsdaten.
     Vis(Rc<VisData>),
     /// Freistehender Verknüpfungssatz (`TASEBindings.Create`), Index im Interpreter.

@@ -15,6 +15,8 @@ pub mod convctl;
 pub mod eqwin;
 #[path = "extractl.rs"]
 pub mod extractl;
+#[path = "filterctl.rs"]
+pub mod filterctl;
 #[path = "formwins.rs"]
 pub mod formwins;
 #[path = "infoctl.rs"]
@@ -45,12 +47,18 @@ pub mod schedctl;
 pub mod scrobctl;
 #[path = "settingsctl.rs"]
 pub mod settingsctl;
+#[path = "skinforms.rs"]
+pub mod skinforms;
 #[path = "skinreport.rs"]
 pub mod skinreport;
 #[path = "smartctl.rs"]
 pub mod smartctl;
+#[path = "themectl.rs"]
+pub mod themectl;
 #[path = "tipctl.rs"]
 pub mod tipctl;
+#[path = "undockwin.rs"]
+pub mod undockwin;
 #[path = "winlayout.rs"]
 pub mod winlayout;
 #[path = "winvis.rs"]
@@ -511,10 +519,17 @@ pub fn playback_state_cached(
         missing_text: crate::i18n::tr("pl.missing").to_owned(),
         // Gruppe der Radio-Einträge (Y6, Antwort 287)
         radio_group: crate::i18n::tr("pl.group.radio").to_owned(),
-        // Playlist „Podcasts“ (F6c): Gruppen nach Album (Titel des Podcasts)
+        // Playlist „Podcasts“ (F6c): Gruppen nach Album (Titel des Podcasts); BUG-106: nach
+        // „Sortieren nach Album“ ebenso
         group_by_album: list_id
             .and_then(|id| session.playlists.get(id))
-            .is_some_and(|p| p.name == pcctl::PODCAST_PLAYLIST && p.smart.is_none()),
+            .is_some_and(|p| {
+                p.group_by_album || (p.name == pcctl::PODCAST_PLAYLIST && p.smart.is_none())
+            }),
+        // BUG-106 (Nachtrag): „Interpret – Album“ nach „Sortieren nach Album“
+        album_with_artist: list_id
+            .and_then(|id| session.playlists.get(id))
+            .is_some_and(|p| p.group_by_album),
         // Stream-Aufnahme (Y3): bei einem hörbaren Radiostrom
         radio_capture: session
             .now_playing()
@@ -695,6 +710,8 @@ pub enum Command {
     /// Pin eines Elements in einem anderen Fenster schreiben (Quelle, Pin, Wert; H5c,
     /// Antwort 451 Nr. 1).
     SetPin(String, String, jam_skin_engine::ExprValue),
+    /// BUG-135: Skript `ApplySkin(Name)` – installierten Skin suchen und wechseln.
+    ApplySkin(String),
 }
 
 /// Ergebnis `b` in `a` übernehmen (F6a: Menübefehle aus Aktionen).
@@ -851,6 +868,19 @@ impl ActionHandler for Handler {
                         return true;
                     }
                 }
+                // BUG-119: Klick ins Suchfeld des Baums bzw. der Playlist
+                // (`<Liste>.QuickSearch`; `MLTable.QuickSearch` steht in `ML_ACTIONS`)
+                if let Some((list, pin)) = name.rsplit_once('.') {
+                    let canonical = match jam_skin_engine::SearchTarget::of_list(list) {
+                        Some(jam_skin_engine::SearchTarget::Tree) => "MLGroupingTree.QuickSearch",
+                        Some(jam_skin_engine::SearchTarget::Playlist) => "Playlist.QuickSearch",
+                        _ => "",
+                    };
+                    if !canonical.is_empty() && pin.trim().eq_ignore_ascii_case("QuickSearch") {
+                        self.0.push(Command::Action(canonical.to_owned()));
+                        return true;
+                    }
+                }
                 // H5d: `<Formular>.Visible`/`.Pin` als Fensterbefehl (ACS4, `winvis`)
                 if winvis::is_window_command(name) {
                     self.0.push(Command::Action(name.to_owned()));
@@ -872,6 +902,20 @@ impl ActionHandler for Handler {
                 false
             }
         }
+    }
+
+    fn apply_skin(&self, name: &str) -> bool {
+        self.0.push(Command::ApplySkin(name.to_owned()));
+        true
+    }
+
+    fn open_url(&self, url: &str) -> bool {
+        // BUG-127: Verweis `[url=…]` in einer Textanzeige des Skins
+        if url.starts_with("http://") || url.starts_with("https://") {
+            menus::open_url(url);
+            return true;
+        }
+        false
     }
 
     fn unknown_menu(&self, name: &str) {
@@ -1075,8 +1119,11 @@ pub struct FormWindow {
     /// BUG-091: Testzugang – Menübefehl nach dem ersten Bild (`JAMPLAYER_TEST_COMMAND`,
     /// z. B. `about` oder `settings.about`; ohne Eingabegerät unter weston). BUG-099: mehrere
     /// durch `;` getrennt, je Takt einer; `click:x,y` klickt ins Hauptfenster (logisch),
-    /// `wait` tut nichts. Die Reaktion (z. B. Größenänderung) geht an die Fensterschicht.
+    /// `wait` tut nichts, `sleep:ms` wartet (BUG-113). Die Reaktion (z. B. Größenänderung)
+    /// geht an die Fensterschicht.
     test_command: Option<String>,
+    /// Testzugang: nächster Befehl erst ab diesem Zeitpunkt (`sleep:ms`)
+    test_wait: Option<Instant>,
     /// Hauptfenster schon einmal gezeichnet.
     rendered: bool,
     /// Immer im Vordergrund.
@@ -1122,6 +1169,10 @@ pub struct FormWindow {
     fold_docks: bool,
     /// R2c (BUG-058): gemerkter Zustand der ACS4-Skins (aus dem Fensterzustand).
     skin_frames: std::collections::BTreeMap<String, jam_session::state::SkinFrames>,
+    /// BUG-112 (§3d): Positionen der Zähler je Skin (Farbschema …; Schlüssel wie `skin_frames`).
+    skin_counters: themectl::SkinCounters,
+    /// BUG-115: eigene Fenster je Skin
+    skin_windows: skinforms::SkinWindows,
     /// R2c (BUG-058): Platz der eingeklappten Formulare (Name klein → Breite, Höhe).
     folds: std::collections::HashMap<String, (u32, u32)>,
     /// Alle Fenster versteckt (Infobereich, V1).
@@ -1164,6 +1215,18 @@ pub struct FormWindow {
     tips: tipctl::TipState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
+    /// BUG-137: Größe des Hauptfensters nach Ab-/Andocken per Skript (beim nächsten Takt)
+    pending_resize: Option<(u32, u32)>,
+    /// BUG-142: Layout per Skript geändert (Zähler, Ab-/Andocken) – beim nächsten Takt prüfen,
+    /// ob das Fenster kleiner als die neue Mindestgröße ist
+    min_check: bool,
+    /// BUG-142 (Antwort 578): Größe des Hauptfensters laut Fenstersystem (`None` ohne
+    /// Fensterschicht, etwa in Tests: dann gilt die zuletzt gezeichnete Größe)
+    confirmed_size: Option<(u32, u32)>,
+    /// BUG-142: angeforderte Größe, noch nicht bestätigt (Größe, Takte seit der Anforderung)
+    resize_wait: Option<((u32, u32), u32)>,
+    /// BUG-137 Teil 2: Fenster der per Skript abgedockten Formulare (außer der Playlist)
+    undock_wins: Vec<undockwin::UndockWin>,
     /// Musikbibliothek (W1)
     library: Option<Arc<jam_library::LibraryService>>,
     /// Zählt Wiedergaben für die Bibliothek (W1)
@@ -1207,6 +1270,7 @@ impl FormWindow {
             test_command: std::env::var(TEST_COMMAND_ENV)
                 .ok()
                 .filter(|v| !v.is_empty()),
+            test_wait: None,
             rendered: false,
             on_top: false,
             skin_path: None,
@@ -1225,9 +1289,14 @@ impl FormWindow {
             redock_pending: false,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
+            // Formatgrenze (`skin-kompatibilitaet.md` §1): bewusst nach Format – R2c (BUG-058,
+            // Rückfragen 499–501) für Skins aus ACS4 (`compatibility_mode` 4, gesetzt von der
+            // Umwandlung) und `jamps-format.md` §6; widerspricht K2 (BlissLite, Rückfrage 560)
             fold_docks: skin.compatibility_mode == Some(4)
                 || matches!(skin.format, jam_skin_format::ContainerFormat::Jamps { .. }),
             skin_frames: Default::default(),
+            skin_counters: Default::default(),
+            skin_windows: Default::default(),
             folds: Default::default(),
             hidden: false,
             close_to_tray: false,
@@ -1249,12 +1318,56 @@ impl FormWindow {
             pc: pcctl::PcState::default(),
             tips: tipctl::TipState::default(),
             pending_on_top: None,
+            pending_resize: None,
+            min_check: false,
+            confirmed_size: None,
+            resize_wait: None,
+            undock_wins: Vec::new(),
             library: None,
             covers: Arc::default(),
             plays: jam_library::PlayTracker::default(),
             ab: extractl::AbRepeat::default(),
             addon_pending: None,
-        })
+        }
+        .with_shared_element_names(skin))
+    }
+
+    /// BUG-129: Elementnamen aller Formulare des Skins an jedes Formular (für `FindObject`
+    /// aus Skripten der Schema-Provider über Fenstergrenzen). Rest (K11): auch Layout-Elemente
+    /// und Formulare, die nicht geladen sind ([`jam_skin_engine::skin_element_names`]).
+    fn with_shared_element_names(mut self, skin: &Skin) -> Self {
+        let mut names = jam_skin_engine::skin_element_names(skin);
+        names.extend(
+            self.form
+                .element_names()
+                .into_iter()
+                .map(|n| n.to_ascii_lowercase()),
+        );
+        if let Some(e) = &self.eq {
+            names.extend(
+                e.form
+                    .element_names()
+                    .into_iter()
+                    .map(|n| n.to_ascii_lowercase()),
+            );
+        }
+        for p in self.forms.forms_mut() {
+            names.extend(
+                p.form
+                    .element_names()
+                    .into_iter()
+                    .map(|n| n.to_ascii_lowercase()),
+            );
+        }
+        let names = Arc::new(names);
+        self.form.set_foreign_elements(names.clone());
+        if let Some(e) = self.eq.as_mut() {
+            e.form.set_foreign_elements(names.clone());
+        }
+        for p in self.forms.forms_mut() {
+            p.form.set_foreign_elements(names.clone());
+        }
+        self
     }
 
     /// Schreibt den Pin `source.pin` des Elements im ersten Fenster, das es hat (Haupt-,
@@ -1407,6 +1520,33 @@ impl FormWindow {
     /// H5d: weitere Skin-Ordner (nach dem Skin-Ordner gelistet; gleicher Name: der frühere).
     pub fn set_extra_skin_dirs(&mut self, dirs: Vec<PathBuf>) {
         self.extra_skin_dirs = dirs;
+    }
+
+    /// BUG-135: `ApplySkin(Name)` aus einem Skript: Skin in allen Skin-Ordnern suchen
+    /// ([`crate::start::find_skin_by_name`]) und wechseln; nicht installiert → Hinweis. Liefert,
+    /// ob gewechselt wurde.
+    fn apply_skin_named(&mut self, name: &str, r: &mut Reaction) -> bool {
+        match crate::start::find_skin_by_name(&self.skin_list(), name) {
+            Some(p) if self.skin_path.as_deref() == Some(p.as_path()) => false,
+            Some(p) => {
+                let rr = self.switch_skin(&p);
+                merge_reaction(r, rr);
+                true
+            }
+            None => {
+                let shown = if name.trim().is_empty() {
+                    crate::start::DEFAULT_SKIN_FILE
+                } else {
+                    name.trim()
+                };
+                self.notice(
+                    crate::i18n::tr("msg.skin_not_installed"),
+                    &crate::i18n::trf("msg.skin_not_installed.text", &[("skin", shown)]),
+                );
+                r.redraw = true;
+                false
+            }
+        }
     }
 
     /// Skins aller Skin-Ordner (Menü „Skins“, Einstellungen).
@@ -1633,6 +1773,12 @@ impl FormWindow {
 
     /// Ereignisse der Sitzung verarbeiten und den Zustand übernehmen; `true` bei Änderung.
     fn update(&mut self) -> bool {
+        // BUG-112: Farbschema und Zähler des Skins zwischen den Formularen abgleichen
+        let shared = self.sync_shared();
+        self.update_state() | shared
+    }
+
+    fn update_state(&mut self) -> bool {
         // intelligente Playlists der Bibliothek nachführen (W5)
         self.smart_sync(false);
         let eq_open = self.equalizer_open();
@@ -1801,6 +1947,12 @@ impl FormWindow {
                 Command::SetPin(source, pin, value) => {
                     r.redraw |= self.write_pin_anywhere(&source, &pin, &value);
                 }
+                Command::ApplySkin(name) => {
+                    // BUG-135: übrige Aufträge gehören zum bisherigen Skin
+                    if self.apply_skin_named(&name, r) {
+                        break;
+                    }
+                }
                 // intelligente Playlist (W5): Entf blendet aus, Verschieben geht nicht
                 Command::RemoveEntries(ks) if self.shown_smart().is_some() => {
                     r.redraw |= self.smart_hide(&ks);
@@ -1839,6 +1991,9 @@ impl FormWindow {
 
 impl FormWindow {
     fn extra_pointer_inner(&mut self, key: u64, event: PointerEvent) -> Reaction {
+        if let Some(r) = self.filter_close_on(event) {
+            return r;
+        }
         match key {
             tipctl::TIP_KEY => Reaction {
                 redraw: self.tip_hide(),
@@ -1857,6 +2012,7 @@ impl FormWindow {
             crate::pcwin::PC_KEY => self.pc_pointer(event),
             crate::pcsearch::PCS_KEY => self.pcs_pointer(event),
             mlwin::ML_KEY => self.ml_pointer(event),
+            k if undockwin::is_undock_key(k) => self.undock_pointer(k, event),
             k => self.forms_pointer(k, event),
         }
     }
@@ -1882,8 +2038,24 @@ impl WindowContent for FormWindow {
         self.restored_main_pos().or(self.main_pos)
     }
 
+    fn window_state(&mut self, maximized: bool) {
+        // BUG-137: auch die Formulare der übrigen Fenster (Skripte dort fragen das
+        // Hauptformular ab)
+        self.form.set_window_state(maximized);
+        if let Some(e) = self.eq.as_mut() {
+            e.form.set_window_state(maximized);
+        }
+        for p in self.forms.forms_mut() {
+            p.form.set_window_state(maximized);
+        }
+    }
+
     fn moved(&mut self, pos: (i32, i32)) {
         self.apply_scale_restore();
+        // BUG-113: Verschieben des Hauptfensters schließt das Aufklappfeld
+        if self.main_pos.is_some_and(|p| p != pos) {
+            self.filter_close();
+        }
         self.main_pos = Some(pos);
     }
 
@@ -1912,8 +2084,16 @@ impl WindowContent for FormWindow {
         self.form.max_size()
     }
 
+    fn surface_resized(&mut self, size: (u32, u32)) {
+        self.confirmed_size = Some(size);
+    }
+
     fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
         self.rendered = true;
+        // BUG-113: Größenänderung schließt das Aufklappfeld am Hauptfenster
+        if self.size != size && self.filter_parent() == Some(None) {
+            self.filter_close();
+        }
         self.size = size;
         self.form.layout(size);
         let mut s = Surface::for_ui(size.0, size.1)?;
@@ -1930,6 +2110,11 @@ impl WindowContent for FormWindow {
         } else if self.menu.is_some()
             // BUG-083: anstehendes Wiederandocken auch ohne sonstigen Takt
             || self.redock_pending
+            // BUG-137: Größenwunsch eines Skripts bzw. Ab-/Andocken per Skript
+            || self.form.has_size_request()
+            || self.pending_resize.is_some()
+            || self.min_check
+            || self.resize_wait.is_some()
             || self.chooser.is_some()
             || self.qfi_waiting()
             || self.tip_waiting()
@@ -1967,6 +2152,10 @@ impl WindowContent for FormWindow {
 
     fn tick(&mut self) -> bool {
         self.menu_tick();
+        // BUG-112: Farbschema des Desktops (übernimmt `update`)
+        if let Some(d) = self.desktop.as_mut() {
+            d.appearance.poll();
+        }
         let mut changed = self.poll_chooser();
         changed |= self.pl_poll_chooser();
         changed |= self.update();
@@ -2010,6 +2199,10 @@ impl WindowContent for FormWindow {
     }
 
     fn pointer(&mut self, event: PointerEvent) -> Reaction {
+        // BUG-113: Druck außerhalb schließt das Aufklappfeld eines Bibliotheksfilters
+        if let Some(r) = self.filter_close_on(event) {
+            return r;
+        }
         // Menü offen (U3): Druck im Hauptfenster schließt es (ohne weitere Wirkung), Escape
         // schließt das oberste; Bewegungen gehen nicht ans Formular
         if let Some(st) = self.menu.as_mut() {
@@ -2040,7 +2233,9 @@ impl WindowContent for FormWindow {
         // N0: `ScrollBar` der eingebetteten Bibliothek
         let ml_scrolled = self.ml_embedded_scroll();
         // Schnellsuche und Visualisierung (V4)
-        let search = self.sync_search() | ml_scrolled;
+        // BUG-119: Suchen der eingebetteten Bibliothek (z. B. nach `<Edit>.Cancel`)
+        let ml_search = self.ml_embedded() && self.ml_sync_search();
+        let search = self.sync_search() | ml_scrolled | ml_search;
         self.visual_mode_changed(resp.visual_mode);
         // Ablösen (U6): Ziehen an einer freien Fläche des eingebetteten Formulars
         if let PointerEvent::Pressed(x, y, PointerButton::Left) = event {
@@ -2084,7 +2279,11 @@ impl WindowContent for FormWindow {
                 Some(eqwin::EQ_KEY) => self.eq.as_ref().and_then(|e| e.pos),
                 Some(winlayout::PL_KEY) => self.pl.as_ref().and_then(|p| p.pos),
                 Some(mlwin::ML_KEY) => self.forms.library.as_ref().and_then(|p| p.pos),
-                _ => None,
+                // BUG-115: eigenes Fenster des Skins
+                Some(k) => skinforms::index_of(k)
+                    .and_then(|k| self.forms.custom.get(k))
+                    .and_then(|p| p.pos),
+                None => None,
             };
             // Wayland: Lagen relativ zum Elternfenster (V6), Wunschlagen gelten nicht
             if let (true, Some(p)) = (env.positions, pos) {
@@ -2092,7 +2291,11 @@ impl WindowContent for FormWindow {
             }
             self.open_menu(req, &env, from);
         }
-        self.popup_specs()
+        let mut v = self.popup_specs();
+        if v.is_empty() {
+            v.extend(self.filter_popup_spec(env));
+        }
+        v
     }
 
     fn extra_windows(&mut self, env: &PopupEnv) -> Vec<ExtraSpec> {
@@ -2110,6 +2313,7 @@ impl WindowContent for FormWindow {
         v.extend(self.pcs_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
+        v.extend(self.undock_specs());
         v.extend(self.tip_specs());
         v
     }
@@ -2130,6 +2334,7 @@ impl WindowContent for FormWindow {
             crate::pcsearch::PCS_KEY => self.pcs_render(size),
             tipctl::TIP_KEY => self.tip_render(size),
             mlwin::ML_KEY => self.ml_render(size),
+            k if undockwin::is_undock_key(k) => self.undock_render(k, size),
             k => self.forms_render(k, size),
         }
     }
@@ -2171,6 +2376,8 @@ impl WindowContent for FormWindow {
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
             || (key == mlwin::ML_KEY && self.library_open())
+            // BUG-137 Nachtrag (b): per Skript abgedockte Bibliothek
+            || (undockwin::is_undock_key(key) && self.ml_window_key() == Some(key))
             // Liedtext der Infobox nach Klick hinein (W4)
             || self.forms_wants_keys(key)
     }
@@ -2187,6 +2394,10 @@ impl WindowContent for FormWindow {
         }
         if key == crate::namewin::NAME_KEY {
             return self.pl_name_key(k, text);
+        }
+        // BUG-113: offenes Aufklappfeld eines Bibliotheksfilters bekommt alle Tasten
+        if self.filter_open_now() {
+            return self.filter_key(k, text);
         }
         if key == crate::schedwin::SCHED_KEY {
             return self.sched_key(k, text);
@@ -2206,7 +2417,9 @@ impl WindowContent for FormWindow {
         if key == crate::pcsearch::PCS_KEY {
             return self.pcs_key(k, text);
         }
-        if key == mlwin::ML_KEY {
+        if key == mlwin::ML_KEY
+            || (undockwin::is_undock_key(key) && self.ml_window_key() == Some(key))
+        {
             return self.ml_key(k, text);
         }
         if let Some(r) = self.forms_key(key, k) {
@@ -2240,11 +2453,16 @@ impl WindowContent for FormWindow {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
             },
+            k if undockwin::is_undock_key(k) => self.undock_window_closed(k),
             k => self.forms_closed(k),
         }
     }
 
     fn extra_moved(&mut self, key: u64, pos: (i32, i32)) {
+        // BUG-113: Verschieben des Bibliotheksfensters schließt das Aufklappfeld
+        if key == mlwin::ML_KEY {
+            self.filter_close();
+        }
         match key {
             eqwin::EQ_KEY => self.eq_moved(pos),
             winlayout::PL_KEY => self.pl_moved(pos),
@@ -2258,6 +2476,7 @@ impl WindowContent for FormWindow {
             crate::rbwin::RB_KEY => self.rb_moved(pos),
             crate::pcwin::PC_KEY => self.pc_moved(pos),
             crate::pcsearch::PCS_KEY => self.pcs_moved(pos),
+            k if undockwin::is_undock_key(k) => self.undock_moved(k, pos),
             k => self.forms_moved(k, pos),
         }
     }
@@ -2271,12 +2490,16 @@ impl WindowContent for FormWindow {
     }
 
     fn render_popup(&mut self, i: usize) -> Option<Surface> {
-        self.menu.as_ref()?.render(i)
+        match self.menu.as_ref() {
+            Some(m) => m.render(i),
+            // BUG-113: Aufklappfeld eines Bibliotheksfilters
+            None => self.filter_render(),
+        }
     }
 
     fn popup_pointer(&mut self, i: usize, event: PointerEvent) -> Reaction {
         let Some(st) = self.menu.as_mut() else {
-            return Reaction::default();
+            return self.filter_pointer(event);
         };
         let o = match event {
             PointerEvent::Moved(x, y) => st.pointer_move(i, x, y, Instant::now()),
@@ -2291,7 +2514,7 @@ impl WindowContent for FormWindow {
     fn popups_dismissed(&mut self) -> Reaction {
         self.menu = None;
         self.menu_request = None;
-        Reaction::default()
+        self.filter_close()
     }
 
     fn external(&mut self) -> Reaction {
@@ -2305,6 +2528,10 @@ impl WindowContent for FormWindow {
         }
         // BUG-083: abgelöste Playlist an ihrer Andockseite eingerastet
         if let Some(r) = self.take_redock() {
+            return r;
+        }
+        // BUG-137: Größe nach der Layout-Umschaltung per Skript
+        if let Some(r) = self.take_script_resize() {
             return r;
         }
         if let Some(r) = self.next_test_command() {
@@ -2381,11 +2608,26 @@ impl WindowContent for FormWindow {
     }
 
     fn wants_text(&self) -> bool {
-        self.menu.is_none() && self.search_focused()
+        self.menu.is_none()
+            && (self.filter_open_now() || self.search_focused() || self.ml_embedded_search())
     }
 
     fn text_key(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
+        // BUG-113: Tasten an das Aufklappfeld eines Bibliotheksfilters (auch Esc)
+        if self.menu.is_none() && self.filter_open_now() {
+            return self.filter_key(k, text);
+        }
         let qfi = self.qfi_key();
+        // BUG-119: Suchfeld der eingebetteten Bibliothek (Tabelle bzw. Baum)
+        if let Some(t) = self
+            .ml_embedded_search()
+            .then(|| self.ml_search_focused())
+            .flatten()
+        {
+            let mut r = self.ml_search_key(t, k, text);
+            r.redraw |= qfi;
+            return r;
+        }
         let mut r = if self.wants_text() {
             self.search_key(k, text)
         } else {
@@ -2574,7 +2816,8 @@ impl Live {
             | Command::SelectTab(_)
             | Command::MoveTab(..)
             | Command::DropOnTab(..)
-            | Command::SetPin(..) => {}
+            | Command::SetPin(..)
+            | Command::ApplySkin(_) => {}
             Command::RemoveEntries(ks) | Command::MoveEntries(ks, _) => {
                 let Some(id) = shown_playlist(s) else {
                     return;
@@ -2827,6 +3070,10 @@ impl FormWindow {
         if !self.rendered || self.menu.is_some() {
             return None;
         }
+        if self.test_wait.is_some_and(|t| Instant::now() < t) {
+            return None;
+        }
+        self.test_wait = None;
         let all = self.test_command.take()?;
         let (c, rest) = all.split_once(';').unwrap_or((all.as_str(), ""));
         let c = c.trim().to_owned();
@@ -2840,6 +3087,20 @@ impl FormWindow {
                 Reaction::default()
             }
             "" | "wait" => Reaction::default(),
+            c if c.starts_with("sleep:") => {
+                let ms = c["sleep:".len()..].trim().parse().unwrap_or(0);
+                self.test_wait = Some(Instant::now() + Duration::from_millis(ms));
+                Reaction::default()
+            }
+            // BUG-113: Aufklappfeld eines Filters der Bibliothek
+            c if c.starts_with("ml.filter:") => {
+                let k = c["ml.filter:".len()..].trim().parse::<usize>().ok();
+                match self.ml_test_filter(k) {
+                    Some(k) => eprintln!("Testbefehl {c}: Filter der Spalte {k} offen"),
+                    None => eprintln!("Testbefehl {c}: kein Filterknopf"),
+                }
+                Reaction::default()
+            }
             c if c.starts_with("click:") => match parse_test_menu(&c["click:".len()..]) {
                 Some((x, y)) => {
                     use jam_render::window::PointerButton;
@@ -3562,6 +3823,154 @@ mod tests {
         (win, dir)
     }
 
+    /// BUG-140 (M5 Modern): Nach dem Wechsel per Klick in „Skin Settings“ docken die Skripte
+    /// die Playlist (vorher abgedockt) wieder an; sie zeigt die Einträge der aktiven Playlist
+    /// und zählt sie (vorher „0 / 00:00:00:00 / 0 B“).
+    #[test]
+    fn m5_redocked_playlist_shows_entries() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+        let dir = std::env::temp_dir().join(format!("jam-b140-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lieder")).unwrap();
+        for (n, t) in ["Eins", "Zwei", "Drei", "Vier", "Fünf"].iter().enumerate() {
+            wav(&dir.join(format!("lieder/{}.wav", n + 1)), 8000, 5, t);
+        }
+        let (skin, _) = load_skin(&testskin::acs5_m5_dock_switch()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_skin(std::path::Path::new("/nirgends/M5.acs5"), None);
+        let alive = std::sync::Arc::new(());
+        let a2 = alive.clone();
+        win.set_opener(Box::new(move || {
+            let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+            idle_output(pipe, std::sync::Arc::downgrade(&a2));
+            Ok(Session::new(p, 1))
+        }));
+        win.dropped(vec![dir.join("lieder")]);
+        win.render(win.size);
+        win.update();
+        assert!(win.playlist_detached(), "Standard: Playlist abgedockt");
+        let k = win.skin_window_index("opt").unwrap();
+        win.set_skin_window_open(k, true);
+        let key = skinforms::key_of(k);
+        win.render_extra(key, (80, 40));
+        let (x, y) = (60, 20);
+        win.extra_pointer(key, PointerEvent::Moved(x, y));
+        win.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+        win.update();
+        let r = win.external();
+        win.render(r.resize.unwrap_or(win.size));
+        win.update();
+        win.render(win.size);
+        assert!(!win.playlist_detached(), "Modern: angedockt");
+        assert!(win.form.undock_restricted("playlistframe"));
+        let f = win
+            .form
+            .docked_form_named("playlistframe")
+            .expect("Playlist im Dock-Bereich");
+        let i = f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("PLList"))
+            .unwrap();
+        let (rows, _) = f.playlist_rows(i);
+        assert_eq!(
+            rows.iter()
+                .filter(|r| matches!(r.kind, jam_skin_engine::PlRowKind::Item(_)))
+                .count(),
+            5,
+            "Einträge der aktiven Playlist"
+        );
+        let info = f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("PLInfo"))
+            .and_then(|k| f.text_of(k))
+            .unwrap_or_default();
+        assert!(info.starts_with('5'), "Statuszeile: {info}");
+        drop(alive);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-140 (Antwort 573): Wie M5 liegt die Playlist in Standard und Modern im selben
+    /// Dock-Bereich; das Layout-Skript ruft für das schon angedockte Formular `Dock`,
+    /// `Set('Visible', True)` und `Set('RegisterInMenu', True)`. Danach zeigt die Playlist alle
+    /// Einträge und zählt sie (Statuszeile).
+    #[test]
+    fn m5_dock_on_docked_playlist_keeps_entries() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+        let dir = std::env::temp_dir().join(format!("jam-b140b-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lieder")).unwrap();
+        for (n, t) in ["Eins", "Zwei", "Drei", "Vier", "Fünf"].iter().enumerate() {
+            wav(&dir.join(format!("lieder/{}.wav", n + 1)), 8000, 5, t);
+        }
+        let (skin, _) = load_skin(&testskin::acs5_m5_dock_on_docked()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_skin(std::path::Path::new("/nirgends/M5.acs5"), None);
+        let alive = std::sync::Arc::new(());
+        let a2 = alive.clone();
+        win.set_opener(Box::new(move || {
+            let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+            idle_output(pipe, std::sync::Arc::downgrade(&a2));
+            Ok(Session::new(p, 1))
+        }));
+        win.dropped(vec![dir.join("lieder")]);
+        win.render(win.size);
+        win.update();
+        let entries = |w: &FormWindow| {
+            let f = w
+                .form
+                .docked_form_named("playlistframe")
+                .expect("Playlist angedockt");
+            let i = f
+                .nodes()
+                .iter()
+                .position(|n| n.name.as_deref() == Some("PLList"))
+                .unwrap();
+            let rows = f
+                .playlist_rows(i)
+                .0
+                .iter()
+                .filter(|r| matches!(r.kind, jam_skin_engine::PlRowKind::Item(_)))
+                .count();
+            let info = f
+                .nodes()
+                .iter()
+                .position(|n| n.name.as_deref() == Some("PLInfo"))
+                .and_then(|k| f.text_of(k))
+                .unwrap_or_default();
+            (rows, info)
+        };
+        let (rows, info) = entries(&win);
+        assert_eq!(rows, 5, "Standard");
+        assert!(info.starts_with('5'), "Standard: {info}");
+        assert!(!win.playlist_detached());
+        let k = win.skin_window_index("opt").unwrap();
+        win.set_skin_window_open(k, true);
+        let key = skinforms::key_of(k);
+        win.render_extra(key, (80, 40));
+        for (x, y) in [(60, 20), (20, 20), (60, 20)] {
+            win.extra_pointer(key, PointerEvent::Moved(x, y));
+            win.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+            win.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+            win.update();
+            let r = win.external();
+            win.render(r.resize.unwrap_or(win.size));
+            win.update();
+            win.render(win.size);
+            let (rows, info) = entries(&win);
+            assert_eq!(rows, 5, "nach Klick bei x {x}");
+            assert!(info.starts_with('5'), "nach Klick bei x {x}: {info}");
+            assert!(!win.playlist_detached(), "bleibt angedockt");
+        }
+        assert!(win.form.undock_restricted("playlistframe"), "Modern");
+        drop(alive);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// N4: Ausgabe ohne Gerät, die nichts abspielt, aber wie ein Gerät die nach Laden/Spulen/
     /// Weiter veralteten Samples verwirft. Ohne sie wird nach dem ersten vollen Puffer kein
     /// neuer Titel mehr hörbar (`TrackStarted`), und ob ein Sprung ankommt, hinge davon ab,
@@ -3657,6 +4066,99 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// BUG-106: „Sortieren nach Album“ gruppiert nach dem Album aus den Tags (nicht nach dem
+    /// Ordner); eine andere Sortierung kehrt zu den Ordnern zurück; die Einstellung übersteht
+    /// das Sichern und Wiederherstellen der Sitzung.
+    #[test]
+    fn sort_by_album_groups_by_album() {
+        let (mut win, dir) = playlist_window("bug106");
+        // Album-Tags der Dateien (Titeldaten je Pfad): 1, 3, 5 „Beta“, 2, 4 „Alpha“
+        for (p, t) in win.live.as_mut().unwrap().tracks.iter_mut() {
+            let n: u32 = p.file_stem().unwrap().to_str().unwrap().parse().unwrap();
+            t.album = Some(if n % 2 == 1 { "Beta" } else { "Alpha" }.to_owned());
+            t.artist = Some("Band".to_owned());
+        }
+        let groups = |w: &FormWindow| {
+            let st = w.state();
+            let data = jam_skin_engine::PlaylistData {
+                entries: st.playlist.clone(),
+                group_by_album: st.group_by_album,
+                album_with_artist: st.album_with_artist,
+                ..Default::default()
+            };
+            jam_skin_engine::playlist_groups(&data)
+                .into_iter()
+                .map(|(n, e)| (n, e.len()))
+                .collect::<Vec<_>>()
+        };
+        win.update();
+        assert_eq!(groups(&win), [("lieder".to_owned(), 5)], "vorher: Ordner");
+        win.run_menu_command("sort.album");
+        assert_eq!(
+            groups(&win),
+            [
+                ("Band – Alpha".to_owned(), 2),
+                ("Band – Beta".to_owned(), 3)
+            ],
+            "nach Album: Interpret – Album (BUG-106 Nachtrag)"
+        );
+        // Sitzung sichern und wiederherstellen: Gruppen nach Album bleiben
+        {
+            let s = &mut win.live.as_mut().unwrap().session;
+            let json = s.snapshot().to_json();
+            assert!(json.contains("group_by_album"), "{json}");
+            s.restore(&jam_session::state::SessionState::from_json(&json).unwrap());
+        }
+        win.update();
+        assert_eq!(groups(&win).len(), 2, "nach Wiederherstellen");
+        win.run_menu_command("sort.title");
+        assert_eq!(
+            groups(&win),
+            [("lieder".to_owned(), 5)],
+            "andere Sortierung"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// W-6: Kontextmenü der Playlist „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“;
+    /// verfügbar je nach Zustand, ein Fokus auf einem verborgenen Eintrag geht an den Kopf.
+    #[test]
+    fn playlist_menu_collapses_and_expands_all_groups() {
+        let (mut win, dir) = playlist_window("w6");
+        std::fs::create_dir_all(dir.join("andere")).unwrap();
+        wav(&dir.join("andere/6.wav"), 8000, 5, "Sechs");
+        win.dropped(vec![dir.join("andere")]);
+        win.render((120, 250));
+        let item = |w: &FormWindow, id: &str| {
+            w.playlist_menu()
+                .into_iter()
+                .find(|m| m.id == id)
+                .unwrap_or_else(|| panic!("{id} fehlt"))
+        };
+        let collapsed = |w: &FormWindow| w.list_form().key_playlist_ui().unwrap().collapsed;
+        assert_eq!(collapsed(&win), [false, false]);
+        assert_eq!(
+            item(&win, "groups.collapse").text,
+            "Alle Gruppen einklappen"
+        );
+        assert!(item(&win, "groups.collapse").enabled);
+        assert!(!item(&win, "groups.expand").enabled);
+        // Fokus auf Eintrag 2 (Gruppe 0)
+        assert!(win.list_form_mut().key_playlist_select(&[1]));
+        assert!(win.run_menu_command("groups.collapse").redraw);
+        assert_eq!(collapsed(&win), [true, true]);
+        let ui = win.list_form().key_playlist_ui().unwrap();
+        assert_eq!(ui.focus, Some(jam_skin_engine::PlRowKind::Header(0)));
+        assert!(!item(&win, "groups.collapse").enabled);
+        assert_eq!(item(&win, "groups.expand").text, "Alle Gruppen ausklappen");
+        assert!(item(&win, "groups.expand").enabled);
+        assert!(win.render((120, 250)).is_some());
+        assert!(win.run_menu_command("groups.expand").redraw);
+        assert_eq!(collapsed(&win), [false, false]);
+        assert!(!win.run_menu_command("groups.expand").redraw, "schon offen");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// U3: Rechtsklick in die Playlist öffnet das Kontextmenü an der Maus; Untermenü per
     /// Tastatur, Escape schließt das oberste, Klick außerhalb alle; ein Eintrag führt seinen
     /// Befehl aus.
@@ -3698,11 +4200,15 @@ mod tests {
                 "Entfernen",
                 "Ausgewählte entfernen",
                 "",
-                "Sortieren"
+                "Sortieren",
+                // W-6
+                "",
+                "Alle Gruppen einklappen",
+                "Alle Gruppen ausklappen"
             ]
         );
         let h = specs[0].size.1 as i32;
-        assert_eq!(h, 2 + 12 * 20 + 4 * 5 + 2);
+        assert_eq!(h, 2 + 14 * 20 + 5 * 5 + 2);
         // ↓ ↓ → : Untermenü „Hinzufügen“ neben dem Eintrag
         win.key(Key::Down);
         win.key(Key::Down);

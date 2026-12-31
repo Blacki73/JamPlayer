@@ -117,7 +117,19 @@ Aus den Beispielen der Hilfe:
     die A-B-Wiederholung (0 = aus, 1 = A gesetzt, 2 = B gesetzt).
   - Gruppen mit 3 Bildern: n = 6 für an/aus. Die Hilfe nennt diese Form ausdrücklich, ohne zu
     sagen, welcher Zustand entfällt [UNBESTÄTIGT: vermutlich „nicht verfügbar“].
-  - Regel für andere n: Gruppengröße 4, wenn n durch 4 teilbar ist, sonst 3 [UNBESTÄTIGT].
+  - Regel für andere n (v0.11, 2026-12-31, ersetzt „sonst 3“): Gruppengröße 3 nur, wenn n durch 3,
+    aber nicht durch 4 teilbar ist (z. B. 6); sonst 4. Eine Gruppe `State` = k gilt nur, wenn sie
+    vollständig vorhanden ist ((k+1)·Gruppengröße ≤ n), sonst gilt Gruppe 0.
+    - Beobachtet (Referenz, M5 „Skin Settings“, `Skin.TextureEx.Skinopt`, **7 Einzelbilder**:
+      0–2 leerer Kreis normal/hot/gedrückt, 3 oranger Kreis, 4–5 orange, 6 leer): Es zählen nur
+      Einzelbild 0–3 (normal, hot, gedrückt, **nicht verfügbar**); `State` wirkt nicht. Belege:
+      „Playlist tabs“ – Horizontal-Knopf (`Accessibility` = `Value = 1`, `State` = Wert) zeigt bei
+      Wert 0 den orangen Kreis (nicht verfügbar), bei Wert 1 (State 1, verfügbar) den leeren Kreis;
+      Vertical-Knopf (`State` fest 0) zeigt bei Wert 1 (nicht verfügbar) den orangen Kreis. Die
+      gewählte Option ist in M5 also immer der **gesperrte** Knopf. JamPlayer zeigte mit Gruppen zu
+      3 das Gegenteil (Meldung Projektinhaber, BUG-144).
+    - Die Beschriftungen neben den Kreisen (`Button` ohne Aktion) sind in der Referenz **nicht
+      klickbar** (Klick auf „Horizontal“ ändert nichts).
 - **Blinken:** Ist `Flashing` an `State` gebunden, wechselt der Button zwischen Gruppe 0 und 1.
 - **Registerkarten-Button:** `State` = Index der sichtbaren Seite (Z-Order), eine Gruppe je Seite.
 
@@ -304,3 +316,59 @@ danach zurückgesetzt (`EQ1`, `EQa`–`EQe`, `BAL-50`, `BAL0.5`, nur lokal).
    `Position` → `Visibility`, `Expression="Value = 1"` → unsichtbar. Commutator mit `Value1`=1,
    `Value2`=0 und `Value1 or Value2` → 1. Concatenator `%TextValue1 / %TextValue2` mit Texten „a“
    und „b“ → „a / b“. Delayer mit `Value1`=1 → 1.
+
+## Eigene Formulare des Skins als Fenster (v0.7, beobachtet in der Referenz mit M5, 2026-12-26)
+Quelle: Skin-Daten M5 (`Schema.xml` `<forms>`, `opt.xml`, Bindungen im Hauptfenster), Referenz-
+fotos `spec-ref/shots/m5-a.png` … `m5-d.png` (nur Spec-Team).
+- Ein Formular aus `<forms>` mit `master` und eigener Layoutdatei, das kein Dock-Bereich zeigt (M5:
+  `opt` „Skin Settings“, `EQ1`, `Lyrics`, `info`, `VisualizationFrame`), ist ein **eigenes
+  Fenster des Skins**.
+- **Berichtigung v0.10 (2026-12-31):** Die festen Formulare aus `skin-forms.md` §1 sind **keine**
+  eigenen Fenster, auch wenn sie im Skin stehen: `DropWheel` (Auswahl beim Ziehen von Dateien,
+  erscheint nur während eines Dateizugs über dem Player [UNBESTÄTIGT, bis die Funktion umgesetzt
+  ist: nie anzeigen]), `QFI` (Schnellinfo), `TrayControl`/`TrayControlFlow` (Infobereich),
+  `InfoBoxWindow`, `EqualizerFrame`, `MusicLibraryFrame`, `PlaylistFrame`. Ebenso Formulare
+  ohne `master` und Formulare, deren `master` kein sichtbares Fenster ist (M5 `LyricsTRY` mit
+  `master="TrayControl"`): nur anzeigen, wenn ihr Master sichtbar ist [Vorschlag], sonst nie
+  beim Start. Gemeldet: ein unabhängiges rechteckiges Fenster mit M5 (vermutlich `DropWheel`,
+  in der Referenz ein Quadrat mit dem Logo, das nur beim Ziehen erscheint).
+- `<Formular>.Visible` als `Action` eines Knopfs **schaltet das Fenster um** (zeigen ↔
+  verbergen). Lesen: `<Formular>.Visible` = 1, solange das Fenster sichtbar ist (ersetzt für solche
+  Formulare die bisherige Festlegung „0 für eigene Formulare“, §Pins). `<Formular>.Active` = 1,
+  solange es sichtbar ist [UNBESTÄTIGT: ob nur bei Fokus]; M5 blendet damit Knöpfe um.
+- Beobachtet (M5 `opt`): Fenster 314×526 ohne Systemrahmen, Titel „SKIN SETTINGS“
+  (`DisplayName` `@Lng:44;`) aus dem eigenen Layout, eigener Schließen-Knopf; **mittig über dem
+  Master-Fenster** geöffnet (Mitte = Mitte von `AIMPMainForm`), über ihm liegend. Schließen-Knopf
+  verbirgt es, erneuter Klick auf den Paletten-Knopf zeigt es an derselben Stelle.
+- `InitialVisible` (Formular-Eigenschaft, v0.8 beobachtet 2026-12-31): Fehlt sie, ist das Fenster
+  beim ersten Start **sichtbar** (Referenz ohne gespeicherten Zustand: `opt` erscheint beim Start,
+  314×526, mittig über dem Hauptfenster); `False` = verborgen. Danach Sichtbarkeit und Lage je Skin
+  aus dem gespeicherten Zustand.
+- **Anfangsgröße (v0.8, beobachtet):** Mindestgröße des Layouts. Ein `LayoutScrollView` trägt
+  seinen Inhalt **nicht** zur Mindestgröße bei (sein Inhalt wird gerollt); maßgeblich ist das
+  `SizeMinimal` der umgebenden Container. M5 `opt`: Breite 288 (`LayoutContainer79`) + 2×13
+  (`AlignmentMargins` von `LayoutItem2`) = 314; Höhe 13 + 30 (`topsettings`) + 46
+  (`LayoutContainer79`) + 394 (`LayoutContainer31`, enthält den ScrollView) + 30
+  (`bottomsettings`) + 13 = 526. JamPlayer öffnete mit 314×1211 (Inhalt des ScrollViews
+  mitgerechnet) und oben außerhalb des Bildschirms.
+- Lage: mittig über dem Master-Fenster, aber vollständig im Arbeitsbereich des Bildschirms
+  (an den Rand schieben, wenn nötig).
+- `RegisterInMenu` = False: kein Eintrag im Hauptmenü/Fenstermenü; True: Eintrag mit `DisplayName`.
+  **Keine Doppeleinträge (v0.9, 2026-12-31, Meldung Projektinhaber):** Entspricht ein eigenes
+  Formular einem festen Fenstereintrag von JamPlayer, **ersetzt** es diesen Eintrag statt einen
+  zweiten anzulegen: Der Eintrag behält Platz und Haken-Logik, öffnet/schließt aber das Formular des
+  Skins. Entsprechung über `DisplayName`: `@Lng:16;` = Equalizer, `@Lng:2;` = Musikbibliothek,
+  `@Lng:3;` = Playlist, `@Lng:8;` = Visualisierung, `@Lng:43;` = Liedtext; als Klartext
+  „Information Box“ = Infobox (Vergleich ohne Groß-/Kleinschreibung). M5: `EQ1` (`@Lng:16;`)
+  ersetzt den Equalizer-Eintrag (bisher zwei „Equalizer“, einer öffnete den eigenen Equalizer von
+  JamPlayer statt des Skin-Layouts), `info` ersetzt die Infobox. Die Menüs `pmEqualizer`/
+  „Equalizer-Einstellungen ▸“ bleiben unverändert. Hat der Skin kein solches Formular, bleibt der
+  feste Eintrag wie bisher.
+- Weitere Formular-Eigenschaften: `MagnetRectOffsets` (Andocken an Fensterkanten),
+  `SizingHitTestAreaWidth`, `BorderWidth`, `CaptionAreaHeight` (Ziehbereich oben), wie bei den
+  bekannten Fenstern; `AllowResizeByWidth/Height` aus dem Layout.
+- Das Fenster teilt Provider, Verzeichnis und Farbschema mit den übrigen Fenstern des Skins
+  (BUG-112), Skripte darin (`FindObject` auf andere Formulare) wirken fensterübergreifend.
+- Kontextmenü am Paletten-Knopf in der Referenz (m5-d): hell, dunkle Schrift, runde Ecken,
+  Radiopunkt bei „Use app settings“, Trennlinie vor „Show more button“ (BUG-114).
+

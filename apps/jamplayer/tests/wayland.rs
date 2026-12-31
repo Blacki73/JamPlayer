@@ -1266,3 +1266,726 @@ fn wayland_scale2_detach_keeps_player_size() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// BUG-109: Ablauf mit Eingaben per XTEST in weston (X11-Backend in eigenem Xvfb) mit
+/// Ausgabefaktor `out_scale` und Skalierung `ui`: Einstellungen öffnen, Seite „Aufnahme“,
+/// Klick auf das Feld „Zielordner“ (öffnet die Ordnerauswahl; ohne Portal und zenity eine
+/// Meldung, die den Fokus nimmt), danach „Schließen“ des Dialogs. Rückgabe: Protokoll des
+/// Programms und die Nummern der Oberfläche des Dialogs; `None` ohne weston/Xvfb.
+fn settings_folder_session(
+    dir: &std::path::Path,
+    out_scale: u32,
+    ui: Option<&str>,
+) -> Option<(String, (u32, u32), bool)> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{self, ConnectionExt as _};
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    let have = |b: &str| {
+        Command::new("sh")
+            .args(["-c", &format!("command -v {b}")])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !have("weston") || !have("Xvfb") {
+        eprintln!("test-wayland: weston oder Xvfb fehlt, übersprungen");
+        return None;
+    }
+    std::fs::create_dir_all(dir).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut procs = Spawned(Vec::new(), dir.to_owned());
+    let n = (0..100)
+        .map(|k| 600 + (k + std::process::id()) % 300)
+        .find(|k| !std::path::Path::new(&format!("/tmp/.X11-unix/X{k}")).exists())
+        .unwrap();
+    let display = format!(":{n}");
+    procs.0.push(Kill(
+        Command::new("Xvfb")
+            .args([
+                display.as_str(),
+                "-screen",
+                "0",
+                "2400x1600x24",
+                "-nolisten",
+                "tcp",
+            ])
+            .stderr(std::fs::File::create(dir.join("xvfb.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    let (conn, screen) = loop {
+        if let Ok(c) = x11rb::rust_connection::RustConnection::connect(Some(&display)) {
+            break c;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "Xvfb startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let root = conn.setup().roots[screen].root;
+    let (ww, wh) = (1100u32, 760u32);
+    procs.0.push(Kill(
+        Command::new("weston")
+            .args([
+                "--backend=x11-backend.so",
+                "--socket=jam-bug109",
+                "--use-pixman",
+                &format!("--width={ww}"),
+                &format!("--height={wh}"),
+                &format!("--scale={out_scale}"),
+                "--idle-time=0",
+            ])
+            .env("DISPLAY", &display)
+            .env("XDG_RUNTIME_DIR", dir)
+            .stderr(std::fs::File::create(dir.join("weston.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    while !dir.join("jam-bug109").exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Lage des weston-Fensters auf dem X-Bildschirm (Gerätepixel: Größe · Faktor)
+    let start = Instant::now();
+    let (wwin, (ox, oy)) = loop {
+        let tree = conn.query_tree(root).unwrap().reply().unwrap();
+        let found = tree.children.iter().find_map(|&w| {
+            let g = conn.get_geometry(w).ok()?.reply().ok()?;
+            let a = conn.get_window_attributes(w).ok()?.reply().ok()?;
+            (u32::from(g.width) == ww * out_scale && a.map_state == xproto::MapState::VIEWABLE)
+                .then_some((w, (i32::from(g.x), i32::from(g.y))))
+        });
+        if let Some(f) = found {
+            break f;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston-Fenster fehlt"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    conn.set_input_focus(xproto::InputFocus::PARENT, wwin, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let skin = dir.join("eigen.acs5");
+    std::fs::write(&skin, testskin::acs5()).unwrap();
+    let log = dir.join("player.txt");
+    let cfg = dir.join("cfg");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_jamplayer"));
+    cmd.arg("--no-session").arg("--skin").arg(&skin);
+    if let Some(s) = ui {
+        cmd.arg("--scale").arg(s);
+    }
+    procs.0.push(Kill(
+        cmd.env_remove("DISPLAY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .env("XDG_RUNTIME_DIR", dir)
+            .env("WAYLAND_DISPLAY", "jam-bug109")
+            .env("XDG_CONFIG_HOME", cfg.join("config"))
+            .env("XDG_DATA_HOME", cfg.join("data"))
+            .env("XDG_CACHE_HOME", cfg.join("cache"))
+            .env("PATH", "/nirgends")
+            .env("WAYLAND_DEBUG", "1")
+            .env("JAMPLAYER_TEST_COMMAND", "settings")
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let text = || std::fs::read_to_string(&log).unwrap_or_default();
+    let start = Instant::now();
+    while toplevels(&text()).len() < 2 && start.elapsed() < Duration::from_secs(15) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let tops = toplevels(&text());
+    assert!(tops.len() >= 2, "Einstellungen fehlen: {tops:?}");
+    let set = tops[1];
+    let fake = |ty: u8, detail: u8, (x, y): (i32, i32)| {
+        conn.xtest_fake_input(ty, detail, 0, root, (ox + x) as i16, (oy + y) as i16, 0)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+    };
+    // Lage des Dialogs (Compositor-Pixel) über ein Zeigerraster
+    let s = out_scale as i32;
+    let mut seen = 0;
+    let mut surface = None;
+    let mut origin = None;
+    'scan: for y in (10..(wh as i32 * s - 10)).step_by(30) {
+        for x in (10..(ww as i32 * s - 10)).step_by(30) {
+            fake(xproto::MOTION_NOTIFY_EVENT, 0, (x, y));
+            let t = text();
+            let new = &t[seen.min(t.len())..];
+            seen = t.len();
+            if let Some((sf, (lx, ly))) = pointer_at(new, &mut surface) {
+                if sf == set.0 {
+                    origin = Some((
+                        f64::from(x) / f64::from(s) - lx,
+                        f64::from(y) / f64::from(s) - ly,
+                    ));
+                    break 'scan;
+                }
+            }
+        }
+    }
+    let origin = origin.expect("Dialog nicht gefunden");
+    // logische Pixel des Programms → Gerätepixel des X-Bildschirms
+    let pct = ui.map_or(f64::from(out_scale) * 100.0, |u| u.parse().unwrap());
+    let at = |(lx, ly): (i32, i32)| {
+        let k = pct / 100.0 / f64::from(s);
+        (
+            ((origin.0 + f64::from(lx) * k) * f64::from(s)).round() as i32,
+            ((origin.1 + f64::from(ly) * k) * f64::from(s)).round() as i32,
+        )
+    };
+    let click = |p: (i32, i32)| {
+        fake(xproto::MOTION_NOTIFY_EVENT, 0, at(p));
+        fake(xproto::BUTTON_PRESS_EVENT, 1, at(p));
+        std::thread::sleep(Duration::from_millis(80));
+        fake(xproto::BUTTON_RELEASE_EVENT, 1, at(p));
+        std::thread::sleep(Duration::from_millis(400));
+    };
+    let before = text().len();
+    // Seite „Aufnahme“ (5. Seite), Feld „Zielordner“ (1. Zeile)
+    click((78, 50 + 4 * 30 + 13));
+    click((459, 61));
+    std::thread::sleep(Duration::from_millis(800));
+    // Meldung (falls offen) liegt jetzt vorn; Dialog „Schließen“
+    click((520, 431));
+    std::thread::sleep(Duration::from_millis(800));
+    let t = text();
+    let closed = t[before..].contains(&format!("xdg_toplevel@{}.destroy()", set.1));
+    drop(procs);
+    Some((t[before..].to_owned(), set, closed))
+}
+
+/// Gerätegrößen der Puffer, die an Oberfläche `surface` gehängt werden.
+fn surface_buffers(log: &str, surface: u32) -> Vec<(i64, i64)> {
+    let mut sizes = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for line in log.lines() {
+        if line.contains(".create_buffer(") {
+            if let Some((id, rest)) = line
+                .split_once("new id wl_buffer@")
+                .and_then(|(_, r)| r.split_once(", "))
+            {
+                let v: Vec<i64> = rest
+                    .trim_end_matches(')')
+                    .split(", ")
+                    .filter_map(|x| x.trim().parse().ok())
+                    .collect();
+                if v.len() >= 3 {
+                    sizes.insert(id.to_owned(), (v[1], v[2]));
+                }
+            }
+        } else if line.contains(&format!("wl_surface@{surface}.attach(wl_buffer@")) {
+            if let Some(id) = line
+                .split_once("attach(wl_buffer@")
+                .and_then(|(_, r)| r.split(',').next())
+            {
+                if let Some(s) = sizes.get(id) {
+                    out.push(*s);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// BUG-109: Klick auf ein Feld, das eine Ordnerauswahl öffnet (Einstellungen › Aufnahme ›
+/// Zielordner), ändert die Größe des Dialogs nicht, und sein Knopf „Schließen“ wirkt danach
+/// (weston mit Faktor 2, automatisch und 130 %, sowie Faktor 1).
+#[test]
+#[ignore = "braucht weston und Xvfb (make test-wayland)"]
+fn wayland_settings_folder_field_keeps_dialog_usable() {
+    let mut failures = Vec::new();
+    for (out_scale, ui) in [(2, None), (2, Some("130")), (1, Some("130"))] {
+        let name = format!("s{out_scale}-{}", ui.unwrap_or("auto"));
+        let dir =
+            std::env::temp_dir().join(format!("jamplayer-wl-109-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let Some((log, set, closed)) = settings_folder_session(&dir, out_scale, ui) else {
+            return;
+        };
+        let bufs = surface_buffers(&log, set.0);
+        eprintln!("test-wayland: {name}: Puffer des Dialogs {bufs:?}, geschlossen {closed}");
+        // Klick traf das Feld: Ordnerauswahl angestoßen (ohne Portal/zenity die Meldung)
+        if !log.contains("set_title(\"Keine Dateiauswahl") {
+            failures.push(format!("{name}: Ordnerauswahl nicht angestoßen"));
+        }
+        let mut uniq = bufs.clone();
+        uniq.dedup();
+        if uniq.len() > 1 {
+            failures.push(format!("{name}: Größe des Dialogs ändert sich: {uniq:?}"));
+        }
+        if !closed {
+            failures.push(format!("{name}: „Schließen“ wirkt nicht"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Programm mit dem Skin `skin` und der Sitzung `session` unter dem laufenden Compositor
+/// starten, Testbefehle `command` abarbeiten lassen (bis `done` im Protokoll steht oder 20 s
+/// vergangen sind), beenden; Rückgabe: Protokoll mit `WAYLAND_DEBUG` und ob das Programm
+/// vorzeitig endete.
+fn run_commands_logged(
+    dir: &std::path::Path,
+    name: &str,
+    skin: &std::path::Path,
+    session: &std::path::Path,
+    command: &str,
+    done: &dyn Fn(&str) -> bool,
+) -> (String, bool) {
+    let log = dir.join(format!("{name}.txt"));
+    let cfg = dir.join(format!("{name}-cfg"));
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(session)
+        .arg("--skin")
+        .arg(skin)
+        .env_remove("DISPLAY")
+        .env("XDG_CONFIG_HOME", cfg.join("config"))
+        .env("XDG_DATA_HOME", cfg.join("data"))
+        .env("XDG_CACHE_HOME", cfg.join("cache"))
+        .env("WAYLAND_DEBUG", "1")
+        .env("JAMPLAYER_TEST_COMMAND", command)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let read = || std::fs::read_to_string(&log).unwrap_or_default();
+    let start = Instant::now();
+    let mut exited = false;
+    while !done(&read()) && start.elapsed() < Duration::from_secs(20) {
+        if child.0.try_wait().unwrap().is_some() {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Zeit für die letzten Anfragen
+    std::thread::sleep(Duration::from_millis(500));
+    exited |= child.0.try_wait().unwrap().is_some();
+    drop(child);
+    (read(), exited)
+}
+
+/// Anzahl der gesendeten Anfragen mit `what` im Protokoll von `WAYLAND_DEBUG`.
+fn sent(log: &str, what: &str) -> usize {
+    log.lines()
+        .filter(|l| l.contains("-> ") && l.contains(what))
+        .count()
+}
+
+/// BUG-113 (`skin-library.md` v0.4 §3c „Darstellung“) und BUG-115 (`skin-data-providers.md`
+/// „Eigene Formulare des Skins als Fenster“) unter Wayland, ohne Eingabegerät über Testbefehle:
+/// Der Textfilter der Bibliothek ist ein `xdg_popup` am Bibliotheksfenster (Anker unter dem
+/// Spaltenkopf), ein Klick ins Hauptfenster schließt ihn
+/// (`xdg_popup.destroy`). Das eigene Fenster `opt` des Skins öffnet als weiteres
+/// `xdg_toplevel`, schließt und öffnet erneut. Jeweils ohne Protokollfehler.
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston)"]
+fn wayland_filter_dropdown_and_skin_window() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("test-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-n5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_skin_window()).unwrap();
+    let mut failed = Vec::new();
+    // 1. Filter als Aufklappfeld der offenen Bibliothek
+    let session = dir.join("sitzung-filter.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.windows.library_open = true;
+    // breiter als die Anfangsgröße: Spalte „Title“ (Textfilter) sichtbar
+    st.windows.library = Some(jam_session::state::WindowGeom {
+        x: 0,
+        y: 0,
+        w: 700,
+        h: testskin::ML_SIZE.1,
+    });
+    st.save(&session).unwrap();
+    let forms = dir.join("formulare.acs5");
+    std::fs::write(&forms, testskin::acs5_forms()).unwrap();
+    let (log, exited) = run_commands_logged(
+        &dir,
+        "filter",
+        &forms,
+        &session,
+        "wait;wait;wait;wait;ml.filter:any;sleep:1500;click:5,5;sleep:1000;wait",
+        &|l| {
+            l.lines()
+                .any(|l| l.contains("-> ") && l.contains("xdg_popup") && l.contains(".destroy("))
+        },
+    );
+    let plain: Vec<&str> = log.lines().filter(|l| !l.contains("] ")).collect();
+    let popups = sent(&log, ".get_popup(");
+    let anchor: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("-> ") && l.contains("xdg_positioner") && l.contains("anchor_rect"))
+        .collect();
+    eprintln!(
+        "test-wayland: Filter: {} Fenster, {popups} Popups, {anchor:?}",
+        sent(&log, ".get_toplevel(")
+    );
+    if exited || log.contains("Protocol error") || log.contains("panicked") {
+        failed.push(format!("Filter: beendet\n{}", plain.join("\n")));
+    } else {
+        if !log.contains("Filter der Spalte") {
+            failed.push(format!("Filter: nicht geöffnet\n{}", plain.join("\n")));
+        }
+        if sent(&log, ".get_toplevel(") != 2 {
+            failed.push("Filter: Haupt- und Bibliotheksfenster erwartet".to_owned());
+        }
+        // (ohne Eingabegerät gibt es keine Seriennummer für einen Grab)
+        if popups != 1 {
+            failed.push(format!("Filter: {popups} Popups (erwartet 1)"));
+        }
+        // Anker: links am Spaltenkopf, Unterkante der Kopfzeile (innerhalb des Fensters)
+        let ok = anchor.iter().any(|l| {
+            l.split("anchor_rect(").nth(1).is_some_and(|r| {
+                let v: Vec<i64> = r
+                    .trim_end_matches(')')
+                    .split(',')
+                    .filter_map(|x| x.trim().parse().ok())
+                    .collect();
+                v.len() == 4 && v[1] > 0 && v[1] < testskin::ML_SIZE.1 as i64
+            })
+        });
+        if !ok {
+            failed.push(format!("Filter: Anker nicht unter dem Kopf: {anchor:?}"));
+        }
+        if !log
+            .lines()
+            .any(|l| l.contains("-> ") && l.contains("xdg_popup") && l.contains(".destroy("))
+        {
+            failed.push("Filter: Klick ins Hauptfenster schließt nicht".to_owned());
+        }
+    }
+    // 2. eigenes Fenster `opt`: öffnen, schließen, wieder öffnen (Menübefehl)
+    let session = dir.join("sitzung-opt.json");
+    jam_session::state::SessionState::default()
+        .save(&session)
+        .unwrap();
+    let (log, exited) = run_commands_logged(
+        &dir,
+        "opt",
+        &skin,
+        &session,
+        // ohne `InitialVisible` beim Start offen: schließen, wieder öffnen
+        "wait;wait;sleep:1000;skinwin:opt;sleep:1000;skinwin:opt;sleep:1000;wait",
+        &|l| sent(l, ".get_toplevel(") >= 3,
+    );
+    let plain: Vec<&str> = log.lines().filter(|l| !l.contains("] ")).collect();
+    let toplevels = sent(&log, ".get_toplevel(");
+    let titles = sent(&log, "Skin Settings");
+    eprintln!("test-wayland: opt: {toplevels} Fenster, Titel {titles}×");
+    if exited || log.contains("Protocol error") || log.contains("panicked") {
+        failed.push(format!("opt: beendet\n{}", plain.join("\n")));
+    } else {
+        if toplevels != 3 || titles < 2 {
+            failed.push(format!(
+                "opt: {toplevels} Fenster (erwartet Haupt + 2 × opt), Titel {titles}×\n{}",
+                plain.join("\n")
+            ));
+        }
+        if sent(&log, "xdg_toplevel") > 0 && sent(&log, ".destroy(") == 0 {
+            failed.push("opt: Fenster nicht geschlossen".to_owned());
+        }
+        // BUG-116 (Antwort 551): Hauptfenster als Elternfenster
+        if sent(&log, ".set_parent(xdg_toplevel") < 2 {
+            failed.push(format!(
+                "opt: set_parent fehlt ({}×)",
+                sent(&log, ".set_parent(xdg_toplevel")
+            ));
+        }
+        if log.contains("wird noch nicht unterstützt") {
+            failed.push(format!(
+                "opt: Hinweis „nicht unterstützt“\n{}",
+                plain.join("\n")
+            ));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// BUG-122 (`skin-data-providers.md` v0.10) unter Wayland: Mit einem Muster-Skin, der neben
+/// `opt` auch `DropWheel`, ein Formular ohne `master`, `LyricsTRY` (`master="TrayControl"`),
+/// `VisualizationFrame` (`InitialVisible` False) und `EQ1` hat, öffnet der Start genau zwei
+/// Fenster: Hauptfenster und „Skin Settings“.
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston)"]
+fn wayland_start_opens_only_proper_skin_windows() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("test-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-b122-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("formulare.acs5");
+    std::fs::write(&skin, testskin::acs5_skin_forms_more()).unwrap();
+    let session = dir.join("sitzung.json");
+    jam_session::state::SessionState::default()
+        .save(&session)
+        .unwrap();
+    let (log, exited) = run_commands_logged(
+        &dir,
+        "start",
+        &skin,
+        &session,
+        "wait;wait;wait;sleep:1500;wait",
+        // „Skin Settings“ offen (alle eigenen Fenster entstehen im selben Abgleich)
+        &|l| l.contains("set_title(\"Skin Settings"),
+    );
+    let toplevels = sent(&log, ".get_toplevel(");
+    let titles: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("-> ") && l.contains(".set_title("))
+        .collect();
+    eprintln!("test-wayland: Start: {toplevels} Fenster, Titel {titles:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!exited && !log.contains("Protocol error"), "beendet");
+    assert_eq!(toplevels, 2, "Hauptfenster und Skin Settings: {titles:?}");
+    assert!(titles.iter().any(|t| t.contains("Skin Settings")));
+    for name in [
+        "DropWheel",
+        "NoMaster",
+        "LyricsTRY",
+        "VisualizationFrame",
+        "EQ1",
+    ] {
+        assert!(!titles.iter().any(|t| t.contains(name)), "{name} offen");
+    }
+}
+
+/// BUG-146: Unter Wayland ist das Fenster der per Skript abgedockten Bibliothek (Classic, Muster
+/// aus N18/N19 mit Kopf- und Fußleiste) bedienbar: Tippen ins Suchfeld zeichnet das Fenster neu
+/// (neuer Puffer an seiner Oberfläche), Schließen im Kopf schließt das Fenster
+/// (`xdg_toplevel.destroy`). weston mit X11-Backend in eigenem Xvfb, Maus und Tasten per XTEST
+/// (wie BUG-096). Ohne Xvfb oder weston übersprungen.
+#[test]
+#[ignore = "braucht weston und Xvfb (make test-wayland)"]
+fn wayland_undocked_library_close_and_search() {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{self, ConnectionExt as _};
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    let have = |b: &str| {
+        Command::new("sh")
+            .args(["-c", &format!("command -v {b}")])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !have("weston") || !have("Xvfb") {
+        eprintln!("test-wayland: weston oder Xvfb fehlt, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-b146-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut procs = Spawned(Vec::new(), dir.clone());
+    let n = (0..100)
+        .map(|k| 600 + (k + std::process::id()) % 300)
+        .find(|k| !std::path::Path::new(&format!("/tmp/.X11-unix/X{k}")).exists())
+        .unwrap();
+    let display = format!(":{n}");
+    procs.0.push(Kill(
+        Command::new("Xvfb")
+            .args([
+                display.as_str(),
+                "-screen",
+                "0",
+                "1024x768x24",
+                "-nolisten",
+                "tcp",
+            ])
+            .stderr(std::fs::File::create(dir.join("xvfb.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    let (conn, screen) = loop {
+        if let Ok(c) = x11rb::rust_connection::RustConnection::connect(Some(&display)) {
+            break c;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "Xvfb startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let root = conn.setup().roots[screen].root;
+    procs.0.push(Kill(
+        Command::new("weston")
+            .args([
+                "--backend=x11-backend.so",
+                "--socket=jam-b146",
+                "--use-pixman",
+                "--width=1000",
+                "--height=740",
+                "--idle-time=0",
+            ])
+            .env("DISPLAY", &display)
+            .env("XDG_RUNTIME_DIR", &dir)
+            .stderr(std::fs::File::create(dir.join("weston.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    while !dir.join("jam-b146").exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let start = Instant::now();
+    let (wwin, (ox, oy)) = loop {
+        let tree = conn.query_tree(root).unwrap().reply().unwrap();
+        let found = tree.children.iter().find_map(|&w| {
+            let g = conn.get_geometry(w).ok()?.reply().ok()?;
+            let a = conn.get_window_attributes(w).ok()?.reply().ok()?;
+            (g.width == 1000 && a.map_state == xproto::MapState::VIEWABLE)
+                .then_some((w, (i32::from(g.x), i32::from(g.y))))
+        });
+        if let Some(f) = found {
+            break f;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston-Fenster fehlt"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    conn.set_input_focus(xproto::InputFocus::PARENT, wwin, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let skin = dir.join("wechsel.acs5");
+    std::fs::write(&skin, testskin::acs5_layout_switch_lib_controls()).unwrap();
+    let log = dir.join("player.txt");
+    let cfg = dir.join("cfg");
+    procs.0.push(Kill(
+        Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+            .arg("--no-session")
+            .arg("--skin")
+            .arg(&skin)
+            .env_remove("DISPLAY")
+            .env("XDG_RUNTIME_DIR", &dir)
+            .env("WAYLAND_DISPLAY", "jam-b146")
+            .env("XDG_CONFIG_HOME", cfg.join("config"))
+            .env("XDG_DATA_HOME", cfg.join("data"))
+            .env("XDG_CACHE_HOME", cfg.join("cache"))
+            .env("WAYLAND_DEBUG", "1")
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let text = || std::fs::read_to_string(&log).unwrap_or_default();
+    let fake = |ty: u8, detail: u8, (x, y): (i32, i32)| {
+        let (x, y) = ((ox + x) as i16, (oy + y) as i16);
+        conn.xtest_fake_input(ty, detail, 0, root, x, y, 0).unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+    };
+    let click = |p: (i32, i32)| {
+        fake(xproto::MOTION_NOTIFY_EVENT, 0, p);
+        fake(xproto::BUTTON_PRESS_EVENT, 1, p);
+        fake(xproto::BUTTON_RELEASE_EVENT, 1, p);
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    // Ursprung der Oberfläche `surface` (Zeiger über ein Raster, lokale Lage aus dem Protokoll)
+    let origin_of = |surface_id: u32| -> Option<(i32, i32)> {
+        let mut seen = text().len();
+        let mut surface = None;
+        for y in (20..720).step_by(30) {
+            for x in (20..980).step_by(30) {
+                fake(xproto::MOTION_NOTIFY_EVENT, 0, (x, y));
+                let t = text();
+                let new = &t[seen.min(t.len())..];
+                seen = t.len();
+                if let Some((s, (lx, ly))) = pointer_at(new, &mut surface) {
+                    if s == surface_id {
+                        return Some((x - lx as i32, y - ly as i32));
+                    }
+                }
+            }
+        }
+        None
+    };
+    let wait_tops = |n: usize| {
+        let start = Instant::now();
+        while toplevels(&text()).len() < n && start.elapsed() < Duration::from_secs(15) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        toplevels(&text())
+    };
+    // Hauptfenster und „Skin Settings“ (beim ersten Start offen)
+    let tops = wait_tops(2);
+    assert!(tops.len() >= 2, "„Skin Settings“ fehlt: {tops:?}");
+    let opt = tops[1];
+    let oo = origin_of(opt.0).expect("„Skin Settings“ nicht gefunden");
+    // Classic (Tag 2)
+    click((oo.0 + 100, oo.1 + 20));
+    let tops = wait_tops(3);
+    assert!(tops.len() >= 3, "kein Bibliotheksfenster: {tops:?}");
+    let lib = tops[2];
+    let lo = origin_of(lib.0).expect("Bibliotheksfenster nicht gefunden");
+    let (lw, lh) = surface_buffers(&text(), lib.0)
+        .last()
+        .copied()
+        .expect("Bild der Bibliothek");
+    eprintln!("test-wayland B146: Bibliothek ab {lo:?}, {lw}×{lh}");
+    // Suchfeld: Klick, Tippen – neues Bild der Oberfläche
+    let (sx, sw, sh) = testskin::LIBC_SEARCH;
+    let sy = lh as i32 - 9 - 20 + 2;
+    click((lo.0 + sx + sw / 2, lo.1 + sy + sh / 2));
+    std::thread::sleep(Duration::from_millis(300));
+    let attached = |t: &str| surface_buffers(t, lib.0).len();
+    let before = attached(&text());
+    for k in [0x62u32, 0x65, 0x6e] {
+        let code = x_keycode(&conn, k);
+        let p = (lo.0 + sx + sw / 2, lo.1 + sy + sh / 2);
+        fake(xproto::KEY_PRESS_EVENT, code, p);
+        fake(xproto::KEY_RELEASE_EVENT, code, p);
+    }
+    let start = Instant::now();
+    while attached(&text()) <= before && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        attached(&text()) > before,
+        "Tippen zeichnet das Suchfeld nicht neu"
+    );
+    // Schließen rechts im Kopf: Fenster zu
+    let cx = lo.0 + lw as i32 - testskin::LIBC_CLOSE_RIGHT + 8;
+    click((cx, lo.1 + 9 + 10));
+    let closed = format!("xdg_toplevel@{}.destroy()", lib.1);
+    let start = Instant::now();
+    while !text().contains(&closed) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        text().contains(&closed),
+        "Schließen schließt das Fenster nicht"
+    );
+    drop(procs);
+}

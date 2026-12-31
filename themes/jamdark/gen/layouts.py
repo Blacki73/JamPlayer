@@ -15,6 +15,8 @@ COLORS = [
     ('Text', '#DADADA'), ('Text2', '#8E8E94'), ('Disabled', '#56565C'),
     ('Accent1', '#F5622D'), ('Accent1L', '#F78155'), ('Accent2', '#2D8D6C'), ('Accent2D', '#167B63'),
     ('High', '#E0443A'), ('Selected', '#3A2A24'), ('Playing', '#1F2E29'),
+    # W-8 (theme-jamdark.md v0.7 §5 Nr. 1): Aufnahmeanzeige „recording“ [Vorschlag]
+    ('Rec', '#E04040'),
 ]
 FONT = 'Noto Sans'
 
@@ -235,6 +237,13 @@ def main_form():
               (4 * T_DIG + T_COLON, 'If(Value < 600, 0, Value < 3600)'),
               (5 * T_DIG + 2 * T_COLON, 'Value >= 3600')])],
         *transport,
+        # W-8 (v0.7 §5 Nr. 1): „recording“ unter der Zeitanzeige, linksbündig mit ihr; nur
+        # während einer Aufnahme, blinkt 1 s an / 1 s aus über Skin-Mittel (Zeitgeber
+        # `RecBlinkTimer` schaltet den Zähler `RecBlink`, siehe schema()), auch im ACS5-Export
+        control('TextDisplay', 'mfRecording', place(13, 42, 80, 14),
+                font('Font', -11, 'Rec', False), P('Template', 'recording'),
+                binds(link('acPlayerRadioCapture', 'State', 'Visibility'),
+                      link('RecBlink', 'Position', 'Visibility', 'Value = 0'))),
         button('mfMute', 'Tgl.Mute', 0, 32, 24, 24, ('acPlayerVolumeMute', 'Action'),
                anchors='0,1,1,0', right=112, toggle=('acPlayerVolumeMute', 'State')),
         control('Slider', 'mfVolume', place(0, 37, 96, 14, '0,1,1,0', 12),
@@ -616,11 +625,25 @@ def schema():
         return E('form', {'name': name, 'master': 'AIMPMainForm'}, [E('properties', {}, [
             P('InitialVisible', 'False'), P('RegisterInMenu', 'True'),
             P('DisplayName', display)])])
+    # BUG-125 (Antwort 560): Startsichtbarkeit nach `InitialVisible` – der kompakte
+    # Grundzustand (theme-jamdark.md §5) braucht sie an der eingebetteten Playlist
+    playlist = E('form', {'name': 'PlaylistFrame'}, [E('properties', {}, [
+        P('InitialVisible', 'False')])])
     forms = E('forms', {}, [
-        form('AIMPMainForm'), form('PlaylistFrame'), form('EqualizerFrame', 'Equalizer'),
+        form('AIMPMainForm'), playlist, form('EqualizerFrame', 'Equalizer'),
         form('MusicLibraryFrame', 'Music Library'), form('InfoBoxWindow', 'Information Box'),
         form('QFI'), form('TrayControl')])
-    root = E('skin', {}, [E('properties', {}, [res, menu]), forms])
+    # W-8: Blinken der Aufnahmeanzeige – Zeitgeber (1000 ms, nur während der Aufnahme) schaltet
+    # einen Zähler mit zwei Stellungen weiter
+    def provider(name, cls, *props):
+        return E('provider', {'name': name, 'class': cls}, [E('properties', {}, list(props))])
+    providers = E('providers', {}, [
+        provider('RecBlink', 'LogicalOperatorCounter', P('Module', '2')),
+        provider('RecBlinkTimer', 'LogicalOperatorTimer', P('Interval', '1000'),
+                 binds(link('acPlayerRadioCapture', 'State', 'Accessibility'),
+                       link('RecBlink', 'Position', 'Action'))),
+    ])
+    root = E('skin', {}, [E('properties', {}, [res, menu]), providers, forms])
     write('Schema', root)
 
 

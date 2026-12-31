@@ -76,6 +76,8 @@ fn snapshot_roundtrip_is_lossless() {
     s.playlists.get_mut(b).unwrap().set_locked(true);
     // intelligente Playlist (W5): Kennung der Definition
     s.playlists.get_mut(b).unwrap().smart = Some(7);
+    // BUG-106: Gruppen nach Album
+    s.playlists.get_mut(b).unwrap().group_by_album = true;
     s.playlists.set_active(b).unwrap();
     s.nav.set_mode(PlayMode {
         repeat: Repeat::Playlist,
@@ -114,6 +116,7 @@ fn snapshot_roundtrip_is_lossless() {
     let lists = t.playlists.all();
     assert!(lists[1].is_locked());
     assert_eq!((lists[0].smart, lists[1].smart), (None, Some(7)));
+    assert!(!lists[0].group_by_album && lists[1].group_by_album);
     assert!(json.contains("\"smart\": 7") || json.contains("\"smart\":7"));
     assert_eq!(t.playlists.active(), Some(lists[1].id));
     assert_eq!(
@@ -284,6 +287,27 @@ fn window_layout_roundtrip() {
                     .collect(),
                 // BUG-090: Spaltenbreiten
                 widths: [(2, 180), (4, 60)].into_iter().collect(),
+                // W-7: Text- und Bereichsfilter
+                text: [(
+                    3,
+                    jam_session::state::LibraryTextFilter {
+                        values: vec!["Rock".to_owned()],
+                        contains: vec!["ai".to_owned()],
+                        empty: true,
+                    },
+                )]
+                .into_iter()
+                .collect(),
+                ranges: [(
+                    11,
+                    jam_session::state::LibraryRangeFilter {
+                        from: Some(20260101),
+                        to: None,
+                        empty: false,
+                    },
+                )]
+                .into_iter()
+                .collect(),
             },
         )]
         .into_iter()
@@ -297,6 +321,29 @@ fn window_layout_roundtrip() {
                 w: 550,
                 h: 235,
             },
+        )]
+        .into_iter()
+        .collect(),
+        // BUG-112: Zähler je Skin (Farbschema)
+        skin_counters: [(
+            "messa.acs5".to_owned(),
+            [("ThemeController".to_owned(), 2)].into_iter().collect(),
+        )]
+        .into_iter()
+        .collect(),
+        // BUG-115: eigene Fenster je Skin
+        skin_windows: [(
+            "m5.acs5".to_owned(),
+            [(
+                "opt".to_owned(),
+                jam_session::state::SkinWindow {
+                    size: None,
+                    open: true,
+                    pos: Some((120, 80)),
+                },
+            )]
+            .into_iter()
+            .collect(),
         )]
         .into_iter()
         .collect(),

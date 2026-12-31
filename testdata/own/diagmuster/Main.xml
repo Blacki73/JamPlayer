@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout>
+  <items>
+    <item class="LayoutContainer" name="dmTop">
+      <properties>
+        <property name="Alignment" value="laTop"/>
+        <property name="SizeMinimal" value="0,40"/>
+        <property name="Texture" value="Frame.Box"/>
+      </properties>
+      <controls>
+        <control class="Button" name="dmDelete">
+          <properties>
+            <property name="PlaceInfo" anchors="0,0,0,0" margins="0,0,0,0" Size="34,34"/>
+            <property name="Skin" link="Skin.Button.Delete" Scalable="1"/>
+          </properties>
+        </control>
+      </controls>
+    </item>
+    <item class="LayoutContainer" name="dmWide">
+      <properties>
+        <property name="Alignment" value="laLeft"/>
+        <property name="AlignmentLevel" value="1"/>
+        <property name="SizeMinimal" value="300,0"/>
+        <property name="AutoHide" value="True"/>
+        <property name="AutoHideParentSizeThreshold" value="500"/>
+      </properties>
+      <controls>
+        <control class="TextDisplayEx" name="dmTitle">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="30,4,4,0" Size="200,16"/>
+            <property name="Bindings">
+              <link Source="dmNotificator" SourcePin="Result" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
+        <control class="Button" name="dmWideButton">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="4,4,0,0" Size="20,20"/>
+            <property name="Tag" value="2"/>
+            <property name="OnClick" value="dmHandler"/>
+          </properties>
+        </control>
+      </controls>
+    </item>
+    <item class="LayoutContainer" name="dmCompact">
+      <properties>
+        <property name="Alignment" value="laRight"/>
+        <property name="SizeMinimal" value="80,0"/>
+        <property name="Bindings">
+          <link Source="dmWide" SourcePin="Visibility" TargetPin="Visibility" Expression="NOT Value"/>
+        </property>
+      </properties>
+    </item>
+    <item class="LayoutContainer" name="dmHidden">
+      <properties>
+        <property name="Alignment" value="laBottom"/>
+        <property name="SizeMinimal" value="0,10"/>
+        <property name="Visible" value="False"/>
+      </properties>
+      <controls>
+        <control class="Button" name="dmHiddenButton">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="0,0,0,0" Size="10,10"/>
+          </properties>
+        </control>
+      </controls>
+    </item>
+    <item class="LayoutContainer" name="dmAlt">
+      <properties>
+        <property name="Alignment" value="laBottom"/>
+        <property name="SizeMinimal" value="0,12"/>
+        <property name="Bindings">
+          <link Source="dmLayout" SourcePin="Position" TargetPin="Visibility" Expression="Value = 1"/>
+        </property>
+      </properties>
+    </item>
+    <item class="LayoutDockSite" name="PanelSite">
+      <properties>
+        <property name="Alignment" value="laClient"/>
+        <property name="AllowedForms" value="Panel" default="Panel">
+          <form name="Panel"/>
+        </property>
+      </properties>
+    </item>
+  </items>
+</layout>

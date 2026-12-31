@@ -153,29 +153,61 @@ fn size_maximal_centered_among_clients() {
     assert_eq!(rect(&f, "B"), Rect::new(150, 0, 150, 100));
 }
 
-/// `skin-image-formats.md` §4.5 v1.5: einfarbiges Einzelbild füllt das ganze Ziel, auch bei
-/// Streckmodus „mittig“; ein mehrfarbiges bleibt mittig.
+/// `skin-image-formats.md` §4.5 v1.5/v1.12 (BUG-130): ein einfarbiges Einzelbild füllt das
+/// ganze Ziel, auch bei Streckmodus „mittig“ – nur mit `ifam` X = Y; ohne `ifam` oder mit
+/// X ≠ Y bleibt es mittig. Umgewandelte ACS3/ACS4-Skins bekommen `ifam` von der Umwandlung
+/// (Antwort 569, `reference_ifam`; Test der Umwandlung in jam-skin-format `migrate.rs`). Ein
+/// mehrfarbiges bleibt mittig.
 #[test]
 fn uniform_frame_fills_target() {
-    let render = |pixels: Vec<[u8; 4]>| {
+    enum Ifam {
+        None,
+        Pair(u32, u32),
+        Reference,
+    }
+    let render = |pixels: Vec<[u8; 4]>, ifam: Ifam| {
         let doc = layout(vec![client("T", &[("Texture", "Img")])]);
-        let s = skin(
-            vec![("Main", doc)],
-            vec![image_raw("Img", 4, 4, pixels, StretchMode::Center)],
-        );
+        let mut img = image_raw("Img", 4, 4, pixels, StretchMode::Center);
+        let mut i = jam_skin_format::image::read_image(&img.data).unwrap();
+        i.ifam = match ifam {
+            Ifam::None => None,
+            Ifam::Pair(x, y) => Some(jam_skin_format::image::FrameColors {
+                a: 0,
+                b: 1,
+                entries: vec![(x, y)],
+            }),
+            Ifam::Reference => Some(i.reference_ifam()),
+        };
+        img.data = jam_skin_format::image::write_aclimg32(&i).unwrap();
+        let s = skin(vec![("Main", doc)], vec![img]);
         let mut f = Form::load(&s, "Main").unwrap();
         f.layout((16, 32));
         let mut sf = Surface::new(16, 32).unwrap();
         f.render(&mut sf);
         sf
     };
-    let sf = render(vec![RED; 16]);
-    for (x, y) in [(0, 0), (15, 31), (8, 2), (0, 31)] {
-        assert_eq!(pixel(&sf, x, y), RED, "({x},{y})");
-    }
+    let fills = |sf: &Surface| {
+        [(0, 0), (15, 31), (8, 2), (0, 31)]
+            .iter()
+            .all(|&(x, y)| pixel(sf, x, y) == RED)
+    };
+    let centred = |sf: &Surface| {
+        pixel(sf, 0, 0) == NONE && pixel(sf, 6, 14) == RED && pixel(sf, 15, 31) == NONE
+    };
+    // ifam X = Y = Farbe: Fläche
+    let red = 0xFFFF_0000;
+    assert!(fills(&render(vec![RED; 16], Ifam::Pair(red, red))));
+    // X ≠ Y (Charm `Skin.Button.Delete.AccentResource`) oder ohne ifam: mittig
+    assert!(centred(&render(
+        vec![RED; 16],
+        Ifam::Pair(red, 0xFFFF_FFFF)
+    )));
+    assert!(centred(&render(vec![RED; 16], Ifam::None)));
+    // ifam wie von der Umwandlung: Fläche
+    assert!(fills(&render(vec![RED; 16], Ifam::Reference)));
     let mut mixed = vec![RED; 16];
     mixed[0] = [0, 255, 0, 255];
-    let sf = render(mixed);
+    let sf = render(mixed, Ifam::Reference);
     assert_eq!(pixel(&sf, 0, 0), NONE);
     assert_eq!(pixel(&sf, 6, 14), [0, 255, 0, 255]);
     assert_eq!(pixel(&sf, 7, 15), RED);

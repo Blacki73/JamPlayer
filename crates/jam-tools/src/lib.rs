@@ -3,6 +3,7 @@
 //! docs/PLAN.md.
 #![forbid(unsafe_code)]
 
+pub mod diag;
 pub mod theme;
 
 /// Name dieses Crates, für Diagnosezwecke.

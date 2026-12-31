@@ -265,6 +265,9 @@ pub struct PlaybackState {
     pub tray_on_top: bool,
     /// Hauptfenster im Vordergrund (`acMainStayOnTop.State`, F6a BUG-036).
     pub on_top: bool,
+    /// BUG-112 (`skin-library.md` §3d): der Desktop bevorzugt dunkles Aussehen
+    /// (`<Formular>.NightMode` = 1; XDG-Portal `color-scheme`).
+    pub night_mode: bool,
     /// Fenster der Musikbibliothek offen (`acUtilsAudioLibrary.State`, F6a BUG-037).
     pub library_window: bool,
     /// Inhalt der Musikbibliothek (W2); `None` = Ruhezustand.
@@ -284,6 +287,8 @@ pub struct PlaybackState {
     pub radio_group: String,
     /// siehe [`PlaylistData::group_by_album`] (F6c)
     pub group_by_album: bool,
+    /// siehe [`PlaylistData::album_with_artist`] (BUG-106)
+    pub album_with_artist: bool,
     /// Zeitplaner (X3): laufende Aufgabe (Name, Restzeit in ms) für `prvScheduler` und
     /// `acOptionShutdown.State`; `None` = aus (Ruhewerte).
     pub scheduler: Option<(String, u64)>,
@@ -358,6 +363,9 @@ pub struct PlaylistData {
     /// Gruppen nach Album statt nach Ordner, auch für Netzadressen (Playlist „Podcasts“,
     /// F6c: Gruppe = Titel des Podcasts)
     pub group_by_album: bool,
+    /// BUG-106 (Nachtrag): Gruppen nach „Sortieren nach Album“ heißen „Interpret – Album“, ohne
+    /// Album „Interpret – (Ordner)“, ohne Interpret „(Ordner)“; der Schlüssel ist dieser Name
+    pub album_with_artist: bool,
 }
 
 /// Name der Gruppe der Radio-Einträge ohne Übersetzung (Y2, JamPlayer-Festlegung; übersetzt
@@ -457,6 +465,7 @@ impl Default for PlaybackState {
             tray_pin: false,
             tray_on_top: false,
             on_top: false,
+            night_mode: false,
             library_window: false,
             library: None,
             cover: None,
@@ -466,6 +475,7 @@ impl Default for PlaybackState {
             missing_text: String::new(),
             radio_group: String::new(),
             group_by_album: false,
+            album_with_artist: false,
             scheduler: None,
             radio_capture: None,
             stop_after_current: false,
@@ -560,6 +570,7 @@ impl PlaybackState {
             missing_text: self.missing_text.clone(),
             radio_group: self.radio_group.clone(),
             group_by_album: self.group_by_album,
+            album_with_artist: self.album_with_artist,
         };
         r.set_display(
             "Playlist",
@@ -611,6 +622,8 @@ impl PlaybackState {
         }
         // F6a (BUG-036/037): Zustand am Knopf; auch als Aktion `….State` immer verfügbar
         r.set_toggle("acMainStayOnTop", "State", self.on_top);
+        // BUG-112: Nachtmodus des Desktops (alle Formulare)
+        r.set_form_pin("NightMode", ExprValue::Int(i64::from(self.night_mode)));
         r.set_toggle("acUtilsAudioLibrary", "State", self.library_window);
         r.set_slider("prvPlayerState", "Action", self.fraction());
         // Mausrad an der Position: 5 s je Raste (`SeekInc=5`, Antwort 130 b)
@@ -718,11 +731,14 @@ impl PlaybackState {
         if self.equalizer_window {
             r.set_named_form_pin("EqualizerFrame", "Visible", ExprValue::Int(1));
         }
+        // BUG-115: `Active` eigener Fenster = 1, solange sichtbar [UNBESTÄTIGT, Rückfrage 551]
         for f in &self.open_forms {
             r.set_named_form_pin(f, "Visible", ExprValue::Int(1));
+            r.set_named_form_pin(f, "Active", ExprValue::Int(1));
         }
         for f in &self.closed_forms {
             r.set_named_form_pin(f, "Visible", ExprValue::Int(0));
+            r.set_named_form_pin(f, "Active", ExprValue::Int(0));
         }
         // Umschalter der offenen Tray-Steuerung (Wert und als Aktion verfügbar)
         if self.open_forms.iter().any(|f| {
@@ -864,6 +880,9 @@ impl PlaybackState {
                 r.remove_action_prefix_unavailable("acPlayableFile");
                 // H5c: A-B-Wiederholung braucht einen Titel (Ruhezustand: nicht verfügbar, v0.9)
                 r.set_builtin("acPlayerRepeatPartAB", "Action", ExprValue::Int(1));
+                // BUG-123 (M5 `SeekBar3`, Visibility `acPlayerStopAtEnd.Action`): „Stopp
+                // nach dem Titel“ ist mit geladenem Titel verfügbar (Ruhezustand: 0)
+                r.set_builtin("acPlayerStopAtEnd", "Action", ExprValue::Int(1));
             }
             None => r.remove_display("prvPlayingFileInfo", "FileInfo"),
         }

@@ -33,6 +33,8 @@ menu.remove.selected = Ausgewählte entfernen
 menu.remove.duplicates = Doppelte entfernen
 menu.remove.missing = Nicht vorhandene entfernen
 menu.sort = Sortieren
+menu.groups.collapse = Alle Gruppen einklappen
+menu.groups.expand = Alle Gruppen ausklappen
 menu.sort.title = nach Titel
 menu.sort.artist = nach Interpret
 menu.sort.filename = nach Dateiname
@@ -210,6 +212,8 @@ about.cleanroom = Cleanroom-Umsetzung: geschrieben nach eigenen Beschreibungen v
 
 # Meldungen
 msg.skin_failed = Skin nicht ladbar
+msg.skin_not_installed = Skin nicht installiert
+msg.skin_not_installed.text = Der Skin „{skin}“ ist nicht installiert. Skins installieren: Menü „Skins“ › „Skin installieren …“.
 msg.skin_unreadable = Skin „{skin}“ nicht lesbar: {error}
 msg.skin_unloadable = Skin „{skin}“ nicht ladbar: {error}
 msg.skin_no_main_form = Skin „{skin}“: Hauptformular nicht ladbar: {error}
@@ -354,6 +358,15 @@ ml.filter.all = alle
 ml.filter.ok = OK
 ml.filter.cancel = Abbrechen
 ml.filter.empty = (leer)
+# W-7: Filter je Spaltenart (skin-library.md v0.3 §3c)
+ml.filter.title = Filter: {col}
+ml.filter.hint = Wert eingeben …
+ml.filter.contains = enthält „{text}“
+ml.filter.from = von
+ml.filter.to = bis
+ml.filter.bad = Ungültige Eingabe (Jahr vierstellig, Datum TT.MM.JJJJ)
+ml.months = Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember
+ml.weekdays = Mo,Di,Mi,Do,Fr,Sa,So
 ml.show_all = (alle anzeigen)
 # Spaltenköpfe der Bibliothekstabelle und Hinweis im leeren Suchfeld des Skins (Rückfrage 524)
 ml.col.num = #
@@ -369,6 +382,7 @@ ml.col.rating = Bewertung
 ml.col.user_rating = Eigene Bewertung
 ml.col.last_played = Zuletzt gespielt
 skin.search_hint = Schnellsuche
+skin.no_results = Keine Treffer für die Suche
 ml.menu.play = Abspielen
 ml.menu.add = Zur Playlist hinzufügen
 ml.menu.info = Dateiinfo

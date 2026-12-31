@@ -468,7 +468,12 @@ impl<'p, 'h> Interp<'p, 'h> {
                     .link_set(&h, &pin, name, &v)
                     .map_err(|m| err(m, pos))
             }
-            Value::Nil => fail(format!("Zugriff auf nil („{name}“)"), pos),
+            // BUG-139 (`skin-kompatibilitaet.md` §4, ersetzt für diesen Fall
+            // `skin-script-runtime.md` „Laufzeitfehler“): Zuweisung an nil tut nichts
+            Value::Nil => {
+                self.nil_access(name, pos);
+                Ok(())
+            }
             other => fail(
                 format!("{} hat keine Eigenschaft „{name}“", other.type_name()),
                 pos,
@@ -675,12 +680,32 @@ impl<'p, 'h> Interp<'p, 'h> {
         self.run_routine(r, parent, vars)
     }
 
+    /// BUG-139: Zugriff auf nil übergehen – im Skriptprotokoll vermerkt, auf stderr nur mit
+    /// `JAMPLAYER_DEBUG`.
+    fn nil_access(&mut self, name: &str, pos: Option<Pos>) {
+        let at = pos
+            .map(|p| format!(" (bei {}:{})", p.line, p.column))
+            .unwrap_or_default();
+        let msg = format!("Zugriff auf nil („{name}“) übergangen{at}");
+        if std::env::var_os("JAMPLAYER_DEBUG").is_some() {
+            eprintln!("Skript: {msg}");
+        }
+        self.host.log(&msg);
+    }
+
     /// Glied `p` am Wert `cur` (Methode oder Eigenschaft).
     fn member(&mut self, cur: Value, p: &'p DesignatorPart) -> R<Value> {
         let name = p.name.to_ascii_lowercase();
         let pos = p.pos;
         match cur {
-            Value::Nil => fail(format!("Zugriff auf nil („{}“)", p.name), pos),
+            // BUG-139 (`skin-kompatibilitaet.md` §4 [UNBESTÄTIGT], ersetzt für diesen Fall
+            // `skin-script-runtime.md` „Laufzeitfehler“): `Set`/Methoden an nil tun nichts,
+            // `Get` liefert nil; die Argumente werden ausgewertet, das Skript läuft weiter
+            Value::Nil => {
+                let _ = self.eval_args(&p.args)?;
+                self.nil_access(&p.name, pos);
+                Ok(Value::Nil)
+            }
             Value::Obj(Obj::Host(h)) => {
                 let args = self.eval_args(&p.args)?;
                 match (name.as_str(), args.as_slice()) {
@@ -705,10 +730,21 @@ impl<'p, 'h> Interp<'p, 'h> {
                     ("get", [k]) => {
                         let k = k.to_text();
                         Ok(list
+                            .borrow()
                             .iter()
                             .find(|(n, _)| n.eq_ignore_ascii_case(&k))
                             .map(|(_, v)| v.clone())
                             .unwrap_or_default())
+                    }
+                    // BUG-127 (Antwort 558): `Arguments.Set('Handled', True)`
+                    ("set", [k, v]) => {
+                        let k = k.to_text();
+                        let mut l = list.borrow_mut();
+                        match l.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&k)) {
+                            Some(e) => e.1 = v.clone(),
+                            None => l.push((k, v.clone())),
+                        }
+                        Ok(Value::Nil)
                     }
                     _ => fail(format!("Argumente: unbekannt „{}“", p.name), pos),
                 }

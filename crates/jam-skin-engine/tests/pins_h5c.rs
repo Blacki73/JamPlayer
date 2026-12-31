@@ -503,3 +503,165 @@ fn counter_position_and_custom_menu() {
     assert!(f.is_custom_context_menu("menu1"));
     assert!(!f.is_custom_context_menu("ShowHideArt3"));
 }
+
+/// Knopf 20 × 20 bei (x, 0) mit beliebigen Bindungen.
+fn button_links(name: &str, x: i32, links: Vec<Element>) -> Element {
+    let mut b = button(name, x, "", "", None);
+    let props = &mut b.children[0].children;
+    props.pop();
+    props.push(bindings(links));
+    b
+}
+
+/// Eintrag eines `CustomContextMenu` (Antwort 548): Radio, Gruppe 0, `Action` schreibt `v` in
+/// `ThemeController.Position`, `State` = `Value = v`.
+fn theme_item(name: &str, caption: &str, v: i64) -> Element {
+    Element::new("item").attr("name", name).child(
+        Element::new("properties")
+            .child(prop("Caption", caption))
+            .child(prop("RadioItem", "True"))
+            .child(prop("RadioGroupIndex", "0"))
+            .child(prop("Glyph", "Btn"))
+            .child(bindings(vec![
+                link(
+                    "ThemeController",
+                    "Position",
+                    "Action",
+                    Some(&v.to_string()),
+                ),
+                link(
+                    "ThemeController",
+                    "Position",
+                    "State",
+                    Some(&format!("Value = {v}")),
+                ),
+            ])),
+    )
+}
+
+/// Antwort 548 (`skin-library.md` §3d): Farbschema-Menü als Kontextmenü eines Knopfs. Der
+/// Rechtsklick öffnet die Einträge des `CustomContextMenu`, der Linksklick behält die eigene
+/// `Action`; ohne `Action` öffnet auch der Linksklick das Menü. Ein Eintrag schreibt seinen
+/// Wert in `ThemeController.Position`, `State` hakt ihn an. Pins `State` und `Accessibility`
+/// wirken auch an Knöpfen (M5 `opt.xml`).
+#[test]
+fn custom_context_menu_items() {
+    let menu = || link("ThemeSwitcherMenu", "ContextMenu", "ContextMenu", None);
+    let main = form(
+        "Main",
+        vec![
+            button_links(
+                "BTheme",
+                0,
+                vec![
+                    link("acTest", "Action", "Action", None),
+                    menu(),
+                    link("ThemeController", "Position", "State", Some("Value = 2")),
+                ],
+            ),
+            button_links(
+                "BMenu",
+                30,
+                vec![
+                    menu(),
+                    link(
+                        "ThemeController",
+                        "Position",
+                        "Accessibility",
+                        Some("Value < 2"),
+                    ),
+                ],
+            ),
+        ],
+        vec![],
+    );
+    let mut s = skin(vec![("Main", main)]);
+    let items = Element::new("items")
+        .child(theme_item("ItemAuto", "(Auto)", 0))
+        .child(theme_item("ItemLight", "Light", 1))
+        .child(theme_item("ItemDark", "Dark", 2));
+    let providers = Element::new("providers")
+        .child(
+            Element::new("provider")
+                .attr("name", "ThemeController")
+                .attr("class", "LogicalOperatorCounter")
+                .child(Element::new("properties").child(prop("Module", "3"))),
+        )
+        .child(
+            Element::new("provider")
+                .attr("name", "ThemeSwitcherMenu")
+                .attr("class", "CustomContextMenu")
+                .child(Element::new("properties"))
+                .child(items),
+        );
+    let schema = Element::new("skin")
+        .child(Element::new("forms").child(Element::new("form").attr("name", "Main")))
+        .child(providers);
+    s.resources[0].data = write_sxml(&schema).unwrap();
+    let mut f = Form::load(&s, "Main").unwrap();
+    let player = Arc::new(Player::default());
+    f.set_action_handler(player.clone());
+    f.layout((200, 100));
+    let pos = |f: &Form| f.pin_value("ThemeController", "Position");
+    let checked = |f: &Form| -> Vec<String> {
+        f.custom_menu_entries()
+            .into_iter()
+            .filter(|e| e.checked)
+            .map(|e| e.caption)
+            .collect()
+    };
+    // Rechtsklick auf den Knopf mit eigener Aktion: das Farbschema-Menü
+    f.pointer_move(5, 5);
+    let r = f.pointer_down(5, 5, MouseButton::Right);
+    f.pointer_up(5, 5, MouseButton::Right);
+    assert_eq!(
+        r.menu,
+        Some(jam_skin_engine::MenuRequest::Button(
+            jam_skin_engine::PopupMenu::Extra("CustomContextMenu"),
+            0,
+            20
+        ))
+    );
+    assert_eq!(f.open_custom_menu(), Some("ThemeSwitcherMenu"));
+    let e = f.custom_menu_entries();
+    let caps: Vec<&str> = e.iter().map(|e| e.caption.as_str()).collect();
+    assert_eq!(caps, ["(Auto)", "Light", "Dark"]);
+    assert!(e.iter().all(|e| e.radio && e.group == 0 && e.enabled));
+    assert_eq!(e[0].glyph.as_deref(), Some("Btn"));
+    assert_eq!(checked(&f), ["(Auto)"]);
+    // Eintrag „Dark“: Position 2, Haken wandert, Knopf-`State` folgt, keine Aktion
+    assert!(f.custom_menu_choose(2));
+    assert_eq!(pos(&f), Some(ExprValue::Int(2)));
+    assert_eq!(f.open_custom_menu(), None, "Wahl schließt das Menü");
+    assert_eq!(f.find("BTheme").unwrap().bound_frame, Some(1));
+    assert!(!f.find("BMenu").unwrap().available, "Accessibility = 0");
+    assert!(player.actions.lock().unwrap().is_empty());
+    assert_eq!(
+        f.custom_menu_entries_of("ThemeSwitcherMenu")
+            .into_iter()
+            .filter(|e| e.checked)
+            .map(|e| e.caption)
+            .collect::<Vec<_>>(),
+        ["Dark"]
+    );
+    // Linksklick: eigene Aktion, kein Menü
+    f.layout((200, 100));
+    f.pointer_move(5, 5);
+    f.pointer_down(5, 5, MouseButton::Left);
+    let r = f.pointer_up(5, 5, MouseButton::Left);
+    assert_eq!(r.menu, None);
+    assert_eq!(player.actions.lock().unwrap().as_slice(), ["acTest"]);
+    assert_eq!(f.open_custom_menu(), None);
+    // „Light“ über die Wahl im Formular, dann Knopf ohne Aktion: Linksklick öffnet das Menü
+    assert!(f.custom_menu_choose_of("ThemeSwitcherMenu", 1));
+    assert_eq!(pos(&f), Some(ExprValue::Int(1)));
+    assert_eq!(f.find("BTheme").unwrap().bound_frame, Some(0));
+    f.layout((200, 100));
+    f.pointer_move(35, 5);
+    f.pointer_down(35, 5, MouseButton::Left);
+    let r = f.pointer_up(35, 5, MouseButton::Left);
+    assert!(r.menu.is_some());
+    assert_eq!(f.open_custom_menu(), Some("ThemeSwitcherMenu"));
+    assert_eq!(checked(&f), ["Light"]);
+    assert!(!f.custom_menu_choose(7), "kein Eintrag 7");
+}

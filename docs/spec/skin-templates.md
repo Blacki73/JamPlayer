@@ -220,3 +220,17 @@ Code gilt bis zum Textende.
 3. Verschachtelung `%Replace(%Up(%IF(%A,«%A»,)),;,%Char(46) )` ergibt den erwarteten Text.
 4. BB-Codes: Verschachtelung `[B][I]x[/I][/B]`, Farbe, fehlender Schluss-Code.
 5. Fehler: `%IF(` ohne Schluss → Text wörtlich ausgeben, Warnung.
+
+## Nachtrag (2026-12-31): Vorgaben der Benutzervorlagen `%UserTemplate1`…`5`
+Die Referenz hat diese Vorlagen fest eingebaut (in keiner Einstellungsseite und keinem Profil
+gefunden). Vorgaben aus der Anzeige mit dem Testtitel (Jam Test Band – Morning Light, Album
+„First Album“, WAV 44,1 kHz, 1411 kbps, 16 bit, Stereo) in Charm und M5 [UNBESTÄTIGT: genaue
+Makros, Leerfälle]:
+| Vorlage | angezeigt | Vorgabe |
+|---|---|---|
+| `%UserTemplate1` | „Morning Light“ | `%IF(%Title,%Title,%FileName)` |
+| `%UserTemplate2` | „Jam Test Band“ | `%Artist` |
+| `%UserTemplate3` | „First Album“ | `%Album` |
+| `%UserTemplate4` | „Jam Test Band - First Album“ | `%IF(%Artist,%Artist,) - %Album` |
+| `%UserTemplate5` | „WAV, 44 kHz, 1411 kbps, 16 bit, Stereo“ | `%FileFormat, %SampleRate, %BitRate, %BitDepth, %Channels` |
+

@@ -620,7 +620,8 @@ fn runtime_error_reported_once() {
                 "procedure Execute(Sender, Arguments: TComponent);
                  begin
                    FindObject('Lbl').Set('Template', FindObject('Lbl').Get('Template') + 'x;');
-                   FindObject('Fehlt').Get('Name');
+                   // BUG-139: nil-Zugriffe sind kein Fehler mehr; echter Laufzeitfehler
+                   FindObject('Lbl').Frobnicate(1);
                  end;",
             ),
         ],
@@ -642,4 +643,220 @@ fn runtime_error_reported_once() {
     f.pointer_down(35, 5, MouseButton::Left);
     f.pointer_up(35, 5, MouseButton::Left);
     assert_eq!(log(&f), "x;x;x;C:G;");
+}
+
+/// BUG-127 (`skin-kompatibilitaet.md` K4, Charm): `TextDisplayEx` mit BB-Codes – `[url=]` mit
+/// leerer Adresse, `Layout` MultiLine, `AutoSize` csHeight, rechtsbündig, Verweisfarbe
+/// `FontColorForHyperlinks`, `HitTestByText`, `OnHyperlinkClick`. Der Text bricht in zwei
+/// Zeilen um, die Höhe folgt, „old skin“ steht in Verweisfarbe unterstrichen ohne die Codes;
+/// ein Klick darauf ruft den Handler, ein Klick auf den übrigen Text nicht.
+#[test]
+fn hyperlink_in_text_display_ex() {
+    if !std::path::Path::new("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf").exists() {
+        return;
+    }
+    let (p, r) = handler("K", false, false);
+    let font = nested(
+        "Font",
+        vec![
+            prop("Name", "DejaVu Sans"),
+            prop("Height", "-12"),
+            prop("Color", "-1"),
+        ],
+    );
+    let info = placed(
+        "TextDisplayEx",
+        "Info",
+        "1,1,0,0",
+        (10, 10, 0, 0),
+        (120, 14),
+        vec![
+            prop(
+                "Template",
+                "Click here to revert to the [url=]old skin[/url].",
+            ),
+            prop("Layout", "MultiLine"),
+            prop("AutoSize", "csHeight"),
+            prop("Alignment", "taRightJustify"),
+            nested("FontColorForHyperlinks", vec![prop("Value", "4278255360")]),
+            prop("HitTestByText", "True"),
+            prop("OnHyperlinkClick", "HK"),
+            font,
+        ],
+    );
+    let s = skin(vec![p], vec![info, log_label()], vec![r]);
+    let mut f = load(&s, (200, 100));
+    let k = f
+        .nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some("Info"))
+        .unwrap();
+    let pieces = f.text_layouts(k);
+    let text: Vec<&str> = pieces.iter().map(|(t, _)| t.as_str()).collect();
+    assert!(
+        !text.iter().any(|t| t.contains('[')),
+        "keine Codes: {text:?}"
+    );
+    let rows: std::collections::BTreeSet<i32> = pieces.iter().map(|(_, l)| l.baseline).collect();
+    assert_eq!(rows.len(), 2, "zwei Zeilen: {text:?}");
+    let rect = f.nodes()[k].rect;
+    assert!(rect.h > 14, "AutoSize csHeight: {rect:?}");
+    // rechtsbündig: jede Zeile endet am rechten Rand
+    for &b in &rows {
+        let right = pieces
+            .iter()
+            .filter(|(_, l)| l.baseline == b)
+            .map(|(_, l)| l.pen + l.advance)
+            .max()
+            .unwrap();
+        assert!((rect.right() - right).abs() <= 3, "{right} vs {rect:?}");
+    }
+    // Verweis in Verweisfarbe
+    let old = pieces.iter().find(|(t, _)| t == "old").expect("„old“");
+    assert_eq!(old.1.color, 0xFF00_FF00, "Verweisfarbe");
+    let click_here = pieces.iter().find(|(t, _)| t == "Click").unwrap();
+    assert_ne!(click_here.1.color, 0xFF00_FF00);
+    // Klick auf den Verweis: Handler; auf den übrigen Text: nichts
+    let hit = (rect.y..rect.bottom())
+        .flat_map(|y| (rect.x..rect.right()).map(move |x| (x, y)))
+        .find(|&(x, y)| f.hyperlink_at(k, x, y).is_some())
+        .expect("Verweis trifft");
+    assert_eq!(f.hyperlink_at(k, hit.0, hit.1).as_deref(), Some(""));
+    let plain = (click_here.1.pen + 2, click_here.1.baseline - 3);
+    f.pointer_down(plain.0, plain.1, MouseButton::Left);
+    f.pointer_up(plain.0, plain.1, MouseButton::Left);
+    assert_eq!(log(&f), "", "Klick auf Text ohne Verweis");
+    f.pointer_down(hit.0, hit.1, MouseButton::Left);
+    f.pointer_up(hit.0, hit.1, MouseButton::Left);
+    assert_eq!(log(&f), "K:Info;", "OnHyperlinkClick");
+}
+
+/// Aktions-Schnittstelle für die Tests der Verweise: merkt geöffnete Adressen.
+#[derive(Debug, Default)]
+struct Urls(std::sync::Mutex<Vec<String>>);
+
+impl jam_skin_engine::ActionHandler for Urls {
+    fn execute(&self, _name: &str) -> bool {
+        false
+    }
+    fn open_url(&self, url: &str) -> bool {
+        self.0.lock().unwrap().push(url.to_owned());
+        true
+    }
+}
+
+/// Handler-Skript, das `Arguments.Set('Handled', True)` setzt (wie Charm) und protokolliert.
+fn handled_script() -> (Element, Resource) {
+    (
+        provider("HH", "ScriptableEventHandler", &[("Script", "sHH")], vec![]),
+        script(
+            "sHH",
+            "procedure Execute(Sender, Arguments: TComponent);
+             begin
+               FindObject('Lbl').Set('Template', 'H:' + VarToStr(Arguments.Get('URL')) + ';');
+               Arguments.Set('Handled', True);
+             end;",
+        ),
+    )
+}
+
+/// Antwort 558 (BUG-127): `Handled` = True im Handler unterdrückt das Öffnen der Adresse,
+/// ohne `Handled` öffnet sie nach dem Handler; `HitTestByText` = False – das ganze Rechteck
+/// nimmt den Klick an; `[backcolor=…]` wird als Fläche hinter dem Abschnitt gezeichnet.
+#[test]
+fn hyperlink_handled_hit_area_and_backcolor() {
+    if !std::path::Path::new("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf").exists() {
+        return;
+    }
+    let font = || {
+        nested(
+            "Font",
+            vec![
+                prop("Name", "DejaVu Sans"),
+                prop("Height", "-12"),
+                prop("Color", "-1"),
+            ],
+        )
+    };
+    let link = |name: &str, handler: &str, by_text: &str| {
+        placed(
+            "TextDisplayEx",
+            name,
+            "1,1,0,0",
+            (0, 0, 0, 0),
+            (160, 20),
+            vec![
+                prop("Template", "go [url=https://example.invalid/x]there[/url]"),
+                prop("HitTestByText", by_text),
+                prop("OnHyperlinkClick", handler),
+                font(),
+            ],
+        )
+    };
+    let (ph, rh) = handled_script();
+    let (pk, rk) = handler("K", false, false);
+    let back = placed(
+        "TextDisplayEx",
+        "Back",
+        "1,1,0,0",
+        (0, 60, 0, 0),
+        (160, 20),
+        vec![
+            prop("Template", "[backcolor=FF0000]redbg[/backcolor]"),
+            font(),
+        ],
+    );
+    for (handler_name, by_text, want_urls, want_log) in [
+        ("HH", "True", 0, "H:https://example.invalid/x;"),
+        ("HK", "True", 1, "K:Info;"),
+    ] {
+        let s = skin(
+            vec![ph.clone(), pk.clone()],
+            vec![link("Info", handler_name, by_text), log_label()],
+            vec![rh.clone(), rk.clone()],
+        );
+        let mut f = load(&s, (200, 100));
+        let urls = std::sync::Arc::new(Urls::default());
+        f.set_action_handler(urls.clone());
+        let k = f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("Info"))
+            .unwrap();
+        let r = f.nodes()[k].rect;
+        let hit = (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .find(|&(x, y)| f.hyperlink_at(k, x, y).is_some())
+            .expect("Verweis");
+        f.pointer_down(hit.0, hit.1, MouseButton::Left);
+        f.pointer_up(hit.0, hit.1, MouseButton::Left);
+        assert_eq!(log(&f), want_log, "{handler_name}");
+        assert_eq!(
+            urls.0.lock().unwrap().len(),
+            want_urls,
+            "{handler_name}: Adresse"
+        );
+    }
+    // HitTestByText = False: Klick in eine leere Stelle des Rechtecks trifft den Verweis
+    let s = skin(
+        vec![pk.clone()],
+        vec![link("Info", "HK", "False"), log_label(), back],
+        vec![rk.clone()],
+    );
+    let f = load(&s, (200, 100));
+    let k = f
+        .nodes()
+        .iter()
+        .position(|n| n.name.as_deref() == Some("Info"))
+        .unwrap();
+    let r = f.nodes()[k].rect;
+    assert!(
+        f.hyperlink_at(k, r.right() - 2, r.bottom() - 2).is_some(),
+        "ganzes Rechteck"
+    );
+    // `[backcolor]`: rote Fläche hinter „redbg“
+    let mut sf = jam_render::Surface::new(200, 100).unwrap();
+    f.render(&mut sf);
+    let red = (0..200).any(|x| sf.pixel(x, 70) == Some([0, 0, 255, 255]));
+    assert!(red, "Hintergrundfarbe gezeichnet");
 }

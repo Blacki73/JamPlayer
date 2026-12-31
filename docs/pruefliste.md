@@ -7,6 +7,81 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.3 (siebte Runde, kurz)
+
+Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
+
+- [ ] **Bibliotheksfenster in Classic (BUG-146), M5 und Charm:** Titelleiste ziehen verschiebt das Fenster; am Rand vergrößern; Maximieren; Schließen blendet aus (über das Hauptmenü wieder öffnen); Schnellsuche in der Fußzeile filtert; Menüknöpfe öffnen ihr Menü.
+
+## Prüfliste 0.14.3 (sechste Runde: Layout-Wahl)
+
+Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut). Bitte mit deiner üblichen Skalierung (130 %) unter Wayland.
+
+- [ ] **M5 „Skin Settings“ bei 130 % (BUG-141):** Unter „Layout“, „Theme“, „Playback buttons“ … stehen die Optionen mit Schaltern (keine leeren grauen Flächen).
+- [ ] **M5 Layout-Wahl (BUG-137/142):** In „Skin Settings“ Modern wählen → Hauptfenster wird größer (linke Leiste mit großem Cover, unten orange Leiste mit Transport/Lautstärke). Classic → kompaktes Hauptfenster mit Playlist, Bibliothek als eigenes Fenster mit Titeln. Standard → wieder wie beim Start. Nach Neustart bleibt das gewählte Layout.
+- [ ] **Charm (falls installiert):** dieselbe Probe; Modern 1018×626, Classic mit eigenem Bibliotheksfenster.
+- [ ] **Bibliotheksfenster in Classic:** schließen über ✕ und über das Hauptmenü wieder öffnen.
+- [ ] **M5 Optionsknöpfe (BUG-144):** „Playlist tabs“, „Cover art“ usw. zeigen die gewählte Option orange markiert (die andere leer); Klick auf den Kreis wechselt.
+- [ ] **ACS3-Skins mit Equalizer-Fenster (BUG-143):** beim ersten Start offen, rechts neben dem Hauptfenster (nur ohne gespeicherten Zustand).
+- [ ] **Fenstergrößen beim Start (BUG-145):** eigene ältere Skins mit angedockter Playlist – Höhe wie in AIMP.
+
+## Prüfliste 0.14.3 (fünfte Runde)
+
+Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
+
+- [ ] **M5 Rechtsklick aufs Cover bei Radio/Podcast (BUG-134):** öffnet/schließt die Visualisierung auch ohne Cover.
+- [ ] **Link „old skin“ in Charm (BUG-135):** wechselt zu „Bliss 4K“, wenn installiert; sonst Hinweis „Skin nicht installiert“.
+- [ ] **Bildlaufleisten (BUG-136):** Podcast-Fenster (Abos, Folgen), „Podcast suchen und abonnieren“, Radio-Browser, Filterliste der Bibliothek, Aufklapplisten der Einstellungen – Mausrad, Schieber ziehen, Klick in die Bahn.
+- [ ] **JAM Dark „recording“ (W-8):** Radio-Aufnahme starten: rotes „recording“ unter der Zeitanzeige blinkt langsam; verschwindet beim Stoppen.
+- [ ] **Schrift (BUG-120):** noch offen aus Runde 4.
+
+## Prüfliste 0.14.3 (vierte Runde)
+
+Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut). Seit der dritten Runde: getrennte Suchfelder, Selawik, Skin-Fenster, Kompatibilität.
+
+- [ ] **Suchfelder (BUG-119):** Suche unter Baum, Tabelle und Playlist filtert nur die jeweilige Liste; ✕/Esc leert nur das eigene Feld; ↑/↓ im Baum-Suchfeld bewegt die Baumauswahl; Playlist ohne Treffer zeigt einen Hinweis.
+- [ ] **Schrift (BUG-120):** Skins mit Segoe UI (M5, Charm) – Beschriftungen nicht mehr abgeschnitten (Ersatz Selawik).
+- [ ] **M5 Hauptmenü (BUG-121):** „Equalizer“ nur einmal, öffnet den Equalizer von M5.
+- [ ] **M5 Visualisierung (BUG-122):** beim Start zu; Rechtsklick auf das Cover öffnet/schließt das Visualisierungsfenster.
+- [ ] **M5 beim Abspielen (BUG-123/131):** Cover, Titel, „Interpret - Album“, Technikzeile und Fortschrittsleiste mit Zeiten sichtbar; Symbole in Skin Settings nur ganz schwach.
+- [ ] **M5 Hauptfenster (BUG-124):** Aufteilung/Visualisierung nicht mehr verschoben.
+- [ ] **Bliss 4K / Messa (BUG-125):** Bliss 4K startet groß mit Bibliothek und Playlist, Messa kompakt (wie AIMP). Bei schon benutztem Skin gilt der gespeicherte Zustand.
+- [ ] **Skins mit Link-Text (BUG-127):** z. B. Charm „Skin Settings“ – „old skin“ als Link, Klick wechselt zu Bliss 4K (falls installiert).
+- [ ] **Optional, eigene Skins:** auffällige Unterschiede zum Original notieren (Fenstergröße beim ersten Start, fehlende Texte/Symbole).
+- [ ] **Bekannt offen:** M5 Layout-Wahl Modern/Classic wirkt noch nicht aufs Hauptfenster.
+
+## Prüfliste 0.14.3 (dritte Runde)
+
+Rückmeldungen zur zweiten Runde und neue Skin-Fenster. Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
+
+- [ ] **Spaltenfilter als Aufklappfeld** (BUG-113): Filterknopf am Spaltenkopf öffnet das Feld direkt darunter; schließt bei erneutem Klick auf den Knopf, Klick woanders (auch anderes Fenster) und Esc. Text- (Titel/Album/Interpret), Bereichs- (Jahr, Zuletzt gespielt mit Kalender) und Auswahlfilter (Genre usw.).
+- [ ] **Farbschema-Menü M5** (BUG-114): Rechtsklick auf die Palette: lesbar, 5 Einträge mit Trennlinie, „Show more button“ mit Häkchen; Hell/Dunkel wechselt alle Fenster.
+- [ ] **M5 „Skin Settings“** (BUG-115–118): Linksklick auf die Palette öffnet/schließt das Fenster, 314×526 mittig über dem Hauptfenster, keine schwarzen Symbole; Knöpfe Theme und Playback buttons wirken, Rollen im Fenster.
+- [ ] **Auto-Farbschema:** Desktop hell/dunkel umstellen, M5 („Use app settings“) und Messa folgen.
+- [ ] **Bekannt offen:** „Layout“ (Modern/Classic) in Skin Settings stellt nur den Knopf um, das Hauptfenster wechselt noch nicht (Skript mit Docking). Überschriften teils abgeschnitten (fehlende Schrift Segoe UI). Andere eigene M5-Fenster (Equalizer, Lyrics, Info) bitte nur kurz ansehen und Auffälliges notieren.
+
+## Prüfliste 0.14.3 (zweite Runde)
+
+Rückmeldungen zur ersten Prüfliste 0.14.3. Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
+
+- [ ] **M5 Farbschema:** Rechtsklick auf den Farbschema-Knopf im Hauptfenster bzw. in der Playlist: Menü „(Auto)“ / „Light“ / „Dark“; Wahl wechselt die Farben in allen Fenstern und bleibt nach Neustart erhalten (BUG-112). Linksklick öffnet weiter das Einstellungsfeld.
+- [ ] **Auto:** Desktop auf hell/dunkel umstellen: Messa und M5 („Auto“) folgen, auch während JamPlayer läuft.
+- [ ] **Filterdialog in M5/Messa:** Liste im Spaltenfilter zeigt die Skin-Farben, Zeile unter der Maus orange hervorgehoben. Tabelle und Baum ohne Hervorhebung (wie im Original).
+- [ ] **Textfilter** (Titel, Album, Interpret): Tippen zeigt Vorschläge; Übernehmen, ✕ entfernen, „(leer)“, „alle“.
+- [ ] **Bereichsfilter** Jahr (Zahlen, ↑/↓, Mausrad) und Zuletzt gespielt (Kalender, Ortszeit). Genre/Bewertung/Labels weiter mit Liste; #, Dateiname, Dauer ohne Filterknopf.
+- [ ] **Sortieren nach Album:** „Interpret – Album“; ohne Album „Interpret – (Ordner)“.
+
+## Prüfliste 0.14.3
+
+Rückmeldungen nach 0.14.2. Pakete in `dist/` mit 0.14.3 im Namen.
+
+- [ ] **Dateidialog aus Eingabefeld:** Einstellungen › Zielordner für Radioaufnahmen anklicken: Fenster behält seine Größe, Schließen-Knopf wirkt danach (BUG-109). Falls nicht: welches Fenster, größer/kleiner, öffnet sich ein Ordnerdialog des Desktops oder eine Meldung?
+- [ ] **Skin-Editor Zoom:** Vorschau bei allen Zoomstufen inkl. 130 %: Rahmen passen, Elemente lassen sich anklicken, ziehen und in der Größe ändern (BUG-110).
+- [ ] **Skin-Editor verwendete Ressourcen:** Messa öffnen, `mwbMenu` wählen: Kette `Skin.TextureEx.Button.Menu` → `…MenuResource` → Bildsatz → Varianten -120/-144/-192 sichtbar und anklickbar (BUG-111).
+- [ ] **Bibliothek M5/Messa:** Zeile beim Überfahren lesbar (keine Hervorhebung, wie im Skin vorgesehen) (BUG-107/108).
+- [ ] **Sortieren nach Album:** Gruppenüberschriften zeigen den Albumnamen (BUG-106).
+- [ ] **Playlist-Kontextmenü:** „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“ (W-6).
+
 ## Prüfliste 0.14.2
 
 Korrekturen und Wünsche aus der Prüfliste 0.14.1. Pakete in `dist/` mit 0.14.2 im Namen.

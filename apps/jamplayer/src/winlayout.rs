@@ -192,6 +192,11 @@ impl FormWindow {
         let Some(name) = self.pl.as_ref().filter(|p| !p.open).map(|p| p.name.clone()) else {
             return Reaction::default();
         };
+        // BUG-137 (`skin-kompatibilitaet.md` §3): Dock-Bereich mit `Restriction` =
+        // `NoUndocking` – kein Abdocken per Ziehen (per Skript bzw. Menü weiter möglich)
+        if drag && self.form.undock_restricted(&name) {
+            return Reaction::default();
+        }
         // BUG-083: vor dem ersten Bild (Wiederherstellen beim Start) ist noch nichts angeordnet
         if self
             .form
@@ -512,6 +517,9 @@ impl FormWindow {
         if self.menu.is_some() {
             return None;
         }
+        if let Some(k) = key.filter(|&k| super::undockwin::is_undock_key(k)) {
+            return self.undock_edge_hit(k, x, y);
+        }
         let (size, insets, min, max) = match key {
             None => (
                 self.size,
@@ -552,6 +560,7 @@ impl FormWindow {
             None => self.insets,
             Some(PL_KEY) => self.pl.as_ref().map(|p| p.insets).unwrap_or_default(),
             Some(super::eqwin::EQ_KEY) => self.eq.as_ref().map(|e| e.insets).unwrap_or_default(),
+            Some(k) if super::undockwin::is_undock_key(k) => self.undock_insets(k),
             Some(_) => Insets::default(),
         }
     }
@@ -639,6 +648,8 @@ impl FormWindow {
         if let Some((k, e)) = self.frame_state_now() {
             l.skin_frames.insert(k, e);
         }
+        l.skin_counters = self.skin_counters_now();
+        l.skin_windows = self.skin_windows_now();
         self.forms.save(&mut l);
         // D2 (`ui-scaling.md` §4): Lagen logisch, dazu Faktor und Gerätelage
         let pct = jam_render::ui_scale_pct();
@@ -727,8 +738,36 @@ impl FormWindow {
         }
         // R2c (BUG-058): ACS4-Skin bzw. .jamps (jamps-format.md §6) – Zustand je Skin, sonst kompakt
         self.skin_frames = l.skin_frames.clone();
+        // BUG-112: gemerkte Zähler des Skins (Farbschema)
+        self.skin_counters = l.skin_counters.clone();
+        self.restore_skin_counters();
+        self.skin_windows = l.skin_windows.clone();
+        self.restore_skin_windows();
         if let Some(s) = self.apply_frame_state() {
             self.saved_size = Some(s);
+        }
+        // BUG-125 (Antwort 560): erster Start – die Bibliothek ohne Dock-Bereich als eigenes
+        // Fenster nach `InitialVisible` ihres Formulars (fehlt = sichtbar)
+        if l.is_empty() && !self.ml_embedded() && self.has_library_window() {
+            let hidden = self
+                .forms
+                .library
+                .as_ref()
+                .and_then(|p| p.form.form_property("InitialVisible"))
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"));
+            self.set_library_open(!hidden);
+        }
+        // BUG-143 (`skin-kompatibilitaet.md` §5, Antwort 560): erster Start – das
+        // Equalizer-Fenster des Skins nach `InitialVisible` seines Formulars (fehlt = sichtbar)
+        if l.is_empty() {
+            let shown = self.eq.as_ref().map(|e| {
+                !e.form
+                    .form_property("InitialVisible")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"))
+            });
+            if shown == Some(true) {
+                self.set_equalizer_open(true);
+            }
         }
         self.update();
     }

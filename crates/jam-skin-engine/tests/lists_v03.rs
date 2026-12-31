@@ -315,15 +315,14 @@ fn case15_mltable() {
     // Kopf y = 2…14
     assert_eq!(at(&sf, 50, 2), YELLOW);
     assert_eq!(at(&sf, 50, 14), YELLOW);
-    // Filterknöpfe bei 92 (Spalte `#`) und 292 (`Title`), nicht bei 192 (`File Name`)
-    assert_eq!(at(&sf, 92, 7), MAGENTA);
-    assert_eq!(at(&sf, 101, 7), MAGENTA);
-    assert_eq!(at(&sf, 91, 7), YELLOW);
-    assert_eq!(at(&sf, 102, 7), YELLOW);
-    assert_eq!(at(&sf, 92, 3), MAGENTA);
-    assert_eq!(at(&sf, 92, 2), YELLOW);
+    // Filterknopf bei 292…301 (`Title`); W-7 (skin-library.md v0.3 §3c): keiner bei `#`
+    // (92) und `File Name` (192)
+    assert_eq!(at(&sf, 92, 7), YELLOW);
     assert_eq!(at(&sf, 195, 7), YELLOW);
     assert_eq!(at(&sf, 292, 7), MAGENTA);
+    assert_eq!(at(&sf, 291, 7), YELLOW);
+    assert_eq!(at(&sf, 292, 3), MAGENTA);
+    assert_eq!(at(&sf, 292, 2), YELLOW);
     // Zeilen ab 15, 17 hoch, Linien bei 32, 50; senkrecht bei 101, 201
     assert_eq!(at(&sf, 50, 15), ROW1);
     assert_eq!(at(&sf, 50, 31), ROW1);
@@ -379,11 +378,13 @@ fn case16_mltable_borders_empty() {
     // Zeilen ohne Lücke
     assert_eq!(at(&sf, 50, 36), ROW1);
     assert_eq!(at(&sf, 50, 37), ROW2);
-    // Filterknopf endet 6 vor dem Spaltenrand: 84…93, senkrecht (20 − 10) / 2 = 5
-    assert_eq!(at(&sf, 93, 5), MAGENTA);
-    assert_eq!(at(&sf, 84, 14), MAGENTA);
-    assert_eq!(at(&sf, 94, 5), YELLOW);
-    assert_eq!(at(&sf, 83, 5), YELLOW);
+    // Filterknopf (`Title`, W-7: `#` hat keinen) endet 6 vor dem Spaltenrand: 284…293,
+    // senkrecht (20 − 10) / 2 = 5
+    assert_eq!(at(&sf, 93, 5), YELLOW);
+    assert_eq!(at(&sf, 293, 5), MAGENTA);
+    assert_eq!(at(&sf, 284, 14), MAGENTA);
+    assert_eq!(at(&sf, 294, 5), YELLOW);
+    assert_eq!(at(&sf, 283, 5), YELLOW);
     // Text ab x + 5
     let texts = f.texts();
     let hash = texts.iter().find(|t| t.text == "#").unwrap();

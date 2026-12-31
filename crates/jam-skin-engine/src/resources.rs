@@ -249,6 +249,14 @@ impl Resources {
         Some(ResolvedTexture { image, attrs })
     }
 
+    /// N13 (Diagnose, `jam-theme res`): IDs der Texturen-Einträge, die [`Resources::
+    /// resolve_texture`] für `t` der Reihe nach besucht (nächste zuerst).
+    pub fn texture_chain(&self, t: &TextureRef) -> Vec<String> {
+        let mut chain = Vec::new();
+        let _ = self.texture_with(t, &mut Vec::new(), &mut chain);
+        chain
+    }
+
     fn texture_with(
         &self,
         t: &TextureRef,

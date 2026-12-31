@@ -469,6 +469,68 @@ impl SkinImage {
         )
     }
 
+    /// Antwort 569 (`skin-migration.md` §5, `skin-image-formats.md` §4.5 v1.12): `ifam`, wie
+    /// die Umwandlung der Referenz es schreibt – je Einzelbild X = Y = Farbe (ARGB ohne
+    /// Vormultiplikation), wenn alle Pixel gleich sind, sonst X = Y = Code für die Deckkraft
+    /// (0 = ganz durchsichtig, 1 = teilweise, 2 = deckend) [Code bei nicht einfarbigen
+    /// Einzelbildern UNBESTÄTIGT]. Ohne Pixel: (0, 0).
+    pub fn reference_ifam(&self) -> FrameColors {
+        let n = self.frame_count().max(1);
+        let entries = (0..n)
+            .map(|k| {
+                let (Some(px), Some(r)) = (self.pixels.as_ref(), self.frame_rect(k)) else {
+                    return (0, 0);
+                };
+                let mut first = None;
+                let mut uniform = true;
+                let (mut any_clear, mut any_opaque, mut any_partial) = (false, false, false);
+                for y in r.y..r.y + r.height {
+                    for x in r.x..r.x + r.width {
+                        let Some(p) = px.pixel(x, y) else { continue };
+                        match first {
+                            None => first = Some(p),
+                            Some(f) if f != p => uniform = false,
+                            _ => {}
+                        }
+                        match p[3] {
+                            0 => any_clear = true,
+                            255 => any_opaque = true,
+                            _ => any_partial = true,
+                        }
+                    }
+                }
+                match first {
+                    Some([b, g, r, a]) if uniform => {
+                        let un = |c: u8| {
+                            if a == 0 {
+                                0
+                            } else {
+                                ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255)
+                            }
+                        };
+                        let argb = (u32::from(a) << 24) | (un(r) << 16) | (un(g) << 8) | un(b);
+                        (argb, argb)
+                    }
+                    _ => {
+                        let code = if any_partial || (any_clear && any_opaque) {
+                            1
+                        } else if any_opaque {
+                            2
+                        } else {
+                            0
+                        };
+                        (code, code)
+                    }
+                }
+            })
+            .collect();
+        FrameColors {
+            a: 0,
+            b: n,
+            entries,
+        }
+    }
+
     /// Die 9 Teilrechtecke des Einzelbilds `k` nach den Rändern A ([`nine_slice`]).
     pub fn frame_slices(&self, k: u32) -> Option<[Rect; 9]> {
         Some(nine_slice(self.frame_rect(k)?, self.margins()))

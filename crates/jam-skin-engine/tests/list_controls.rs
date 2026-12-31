@@ -862,8 +862,9 @@ fn ml_table_uses_migrated_style_group() {
 /// S10 (BUG-065): Bibliothekslisten eines umgewandelten ACS4-Musters zeichnen den Zeilentext
 /// in `RowColorText` (Tabelle aus der alten `Style`/`ColorText`, Baum aus
 /// `StyleTreeListBackground`), den fokussierten bzw. gewählten Eintrag in
-/// `RowColorFocusedText` (als `ID` einer Farbressource bzw. als Wert) und die Zeile unter der
-/// Maus in `RowColorHoveredText` – nicht in der (weißen) Farbe der Schrift `Font`.
+/// `RowColorFocusedText` (als `ID` einer Farbressource bzw. als Wert) – nicht in der (weißen)
+/// Farbe der Schrift `Font`. Antwort 545: Die Zeile unter der Maus bekommt den Hintergrund
+/// `RowColorHovered` und den Text `RowColorHoveredText` (beide gesetzt, Alpha > 0).
 #[test]
 fn library_rows_use_row_text_colors() {
     if !fonts_present() {
@@ -883,6 +884,7 @@ fn library_rows_use_row_text_colors() {
                 vec![
                     nested("RowColorFocusedText", vec![prop("ID", "Fokus")]),
                     color("RowColorHoveredText", &argb(0x00_C000)),
+                    color("RowColorHovered", &argb(0x20_3040)),
                 ],
             ),
         ],
@@ -976,9 +978,97 @@ fn library_rows_use_row_text_colors() {
     // Maus über Tabellenzeile 1
     let y1 = rows.iter().find(|(_, k)| k == "t1").unwrap().0;
     f.pointer_move(150, y1 + 2);
+    let bg = |c: &std::collections::BTreeMap<String, Vec<(u8, u8, u8)>>| {
+        let mut v = c["t1"].clone();
+        v.sort_unstable();
+        // häufigster Wert = Zeilenhintergrund
+        v.chunk_by(|a, b| a == b)
+            .max_by_key(|g| g.len())
+            .map(|g| g[0])
+            .unwrap()
+    };
     let c = colors(&f);
-    assert!(has(&c, "t1", 0x00_C000), "unter der Maus");
+    assert!(
+        has(&c, "t1", 0x00_C000),
+        "unter der Maus: RowColorHoveredText"
+    );
+    assert_eq!(
+        bg(&c),
+        (0x20, 0x30, 0x40),
+        "unter der Maus: RowColorHovered"
+    );
     f.pointer_leave();
     let c = colors(&f);
     assert!(has(&c, "t1", 0x80_8080) && !has(&c, "t1", 0x00_C000));
+    assert_ne!(bg(&c), (0x20, 0x30, 0x40));
+}
+
+/// Antwort 545 (BUG-107/108): `RowColorHovered` und `RowColorHoveredText` durchsichtig (wie in
+/// M5/Messa ein Verweis auf eine Farbe mit `Value` 0): keine Hervorhebung – die Zeile unter der
+/// Maus sieht aus wie ohne Maus, Text in `RowColorText`.
+#[test]
+fn library_hover_with_transparent_colors_draws_nothing() {
+    if !fonts_present() {
+        return;
+    }
+    let argb = |c: u32| (0xFF00_0000u32 | c).to_string();
+    let color = |name: &str, v: &str| nested(name, vec![prop("Value", v)]);
+    let none = |name: &str| nested(name, vec![prop("ID", "Skin.Color.None")]);
+    let mut tbl = control(
+        "X",
+        "Tbl",
+        (0, 0, 300, 100),
+        vec![
+            font("Font", "-11", ""),
+            nested(
+                "Style",
+                vec![
+                    color("RowColorText", &argb(0x80_8080)),
+                    none("RowColorHovered"),
+                    none("RowColorHoveredText"),
+                ],
+            ),
+        ],
+    );
+    tbl.attributes.retain(|(k, _)| k != "class");
+    tbl.attributes.push(("link".into(), "MLTable".into()));
+    let mut s = skin(vec![tbl], vec![], vec![]);
+    let res = Element::new("item")
+        .child(prop("ID", "Skin.Color.None"))
+        .child(prop("ResourceClassName", "TACLResourceColor"))
+        .child(nested("Resource", vec![prop("Value", "0")]));
+    let schema = Element::new("skin")
+        .child(Element::new("properties").child(Element::new("resources").child(res)))
+        .child(Element::new("providers"))
+        .child(Element::new("forms").child(Element::new("form").attr("name", "Main")));
+    s.resources[0].data = write_sxml(&schema).unwrap();
+    let mut f = Form::load(&s, "Main").unwrap();
+    let mut st = jam_skin_engine::RestState::default();
+    let cells = vec!["MMMM".to_string(); jam_skin_engine::ML_COLUMNS.len()];
+    st.set_library(jam_skin_engine::LibraryView {
+        rows: std::sync::Arc::new(vec![cells.clone(), cells]),
+        selected: vec![false, false],
+        ..Default::default()
+    });
+    f.set_pin_source(std::sync::Arc::new(st));
+    f.layout((300, 100));
+    let y1 = (0..100)
+        .find(|&y| f.library_hit(150, y) == Some(jam_skin_engine::LibraryHit::Row(1)))
+        .expect("Zeile 1");
+    let shot = |f: &Form| {
+        let mut sf = Surface::new(300, 100).unwrap();
+        f.render(&mut sf);
+        sf
+    };
+    let plain = shot(&f);
+    let text: Vec<(u8, u8, u8)> = (0..100)
+        .filter(|&y| f.library_hit(150, y) == Some(jam_skin_engine::LibraryHit::Row(1)))
+        .flat_map(|y| (0..300).map(move |x| (x, y)))
+        .map(|(x, y)| rgb(&plain, x, y))
+        .collect();
+    assert!(text.contains(&(0x80, 0x80, 0x80)), "Zeilentext");
+    f.pointer_move(150, y1 + 2);
+    let hot = shot(&f);
+    assert_eq!(hot.to_rgba(), plain.to_rgba(), "keine Hervorhebung");
+    f.pointer_leave();
 }

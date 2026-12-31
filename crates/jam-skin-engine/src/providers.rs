@@ -21,6 +21,11 @@ pub enum ProviderState {
         module: i64,
         /// `Position`
         position: i64,
+        /// BUG-118: Zähler mit Binding auf `Position` (`ScriptableOperatorCounter`), dessen
+        /// Position die Bedienung geschrieben hat: Wert der Quelle beim Schreiben. Solange die
+        /// Quelle diesen Wert behält, gilt `position`; ändert sie sich, wieder die Quelle
+        /// [UNBESTÄTIGT, Rückfrage 553].
+        held: Option<i64>,
     },
     /// `LogicalOperatorCommutator`: `Expression` über `Value1`…`Value9` → `Result`.
     Commutator,
@@ -60,6 +65,54 @@ pub struct SkinProvider {
     pub interval_ms: Option<u64>,
     /// `Enabled` (Timer; Vorgabe an).
     pub enabled: bool,
+    /// Einträge `<items><item>` (`CustomContextMenu`, Antwort 548).
+    pub items: Vec<ProviderItem>,
+}
+
+/// Eintrag eines `CustomContextMenu` (`skin-library.md` §3d, Antwort 548).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderItem {
+    /// `name`
+    pub name: String,
+    /// `Caption` (roh, `@Lng:N;` noch nicht ersetzt)
+    pub caption: String,
+    /// `RadioItem` = True
+    pub radio: bool,
+    /// `RadioGroupIndex` (Vorgabe 0)
+    pub group: i64,
+    /// `Glyph` (Bildname), falls gesetzt
+    pub glyph: Option<String>,
+    /// `Bindings` (`Action`, `State`, `Accessibility`)
+    pub bindings: Vec<Binding>,
+}
+
+impl ProviderItem {
+    /// Liest die Einträge `items/item` des Providers `p`.
+    fn parse_all(p: &Element, label: &str, warnings: &mut Vec<String>) -> Vec<ProviderItem> {
+        p.children_named("items")
+            .flat_map(|x| x.children_named("item"))
+            .map(|it| {
+                let ps = props::properties(it);
+                let name = it.get_attr("name").unwrap_or_default().to_owned();
+                let text = |n: &str| props::value(&ps, n).unwrap_or_default().to_owned();
+                let radio = matches!(
+                    text("RadioItem").trim().to_ascii_lowercase().as_str(),
+                    "true" | "1"
+                );
+                let glyph = Some(text("Glyph").trim().to_owned()).filter(|g| !g.is_empty());
+                ProviderItem {
+                    caption: text("Caption"),
+                    radio,
+                    group: props::value(&ps, "RadioGroupIndex")
+                        .and_then(props::parse_int)
+                        .map_or(0, i64::from),
+                    glyph,
+                    bindings: Binding::parse_all(&ps, &format!("{label}.{name}"), warnings),
+                    name,
+                }
+            })
+            .collect()
+    }
 }
 
 impl SkinProvider {
@@ -108,7 +161,11 @@ impl SkinProviders {
                 // Anfangswert = PositionDefault, Vorgabe 0 (§9); außerhalb des Bereichs
                 // modulo Module [UNBESTÄTIGT, Rückfrage 40]
                 let position = i64::from(int("PositionDefault").unwrap_or(0)).rem_euclid(module);
-                ProviderState::Counter { module, position }
+                ProviderState::Counter {
+                    module,
+                    position,
+                    held: None,
+                }
             } else if is("LogicalOperatorCommutator") {
                 match Expression::parse(expression_source.trim()) {
                     Ok(e) => expression = Some(e),
@@ -140,7 +197,9 @@ impl SkinProviders {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
+            let items = ProviderItem::parse_all(p, name, warnings);
             list.push(SkinProvider {
+                items,
                 name: name.to_owned(),
                 class: class.to_owned(),
                 state,
@@ -256,13 +315,21 @@ impl SkinProviders {
                 .collect::<Option<Vec<_>>>()
         };
         match p.state {
-            ProviderState::Counter { module, position } if is("Position") => {
+            ProviderState::Counter {
+                module,
+                position,
+                held,
+            } if is("Position") => {
                 if p.is_scriptable() && p.input("Position").is_some() {
                     // Binding auf `Position`: Wert der Quelle, modulo `Module`
-                    // [UNBESTÄTIGT, Rückfrage 74 a]
-                    Some(ExprValue::Int(
-                        input("Position")?.as_int().rem_euclid(module),
-                    ))
+                    // [UNBESTÄTIGT, Rückfrage 74 a]; BUG-118: von der Bedienung geschrieben,
+                    // solange die Quelle sich seitdem nicht geändert hat, die geschriebene
+                    let src = input("Position")?.as_int().rem_euclid(module);
+                    Some(ExprValue::Int(if held == Some(src) {
+                        position
+                    } else {
+                        src
+                    }))
                 } else {
                     Some(ExprValue::Int(position))
                 }
@@ -303,11 +370,23 @@ impl SkinProviders {
     /// dieses Namens gibt.
     pub fn set_position(&mut self, name: &str, value: i64) -> bool {
         match self.get_mut(name).map(|p| &mut p.state) {
-            Some(ProviderState::Counter { module, position }) => {
+            Some(ProviderState::Counter {
+                module, position, ..
+            }) => {
                 *position = value.rem_euclid(*module);
                 true
             }
             _ => false,
+        }
+    }
+
+    /// BUG-118: Wert der Quelle eines gebundenen Zählers beim Schreiben merken (`None`:
+    /// ungebunden, nichts zu merken).
+    pub fn hold(&mut self, name: &str, source: Option<i64>) {
+        if let Some(ProviderState::Counter { module, held, .. }) =
+            self.get_mut(name).map(|p| &mut p.state)
+        {
+            *held = source.map(|v| v.rem_euclid(*module));
         }
     }
 
@@ -332,6 +411,10 @@ pub struct Binding {
     pub target_pin: String,
     /// `Expression` (übersetzt); `None` ohne Ausdruck oder bei Übersetzungsfehler.
     pub expression: Option<Expression>,
+    /// BUG-131 (Antwort 561): Attribut `TextFormat` – Vorlage (`skin-templates.md`), die auf
+    /// den Quellwert angewendet wird (z. B. `%IF(%Title,%Title,%FileName)` an
+    /// `prvPlayingFileInfo.FileInfo`).
+    pub text_format: Option<String>,
 }
 
 impl Binding {
@@ -359,11 +442,16 @@ impl Binding {
                     }
                 },
             };
+            let text_format = l
+                .get_attr("TextFormat")
+                .filter(|t| !t.trim().is_empty())
+                .map(str::to_owned);
             out.push(Binding {
                 source: attr("Source"),
                 source_pin: attr("SourcePin"),
                 target_pin,
                 expression,
+                text_format,
             });
         }
         out

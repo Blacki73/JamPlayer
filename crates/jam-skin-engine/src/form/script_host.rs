@@ -186,6 +186,22 @@ impl Form {
         event: &str,
         arguments: Vec<(String, Value)>,
     ) -> Result<bool, String> {
+        let args = if arguments.is_empty() {
+            Value::Nil
+        } else {
+            args_object(arguments)
+        };
+        self.run_element_event_value(element, event, args)
+    }
+
+    /// Wie [`Form::run_element_event`] mit fertigem `Arguments`-Objekt (BUG-127: der Aufrufer
+    /// liest danach z. B. `Handled`).
+    pub(super) fn run_element_event_value(
+        &mut self,
+        element: &str,
+        event: &str,
+        args: Value,
+    ) -> Result<bool, String> {
         let k = self
             .local_index(element)
             .ok_or_else(|| format!("Element „{element}“ fehlt"))?;
@@ -202,11 +218,6 @@ impl Form {
             kind: HostKind::Element,
             name: name.clone(),
         }));
-        let args = if arguments.is_empty() {
-            Value::Nil
-        } else {
-            args_object(arguments)
-        };
         if let Some(prog) = self.program(&handler) {
             let label = format!("Skript „{handler}“ ({name}.On{event})");
             self.run_program(
@@ -437,11 +448,30 @@ impl Form {
         let snapshot: Vec<bool> = self.nodes.iter().map(|n| n.visible).collect();
         let mut calls = Vec::new();
         for p in self.providers.iter() {
-            let (Some(script), ProviderState::Counter { module, position }) = (&p.script, &p.state)
+            let (
+                Some(script),
+                ProviderState::Counter {
+                    module, position, ..
+                },
+            ) = (&p.script, &p.state)
             else {
                 continue;
             };
-            if !p.is_scriptable() || p.input("Position").is_none() {
+            if !p.is_scriptable() {
+                continue;
+            }
+            let key = p.name.to_ascii_lowercase();
+            // BUG-137 (`skin-kompatibilitaet.md` §3): ohne Binding auf `Position` (Charm/M5
+            // `ThemeSettingLayout`, gesetzt per Skript oder Bedienung) läuft das Skript bei
+            // jeder Änderung der Position und einmal beim Laden mit dem (gespeicherten) Wert
+            // [UNBESTÄTIGT, Vorschlag des Spec-Teams]
+            if p.input("Position").is_none() {
+                let target = *position;
+                let seq = match self.scripts.counter_positions.get(&key) {
+                    Some(&last) if last == target => vec![],
+                    _ => vec![target],
+                };
+                calls.push((key, p.name.clone(), script.clone(), target, seq));
                 continue;
             }
             let Some(target) = self
@@ -450,7 +480,6 @@ impl Form {
             else {
                 continue;
             };
-            let key = p.name.to_ascii_lowercase();
             let seq: Vec<i64> = match self.scripts.counter_positions.get(&key) {
                 None => {
                     let mut seq = Vec::new();
@@ -699,6 +728,13 @@ impl FormHost<'_> {
             Value::Int(i64::from(n.rect.y))
         } else if is("ClassName") {
             Value::str(&n.class)
+        } else if is("Tag") {
+            // BUG-137: `Tag` (Vorgabe 0), z. B. `ALayout := Sender.Get('Tag')`
+            Value::Int(
+                props::value(&n.properties, "Tag")
+                    .and_then(props::parse_int)
+                    .map_or(0, i64::from),
+            )
         } else {
             match props::value(&n.properties, prop) {
                 Some(v) => prop_to_value(v),
@@ -743,6 +779,36 @@ impl FormHost<'_> {
                 bg.size_max = Some(max);
             }
             set_prop(&mut n.properties, prop, &x.to_string());
+        } else if is("Color") || is("Color.Value") || is("Color.ID") {
+            // BUG-129 Rest (K11): Farbe des Elements – `Color.ID` als Verweis ins Verzeichnis,
+            // `Color`/`Color.Value` als eigener Wert; danach die Farbe neu lesen
+            let text = v.to_text();
+            if !n.properties.iter().any(|p| {
+                p.get_attr("name")
+                    .is_some_and(|x| x.eq_ignore_ascii_case("Color"))
+            }) {
+                n.properties
+                    .push(Element::new("property").attr("name", "Color"));
+            }
+            let c = n
+                .properties
+                .iter_mut()
+                .find(|p| {
+                    p.get_attr("name")
+                        .is_some_and(|x| x.eq_ignore_ascii_case("Color"))
+                })
+                .expect("eben angelegt");
+            if is("Color.ID") {
+                set_prop(&mut c.children, "ID", &text);
+            } else {
+                c.attributes.retain(|(k, _)| k != "value");
+                c.children.retain(|e| {
+                    !e.get_attr("name")
+                        .is_some_and(|x| x.eq_ignore_ascii_case("ID"))
+                });
+                set_prop(&mut c.children, "Value", &text);
+            }
+            n.color = crate::resources::ColorRef::parse_property(c, &mut Vec::new());
         } else {
             // übrige Eigenschaften (u. a. `Template`, `Caption`) werden beim Zeichnen gelesen
             let text = match v {
@@ -804,13 +870,15 @@ impl FormHost<'_> {
             .get_mut(name)
             .ok_or_else(|| format!("Provider „{name}“ fehlt"))?;
         match &mut p.state {
-            ProviderState::Counter { module, position }
-                if is("Position") || is("PositionDefault") =>
-            {
+            ProviderState::Counter {
+                module, position, ..
+            } if is("Position") || is("PositionDefault") => {
                 // Ein Binding auf `Position` hat Vorrang (Ausgang = Quelle) [UNBESTÄTIGT]
                 *position = v.to_int()?.rem_euclid(*module);
             }
-            ProviderState::Counter { module, position } if is("Module") => {
+            ProviderState::Counter {
+                module, position, ..
+            } if is("Module") => {
                 *module = v.to_int()?.max(1);
                 *position = position.rem_euclid(*module);
             }
@@ -841,6 +909,11 @@ impl FormHost<'_> {
         }
         if is("Enabled") || is("Interval") {
             self.form.restart_timer(name);
+        }
+        // BUG-137: per Skript gesetzte Zählerstellung (Charm `ThemeClickHandler` im Fenster
+        // „Skin Settings“) gilt in allen Formularen und wird je Skin gemerkt
+        if is("Position") {
+            self.form.note_counter_change(name);
         }
         self.changed();
         Ok(())
@@ -892,17 +965,288 @@ impl FormHost<'_> {
             (prop, v.to_text())
         };
         set_prop(&mut e.resource.children, name, &text);
+        // BUG-112: auch für die übrigen Formulare des Skins
+        self.form.shared.note_resource(e.clone());
         self.form.resources.set(e);
         self.changed();
         Ok(())
     }
 }
 
+/// BUG-128 (`skin-kompatibilitaet.md` K5): Gruppe hinter `Theme:<Name>` – `ContextMenu`
+/// (bzw. `Menu`) ist der Abschnitt `menu` des Schemas; `None` für andere Gruppen.
+fn theme_is_menu(group: &str) -> bool {
+    ["ContextMenu", "Menu", "PopupMenu"]
+        .iter()
+        .any(|g| g.eq_ignore_ascii_case(group.trim()))
+}
+
+/// Eigenschaft `path` (`Name`, `Name.Value`, `Name.All`, `Name.Unter`) in der Liste `list`
+/// setzen [UNBESTÄTIGT, Rückfrage 558]: `.Value` bzw. ohne Punkt der Wert selbst, `.All` die
+/// vier Ränder `Left`/`Top`/`Right`/`Bottom` (und der Wert), sonst die Untereigenschaft.
+fn set_path(list: &mut Vec<Element>, path: &str, value: &str) {
+    let (name, sub) = match path.split_once('.') {
+        Some((n, s)) => (n.trim(), Some(s.trim())),
+        None => (path.trim(), None),
+    };
+    match sub {
+        None => set_prop(list, name, value),
+        Some(s) if s.eq_ignore_ascii_case("Value") => set_prop(list, name, value),
+        Some(s) => {
+            if !list.iter().any(|p| {
+                p.get_attr("name")
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            }) {
+                list.push(Element::new("property").attr("name", name));
+            }
+            let p = list
+                .iter_mut()
+                .find(|p| {
+                    p.get_attr("name")
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+                .expect("eben angelegt");
+            if s.eq_ignore_ascii_case("All") {
+                for side in ["Left", "Top", "Right", "Bottom"] {
+                    set_prop(&mut p.children, side, value);
+                }
+                p.attributes.retain(|(k, _)| k != "value");
+                p.attributes.push(("value".into(), value.to_owned()));
+            } else {
+                set_prop(&mut p.children, s, value);
+            }
+        }
+    }
+}
+
+/// Wert der Eigenschaft `path` (wie [`set_path`]) in `list`.
+fn get_path(list: &[Element], path: &str) -> Option<String> {
+    let (name, sub) = match path.split_once('.') {
+        Some((n, s)) => (n.trim(), Some(s.trim())),
+        None => (path.trim(), None),
+    };
+    let p = list.iter().find(|p| {
+        p.get_attr("name")
+            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+    })?;
+    match sub {
+        None => p.get_attr("value").map(str::to_owned),
+        Some(s) if s.eq_ignore_ascii_case("Value") || s.eq_ignore_ascii_case("All") => {
+            p.get_attr("value").map(str::to_owned).or_else(|| {
+                p.children
+                    .iter()
+                    .find(|c| {
+                        c.get_attr("name")
+                            .is_some_and(|n| n.eq_ignore_ascii_case("Left"))
+                    })
+                    .and_then(|c| c.get_attr("value"))
+                    .map(str::to_owned)
+            })
+        }
+        Some(s) => props::value(&p.children, s).map(str::to_owned),
+    }
+}
+
+/// BUG-129: eingebettetes bzw. abgelöstes Formular (auch tiefer), das ein Element `name` hat.
+fn docked_with_element<'f>(form: &'f mut Form, name: &str) -> Option<&'f mut Form> {
+    for d in form.docked.iter_mut().chain(form.undocked.iter_mut()) {
+        if d.form.local_index(name).is_some() {
+            return Some(&mut d.form);
+        }
+        if let Some(f) = docked_with_element(&mut d.form, name) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+impl Form {
+    /// BUG-129: Eigenschaft `prop` des Elements `name` (dieses oder ein eingebettetes Formular)
+    /// auf `value` setzen, wie `Set` aus einem Skript; `true`, wenn es das Element gab.
+    /// BUG-137: Formular-Eigenschaft anwenden, soweit sie dieses Formular betrifft:
+    /// `RegisterInMenu` am eigenen Formular, `Visible` an einem hier eingebetteten (Dock-Bereich
+    /// zeigen bzw. verbergen). Liefert, ob sich etwas geändert hat.
+    pub(super) fn apply_form_write(&mut self, form: &str, prop: &str, value: &str) -> bool {
+        let on = props::parse_bool(value).unwrap_or(false);
+        if prop.eq_ignore_ascii_case("RegisterInMenu") && stem(&self.name) == stem(form) {
+            let text = if on { "True" } else { "False" };
+            if self.form_property("RegisterInMenu") == Some(text) {
+                return false;
+            }
+            set_prop(&mut self.form_props, "RegisterInMenu", text);
+            return true;
+        }
+        if prop.eq_ignore_ascii_case("Visible") {
+            if let Some(was) = self.set_docked_shown(form, on) {
+                return was != on;
+            }
+        }
+        false
+    }
+
+    pub(super) fn apply_element_write(&mut self, name: &str, prop: &str, value: &str) -> bool {
+        let v = match value {
+            "True" => Value::Bool(true),
+            "False" => Value::Bool(false),
+            other => Value::str(other),
+        };
+        let form: &mut Form = if self.local_index(name).is_some() {
+            self
+        } else {
+            match docked_with_element(self, name) {
+                Some(f) => f,
+                None => return false,
+            }
+        };
+        let Some(k) = form.local_index(name) else {
+            return false;
+        };
+        let mut host = FormHost {
+            form,
+            dirty: false,
+            nesting: 0,
+            update_depth: 0,
+            pending: false,
+        };
+        host.set_element(k, prop, &v).is_ok()
+    }
+}
+
+impl FormHost<'_> {
+    /// BUG-137 (`skin-kompatibilitaet.md` §3): `Set` an einem Formular-Objekt.
+    /// - eigenes Formular `Width`/`Height`: Größenwunsch an den Player (1 = Mindestgröße);
+    /// - `Visible`: ein hier eingebettetes Formular zeigt bzw. verbirgt seinen Dock-Bereich,
+    ///   sonst öffnet der Player das Fenster;
+    /// - `RegisterInMenu`: am eigenen Formular sofort, für alle Fenster über den Player;
+    /// - übrige: protokollieren und ignorieren.
+    fn set_form(&mut self, name: &str, prop: &str, value: &Value) -> Result<(), String> {
+        let is = |x: &str| prop.eq_ignore_ascii_case(x);
+        let own = stem(&self.form.name) == stem(name);
+        let text = match value {
+            Value::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
+            other => other.to_text(),
+        };
+        if is("Width") || is("Height") {
+            let v = u32::try_from(value.to_int()?.max(1)).unwrap_or(1);
+            let (w, h) = if is("Width") {
+                (Some(v), None)
+            } else {
+                (None, Some(v))
+            };
+            if own {
+                self.form.request_size(w, h);
+            } else {
+                // Formular eines anderen Fensters: über den Player
+                self.form.shared.note_form(name, prop, &v.to_string());
+                self.dirty = true;
+            }
+            self.note(format!("{name}.Set('{prop}', {v}) (an den Player)"));
+            return Ok(());
+        }
+        if is("Visible") || is("RegisterInMenu") {
+            if self.form.apply_form_write(name, prop, &text) {
+                self.changed();
+            }
+            self.form.shared.note_form(name, prop, &text);
+            self.dirty = true;
+            self.note(format!("{name}.Set('{prop}', {text})"));
+            return Ok(());
+        }
+        if is("Docked") {
+            let m = if value.to_bool()? { "Dock" } else { "Undock" };
+            return script::ScriptHost::call(
+                self,
+                &HostRef {
+                    kind: HostKind::Form,
+                    name: name.to_owned(),
+                },
+                m,
+                &[],
+            )
+            .map(|_| ());
+        }
+        self.note(format!("{name}.Set('{prop}', {text}) ignoriert"));
+        Ok(())
+    }
+
+    /// BUG-129: `Set` an einem Element außerhalb dieses Formulars: eingebettet direkt, sonst
+    /// (anderes Fenster) über die geteilten Änderungen.
+    fn set_element_elsewhere(
+        &mut self,
+        name: &str,
+        prop: &str,
+        value: &Value,
+    ) -> Result<(), String> {
+        let nesting = self.nesting;
+        if let Some(f) = docked_with_element(self.form, name) {
+            let k = f.local_index(name).expect("eben gefunden");
+            let mut host = FormHost {
+                form: f,
+                dirty: false,
+                nesting,
+                update_depth: 0,
+                pending: false,
+            };
+            host.set_element(k, prop, value)?;
+            self.changed();
+            return Ok(());
+        }
+        let text = match value {
+            Value::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
+            other => other.to_text(),
+        };
+        self.form.shared.note_element(name, prop, &text);
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// BUG-129: `Get` an einem Element außerhalb dieses Formulars (eingebettet; ein anderes
+    /// Fenster liefert nil).
+    fn get_element_elsewhere(&mut self, name: &str, prop: &str) -> Result<Value, String> {
+        let nesting = self.nesting;
+        match docked_with_element(self.form, name) {
+            Some(f) => {
+                let k = f.local_index(name).expect("eben gefunden");
+                let host = FormHost {
+                    form: f,
+                    dirty: false,
+                    nesting,
+                    update_depth: 0,
+                    pending: false,
+                };
+                host.get_element(k, prop)
+            }
+            None if prop.eq_ignore_ascii_case("Name") => Ok(Value::str(name)),
+            None => Ok(Value::Nil),
+        }
+    }
+}
+
 impl script::ScriptHost for FormHost<'_> {
+    fn apply_skin(&mut self, name: &str) -> bool {
+        self.form
+            .actions
+            .as_ref()
+            .is_some_and(|a| a.apply_skin(name))
+    }
+
     fn find_object(&mut self, name: &str) -> Option<HostRef> {
+        // BUG-128: `Theme:<Gruppe>` – Eigenschaftsgruppe des Schemas
+        if let Some(group) = name
+            .get(..6)
+            .filter(|p| p.eq_ignore_ascii_case("Theme:"))
+            .map(|_| &name[6..])
+        {
+            return Some(HostRef {
+                kind: HostKind::Theme,
+                name: group.trim().to_owned(),
+            });
+        }
+        let found_docked = docked_with_element(self.form, name).is_some();
         let f = &self.form;
-        // Element vor Provider bei gleichem Namen (runtime v0.4 §2.1)
-        let kind = if f.local_index(name).is_some() {
+        // Element vor Provider bei gleichem Namen (runtime v0.4 §2.1); BUG-129: erst das eigene
+        // Formular, dann eingebettete, dann die übrigen Formulare des Skins
+        let kind = if f.local_index(name).is_some() || found_docked {
             HostKind::Element
         } else if f.providers.get(name).is_some() {
             HostKind::Provider
@@ -916,6 +1260,12 @@ impl script::ScriptHost for FormHost<'_> {
         {
             // Aktionen und eingebaute Quellen des Players [UNBESTÄTIGT, Rückfrage 78]
             HostKind::Action
+        } else if f
+            .foreign_elements
+            .contains(&name.trim().to_ascii_lowercase())
+        {
+            // BUG-129: Element eines anderen Fensters des Skins
+            HostKind::Element
         } else {
             return None;
         };
@@ -934,13 +1284,10 @@ impl script::ScriptHost for FormHost<'_> {
 
     fn get(&mut self, obj: &HostRef, prop: &str) -> Result<Value, String> {
         match obj.kind {
-            HostKind::Element => {
-                let k = self
-                    .form
-                    .local_index(&obj.name)
-                    .ok_or_else(|| format!("Objekt „{}“ fehlt", obj.name))?;
-                self.get_element(k, prop)
-            }
+            HostKind::Element => match self.form.local_index(&obj.name) {
+                Some(k) => self.get_element(k, prop),
+                None => self.get_element_elsewhere(&obj.name.clone(), prop),
+            },
             HostKind::Provider => self.get_provider(&obj.name, prop),
             HostKind::Resource => self.resource_get(&obj.name, prop),
             HostKind::Form => {
@@ -948,6 +1295,10 @@ impl script::ScriptHost for FormHost<'_> {
                     return Ok(Value::str(&obj.name));
                 }
                 let own = stem(&self.form.name) == stem(&obj.name);
+                // BUG-137: `WindowState` des Fensters (Charm: nur bei `wsNormal` verkleinern)
+                if prop.eq_ignore_ascii_case("WindowState") {
+                    return Ok(Value::str(self.form.window_state));
+                }
                 if own
                     && (prop.eq_ignore_ascii_case("Width") || prop.eq_ignore_ascii_case("Height"))
                 {
@@ -975,27 +1326,50 @@ impl script::ScriptHost for FormHost<'_> {
                     .map(expr_to_value)
                     .unwrap_or_default())
             }
+            HostKind::Theme => {
+                if prop.eq_ignore_ascii_case("Name") {
+                    return Ok(Value::str(&obj.name));
+                }
+                let v = theme_is_menu(&obj.name)
+                    .then(|| {
+                        self.form
+                            .menu_props
+                            .as_deref()
+                            .and_then(|l| get_path(l, prop))
+                    })
+                    .flatten();
+                Ok(v.map_or(Value::Nil, |v| match v.trim().parse::<i64>() {
+                    Ok(n) => Value::Int(n),
+                    Err(_) => Value::Str(v),
+                }))
+            }
         }
     }
 
     fn set(&mut self, obj: &HostRef, prop: &str, value: &Value) -> Result<(), String> {
         match obj.kind {
-            HostKind::Element => {
-                let k = self
-                    .form
-                    .local_index(&obj.name)
-                    .ok_or_else(|| format!("Objekt „{}“ fehlt", obj.name))?;
-                self.set_element(k, prop, value)
-            }
+            HostKind::Element => match self.form.local_index(&obj.name) {
+                Some(k) => self.set_element(k, prop, value),
+                None => self.set_element_elsewhere(&obj.name.clone(), prop, value),
+            },
             HostKind::Provider => self.set_provider(&obj.name, prop, value),
             HostKind::Resource => self.resource_set(&obj.name, prop, value),
             HostKind::Form if prop.eq_ignore_ascii_case("Docked") => {
                 let m = if value.to_bool()? { "Dock" } else { "Undock" };
                 self.call(obj, m, &[]).map(|_| ())
             }
-            HostKind::Form | HostKind::Action => {
-                // übrige Formulareigenschaften (`Restriction`, `RegisterInMenu` …):
-                // protokollieren und ignorieren
+            HostKind::Theme if theme_is_menu(&obj.name) => {
+                // BUG-128: Menüstil (`CornerRadius.Value`, `Borders.All` …); wirkt beim
+                // nächsten Öffnen eines Menüs (Stil wird je Öffnen aufgelöst)
+                let text = value.to_text();
+                let list = self.form.menu_props.get_or_insert_with(Vec::new);
+                set_path(list, prop, &text);
+                self.note(format!("Theme:{}.Set('{prop}', {text})", obj.name));
+                Ok(())
+            }
+            HostKind::Form => self.set_form(&obj.name.clone(), prop, value),
+            HostKind::Action | HostKind::Theme => {
+                // übrige Eigenschaften: protokollieren und ignorieren
                 self.note(format!(
                     "{}.Set('{prop}', {}) ignoriert",
                     obj.name,
@@ -1044,6 +1418,15 @@ impl script::ScriptHost for FormHost<'_> {
                 self.form.execute_action(&obj.name);
                 Ok(Value::Nil)
             }
+            (HostKind::Form, "dock" | "undock") if self.form.actions.is_some() => {
+                // BUG-137: mit Player führt er das Ab-/Andocken aus (eigenes Fenster, Größe des
+                // Hauptfensters, auch für Formulare anderer Fenster)
+                let method = if m == "dock" { "Dock" } else { "Undock" };
+                self.form.shared.note_form_call(&obj.name, method);
+                self.note(format!("{}.{method} (an den Player)", obj.name));
+                self.dirty = true;
+                Ok(Value::Nil)
+            }
             (HostKind::Form, "dock" | "undock") => {
                 // eingebettete Formulare dieses Formulars (§7.12); das Formular selbst kennt
                 // seinen Dock-Bereich nicht [UNBESTÄTIGT, Rückfrage 83]
@@ -1086,6 +1469,7 @@ impl script::ScriptHost for FormHost<'_> {
                     Expression::parse(expression.trim())
                         .map_err(|e| format!("Ausdruck „{expression}“: {e}"))?,
                 ),
+                text_format: None,
             };
             b.apply(v)
         };

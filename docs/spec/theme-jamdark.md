@@ -2,7 +2,7 @@
 
 **Stand:** 2026-12-25 · Spec-Team · Entwurf
 
-**Änderungen:** v0.6: Spaltenköpfe mit mehr Innenabstand: 10 px höher als in v0.4, Text 8 px vom linken und rechten Rand (§5 Nr. 3, Wunsch W-5 aus der Prüfliste 0.14.2). v0.5: Spaltenköpfe der Bibliothek 5 px höher (§5 Nr. 3, Wunsch W-4 aus der Prüfliste 0.14.1). v0.4: Bildlaufleisten (§5 Nr. 7, BUG-097). v0.3: Spektrumanzeige (`SpectrumDisplay`) zwischen Informationsblock und Pegelanzeige (BUG-094, Entscheidung Spec-Team, §5.1). v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
+**Änderungen:** v0.7: Aufnahmeanzeige „recording“ (§5 Nr. 1, Wunsch W-8). v0.6: Spaltenköpfe mit mehr Innenabstand: 10 px höher als in v0.4, Text 8 px vom linken und rechten Rand (§5 Nr. 3, Wunsch W-5 aus der Prüfliste 0.14.2). v0.5: Spaltenköpfe der Bibliothek 5 px höher (§5 Nr. 3, Wunsch W-4 aus der Prüfliste 0.14.1). v0.4: Bildlaufleisten (§5 Nr. 7, BUG-097). v0.3: Spektrumanzeige (`SpectrumDisplay`) zwischen Informationsblock und Pegelanzeige (BUG-094, Entscheidung Spec-Team, §5.1). v0.2: Wünsche des Projektinhabers vom 2026-12-25 – mehr Titelinformationen neben dem Cover, Pegelanzeige rechts neben der Dateiinfo (§5.1).
 
 ## Quellen
 - Wunsch und Entscheidungen des Projektinhabers vom 2026-12-25:
@@ -84,6 +84,13 @@ nur das Schema tauschen.
      Export erhalten. Der Informationsblock wird um ihre Breite schmaler.
    - Zeitleiste über die volle Breite, Zeit links („0:00 / 3:45“), Klick wechselt zur Restzeit.
    - Transportknöpfe mittig, Lautstärke rechts.
+   - **Aufnahmeanzeige (v0.7, W-8):** In der Zeile der Transportknöpfe, unter der Zeitanzeige und
+     linksbündig mit ihr, steht der Text „recording“ (nicht übersetzt, Kleinbuchstaben, 11 px,
+     Farbe Rot `#E04040` [Vorschlag]), nur solange eine Aufnahme läuft (Sichtbarkeit an
+     `acPlayerRadioCapture.State`). Er blinkt langsam: 1 s sichtbar, 1 s unsichtbar [Vorschlag],
+     umgesetzt mit Skin-Mitteln (z. B. Zähler/Zeitgeber-Provider), damit es auch im Export/ACS5
+     funktioniert. Nimmt keinen Platz weg, den die Knöpfe brauchen; bei sehr schmalem Fenster darf
+     er ausgeblendet werden.
    - Rechts oben Fensterknöpfe (Menü, Minimieren, Maximieren, Schließen).
    - Rechte Leiste: Equalizer, Zufall, Wiederholen, Bibliothek, Playlist ein/aus.
 2. **Playlist-Bereich (`PlaylistFrame`):**

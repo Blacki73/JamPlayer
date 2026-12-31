@@ -1058,7 +1058,10 @@ pub fn skin_with_forms_qfi(qfi: &str) -> Skin {
                     .attr("name", "MusicLibraryFrame")
                     .child(
                         Element::new("properties")
-                            .child(prop("InitialSize", &format!("{mw},{mh}"))),
+                            .child(prop("InitialSize", &format!("{mw},{mh}")))
+                            // BUG-125: Bibliotheksfenster beim ersten Start zu (sonst nach
+                            // `InitialVisible` offen); die Tests öffnen es selbst
+                            .child(prop("InitialVisible", "False")),
                     ),
             );
             let schema = Element::new("skin")
@@ -1356,7 +1359,7 @@ pub fn acs5_forms_embedded_ml_as(form: &str) -> Vec<u8> {
             r.data = write_sxml(&root).unwrap();
             r.name = form.to_owned();
         }
-        if r.kind == ResourceKind::Layout && r.name == "Schema" && form != "MusicLibraryFrame" {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
             let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
             let mut root = doc.roots.remove(0);
             let f = root
@@ -1366,10 +1369,105 @@ pub fn acs5_forms_embedded_ml_as(form: &str) -> Vec<u8> {
                 .flat_map(|c| c.children.iter_mut())
                 .find(|c| c.get_attr("name") == Some("MusicLibraryFrame"))
                 .expect("Formular im Schema");
-            f.attributes = vec![
-                ("name".into(), form.to_owned()),
-                ("master".into(), "AIMPMainForm".into()),
+            if form != "MusicLibraryFrame" {
+                f.attributes = vec![
+                    ("name".into(), form.to_owned()),
+                    ("master".into(), "AIMPMainForm".into()),
+                ];
+            }
+            // BUG-125: eingebettet beim Start sichtbar (wie M5, ohne `InitialVisible`)
+            for p in f.children.iter_mut().filter(|c| c.name == "properties") {
+                p.children
+                    .retain(|c| c.get_attr("name") != Some("InitialVisible"));
+            }
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// BUG-119: Suchfeld des Baums (`MLGroupingTree.QuickSearch`) in der Fußleiste der
+/// Bibliothek in [`acs5_three_searches`].
+pub const ML_TREE_SEARCH: (i32, i32, i32, i32) = (162, 182, 58, 16);
+/// BUG-119: Suchfeld der Playlist (`Playlist.QuickSearch`) in der Fußleiste der Bibliothek.
+pub const ML_PL_SEARCH: (i32, i32, i32, i32) = (222, 182, 58, 16);
+/// BUG-119: Knopf zum Leeren der Tabellensuche (`MLSearch.Cancel`, sichtbar nach
+/// `MLSearch.Text`).
+pub const ML_SEARCH_CANCEL: (i32, i32, i32, i32) = (282, 182, 14, 16);
+
+/// BUG-119 (`skin-library.md` §3e, M5-Bauart): wie [`acs5_forms_embedded_ml_as`]`("ml")`,
+/// in der Fußleiste der Bibliothek drei Suchfelder: [`ML_SEARCH`] (Tabelle, ohne Bindung wie
+/// ältere Skins), [`ML_TREE_SEARCH`] (`MLGroupingTree.QuickSearch`) und [`ML_PL_SEARCH`]
+/// (`Playlist.QuickSearch`), dazu [`ML_SEARCH_CANCEL`] (`MLSearch.Cancel`, Sichtbarkeit
+/// `MLSearch.Text`).
+pub fn acs5_three_searches() -> Vec<u8> {
+    let data = acs5_forms_embedded_ml_as("ml");
+    let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
+    let foot_y = ML_SIZE.1 as i32 - 20;
+    let in_bar = |r: (i32, i32, i32, i32)| (r.0, r.1 - foot_y, r.2, r.3);
+    let font = || {
+        Element::new("property")
+            .attr("name", "Font")
+            .child(prop("Name", "Tahoma"))
+            .child(prop("Height", "-9"))
+            .child(prop("Color", "-1"))
+    };
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "ml" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let fields = [
+                control_at(
+                    "SearchEdit",
+                    "MLTreeSearch",
+                    in_bar(ML_TREE_SEARCH),
+                    vec![font()],
+                    Some(("MLGroupingTree", "QuickSearch")),
+                ),
+                control_at(
+                    "SearchEdit",
+                    "MLPlSearch",
+                    in_bar(ML_PL_SEARCH),
+                    vec![font()],
+                    Some(("Playlist", "QuickSearch")),
+                ),
             ];
+            for f in fields {
+                assert!(add_control(&mut root, "MLFoot", f));
+            }
+            let (cx, cy, cw, ch) = in_bar(ML_SEARCH_CANCEL);
+            let cancel = Element::new("control")
+                .attr("class", "Button")
+                .attr("name", "MLSearchX")
+                .child(
+                    Element::new("properties")
+                        .child(
+                            Element::new("property")
+                                .attr("name", "PlaceInfo")
+                                .attr("anchors", "1,1,0,0")
+                                .attr("margins", format!("{cx},{cy},0,0"))
+                                .attr("Size", format!("{cw},{ch}")),
+                        )
+                        .child(prop("Skin", "Play"))
+                        .child(prop("FramesPerState", "4"))
+                        .child(
+                            Element::new("property")
+                                .attr("name", "Bindings")
+                                .child(
+                                    Element::new("link")
+                                        .attr("Source", "MLSearch")
+                                        .attr("SourcePin", "Cancel")
+                                        .attr("TargetPin", "Action"),
+                                )
+                                .child(
+                                    Element::new("link")
+                                        .attr("Source", "MLSearch")
+                                        .attr("SourcePin", "Text")
+                                        .attr("TargetPin", "Visibility"),
+                                ),
+                        ),
+                );
+            assert!(add_control(&mut root, "MLFoot", cancel));
             r.data = write_sxml(&root).unwrap();
         }
     }
@@ -1692,6 +1790,562 @@ pub fn acs5_m5_variant(v: M5Variant) -> Vec<u8> {
     write_acs5(&s, &[7u8; 16]).unwrap().data
 }
 
+/// BUG-115: Größe des eigenen Fensters `opt` in [`acs5_skin_window`].
+pub const SKINWIN_SIZE: (u32, u32) = (120, 80);
+/// BUG-115: Grundfarbe des eigenen Fensters `opt`.
+pub const SKINWIN_BG: [u8; 4] = px(140, 30, 160);
+/// BUG-115: Schließen-Knopf (`opt.Visible`) im Fenster `opt`.
+pub const SKINWIN_CLOSE: (i32, i32, i32, i32) = (100, 4, 16, 16);
+
+/// BUG-117: Fläche des Symbols (Zeichen des privaten Bereichs, Schrift fehlt) im Fenster `opt`.
+pub const SKINWIN_ICON: (i32, i32, i32, i32) = (4, 24, 40, 40);
+/// BUG-117: schwarze Fläche mit `BlendingModeOpacity` = 10 (ohne `BlendingMode`, v0.28) im
+/// Fenster `opt`.
+pub const SKINWIN_FAINT: (i32, i32, i32, i32) = (60, 30, 30, 30);
+
+/// BUG-115/116/117 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“ v0.8,
+/// `skin-text.md` v0.25): wie [`acs5_forms`], dazu das eigene Formular `opt`
+/// (`master="AIMPMainForm"`, eigene Layoutdatei, „Skin Settings“ im Fenstermenü, ohne
+/// `InitialVisible`) mit Schließen-Knopf [`SKINWIN_CLOSE`]. Seine Größe [`SKINWIN_SIZE`] kommt
+/// nur aus der Textur [`SKINWIN_BG`]; ein `LayoutScrollView` darin (`LayoutContainer31` ›
+/// Ansicht) hat drei Blöcke von je [`SKINWIN_BLOCK_H`] mit Radioknöpfen ([`SKINWIN_RADIOS`],
+/// BUG-118), deren Höhe nicht mitzählt. Dazu ein `TextDisplay` mit einem Zeichen des privaten
+/// Bereichs in einer fehlenden Symbolschrift ([`SKINWIN_ICON`]), eine schwarze Fläche mit
+/// Deckkraft 10 ([`SKINWIN_FAINT`]), Marken für `ThemeController.Position` 1/2
+/// ([`SKINWIN_MARKS`]) und der Farbschema-Knopf [`SKINWIN_THEME`].
+pub fn acs5_skin_window() -> Vec<u8> {
+    let mut s = skin_with_forms();
+    let (w, h) = SKINWIN_SIZE;
+    let (fx, fy, fw, fh) = SKINWIN_FAINT;
+    // BUG-118 (wie M5): `LayoutContainer31` › `LayoutScrollView` › drei Blöcke
+    // (`LayoutContainer17` …, `laTop` 0,60) › `Panel` › Radioknopf und Beschriftung
+    let mut view = item(
+        "LayoutScrollView",
+        "OptScroll",
+        vec![prop("Alignment", "laClient")],
+    );
+    let mut blocks = Element::new("items");
+    for (name, v) in SKINWIN_RADIOS {
+        blocks.children.push(radio_block(name, v));
+    }
+    view.children.push(blocks);
+    let mut c31 = item(
+        "LayoutContainer",
+        "LayoutContainer31",
+        vec![prop("Alignment", "laClient")],
+    );
+    c31.children.push(Element::new("items").child(view));
+    let mut opt = simple_form_items(
+        "opt",
+        "OptBg",
+        vec![
+            bound_at(
+                "Button",
+                "OptClose",
+                SKINWIN_CLOSE,
+                vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+                ("opt", "Visible", "Action"),
+            ),
+            bound_at(
+                "TextDisplay",
+                "OptIcon",
+                SKINWIN_ICON,
+                vec![
+                    prop("Template", "\u{E700}"),
+                    Element::new("property")
+                        .attr("name", "Font")
+                        .child(prop("Name", "FluentSystemIcons-Filled"))
+                        .child(prop("Height", "-36"))
+                        .child(prop("Color", "-16777216")),
+                ],
+                ("opt", "Visible", "Visibility"),
+            ),
+            Element::new("control")
+                .attr("class", "Panel")
+                .attr("name", "OptFaint")
+                .child(
+                    Element::new("properties")
+                        .child(
+                            Element::new("property")
+                                .attr("name", "PlaceInfo")
+                                .attr("anchors", "1,1,0,0")
+                                .attr("margins", format!("{fx},{fy},0,0"))
+                                .attr("Size", format!("{fw},{fh}")),
+                        )
+                        .child(
+                            Element::new("property")
+                                .attr("name", "Color")
+                                .child(prop("Value", "4278190080")),
+                        )
+                        .child(prop("BlendingModeOpacity", "10")),
+                ),
+            mark_panel("OptMark1", SKINWIN_MARKS[0], "Value = 1"),
+            mark_panel("OptMark2", SKINWIN_MARKS[1], "Value = 2"),
+            bound_at(
+                "Button",
+                "OptTheme",
+                SKINWIN_THEME,
+                vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+                ("ThemeSwitcherMenu", "ContextMenu", "ContextMenu"),
+            ),
+        ],
+        vec![c31],
+    );
+    s.resources.push(opt.remove(0));
+    s.resources
+        .push(image("OptBg", w, h, 1, |_, _, _| SKINWIN_BG));
+    let (lw, lh) = (50u32, SKINWIN_BLOCK_H as u32);
+    let b = SKINWIN_LINE as u32;
+    s.resources
+        .push(image("OptLine", lw, lh, 1, move |_, x, y| {
+            if x < b || y < b || x >= lw - b || y >= lh - b {
+                SKINWIN_LINE_COLOR
+            } else {
+                [0; 4]
+            }
+        }));
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let forms = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "forms")
+                .expect("forms im Schema");
+            forms.children.push(
+                Element::new("form")
+                    .attr("name", "opt")
+                    .attr("master", "AIMPMainForm")
+                    .child(
+                        Element::new("properties")
+                            .child(prop("DisplayName", "Skin Settings"))
+                            .child(prop("RegisterInMenu", "True")),
+                    ),
+            );
+            root.children.push(theme_providers());
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// BUG-118: Radioknöpfe im ScrollView von `opt`: Block (Name, Wert an
+/// `ThemeController.Position`), je 60 hoch untereinander.
+pub const SKINWIN_RADIOS: [(&str, i64); 3] = [
+    ("LayoutContainer17", 1),
+    ("LayoutContainer33", 0),
+    ("LayoutContainer28", 2),
+];
+/// BUG-118: Radioknopf eines Blocks (relativ zum Block; `anchors` 0,0,1,1 wie M5).
+pub const SKINWIN_RADIO: (i32, i32, i32, i32) = (17, 4, 26, 26);
+/// BUG-118: Breite des Rahmens „…line“ über jedem Block (deckend; innen durchsichtig).
+pub const SKINWIN_LINE: i32 = 6;
+/// BUG-118: Farbe des Rahmens.
+pub const SKINWIN_LINE_COLOR: [u8; 4] = px(200, 200, 200);
+/// BUG-118: Höhe eines Blocks.
+pub const SKINWIN_BLOCK_H: i32 = 60;
+/// BUG-118: Marke für `ThemeController.Position` = 1 bzw. 2 im Fenster `opt`.
+pub const SKINWIN_MARKS: [(i32, i32, i32, i32); 2] = [(60, 66, 10, 10), (74, 66, 10, 10)];
+/// BUG-118: Farben der Marken.
+pub const SKINWIN_MARK_COLORS: [[u8; 4]; 2] = [px(230, 40, 40), px(40, 230, 40)];
+/// BUG-118: Farbschema-Knopf (`ThemeSwitcherMenu.ContextMenu`) im Fenster `opt`.
+pub const SKINWIN_THEME: (i32, i32, i32, i32) = (80, 4, 16, 16);
+
+/// BUG-118: Block `name` (`laTop`, [`SKINWIN_BLOCK_H`] hoch) mit `Panel` (50 breit) ›
+/// Radioknopf [`SKINWIN_RADIO`] (`Accessibility` `Value <> v`, `Action` `v`, `State`
+/// `Value = v` an `ThemeController.Position`) und Beschriftung (`Button` mit `Caption`, nur
+/// `Accessibility`), ohne Überlappung.
+fn radio_block(name: &str, v: i64) -> Element {
+    let (rx, ry, rw, rh) = SKINWIN_RADIO;
+    let (pw, ph) = (50, SKINWIN_BLOCK_H);
+    let bind = |pin: &str, expr: String| {
+        Element::new("link")
+            .attr("Source", "ThemeController")
+            .attr("SourcePin", "Position")
+            .attr("TargetPin", pin)
+            .attr("Expression", expr)
+    };
+    let place = |anchors: &str, margins: String, size: String| {
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", anchors)
+            .attr("margins", margins)
+            .attr("Size", size)
+    };
+    let mut radio_bind = Element::new("property").attr("name", "Bindings");
+    radio_bind.children = vec![
+        bind("Accessibility", format!("Value <> {v}")),
+        bind("Action", v.to_string()),
+        bind("State", format!("Value = {v}")),
+    ];
+    let radio = Element::new("control")
+        .attr("class", "Button")
+        .attr("name", format!("{name}Radio"))
+        .child(
+            Element::new("properties")
+                .child(place(
+                    "0,0,1,1",
+                    format!("{rx},{ry},{},{}", pw - rx - rw, ph - ry - rh),
+                    format!("{rw},{rh}"),
+                ))
+                .child(prop("Skin", "Play"))
+                .child(prop("FramesPerState", "4"))
+                .child(radio_bind),
+        );
+    let mut label_bind = Element::new("property").attr("name", "Bindings");
+    label_bind.children = vec![bind("Accessibility", format!("Value <> {v}"))];
+    let label = Element::new("control")
+        .attr("class", "Button")
+        .attr("name", format!("{name}Label"))
+        .child(
+            Element::new("properties")
+                .child(place("1,1,0,0", "2,36,0,0".into(), "40,16".into()))
+                .child(prop("Caption", name))
+                .child(label_bind),
+        );
+    let panel = Element::new("control")
+        .attr("class", "Panel")
+        .attr("name", format!("{name}Panel"))
+        .child(Element::new("properties").child(place(
+            "1,1,0,0",
+            "0,0,0,0".into(),
+            format!("{pw},{ph}"),
+        )))
+        .child(Element::new("controls").child(radio).child(label));
+    let mut block = item(
+        "LayoutContainer",
+        name,
+        vec![
+            prop("Alignment", "laTop"),
+            prop("SizeMinimal", &format!("0,{ph}")),
+        ],
+    );
+    // BUG-118 (wie M5 „…line“): späteres, gleich großes Geschwister-Panel mit Rahmenbild
+    // (innen durchsichtig), `HitTestMode="2" HitTestMask="0"`
+    let line = Element::new("control")
+        .attr("class", "Panel")
+        .attr("name", format!("{name}line"))
+        .child(
+            Element::new("properties")
+                .child(place("1,1,0,0", "0,0,0,0".into(), format!("{pw},{ph}")))
+                .child(
+                    Element::new("property")
+                        .attr("name", "Skin")
+                        .attr("value", "OptLine")
+                        .attr("HitTestMask", "0")
+                        .attr("HitTestMode", "2"),
+                ),
+        );
+    block
+        .children
+        .push(Element::new("controls").child(panel).child(line));
+    block
+}
+
+/// BUG-118: Marke `name` bei `r`, sichtbar nach `ThemeController.Position` (`expr`).
+fn mark_panel(name: &str, r: (i32, i32, i32, i32), expr: &str) -> Element {
+    let k = if name.ends_with('1') { 0 } else { 1 };
+    let c = SKINWIN_MARK_COLORS[k];
+    let argb = 0xFF00_0000u32 | u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0]);
+    let (x, y, w, h) = r;
+    Element::new("control")
+        .attr("class", "Panel")
+        .attr("name", name)
+        .child(
+            Element::new("properties")
+                .child(
+                    Element::new("property")
+                        .attr("name", "PlaceInfo")
+                        .attr("anchors", "1,1,0,0")
+                        .attr("margins", format!("{x},{y},0,0"))
+                        .attr("Size", format!("{w},{h}")),
+                )
+                .child(
+                    Element::new("property")
+                        .attr("name", "Color")
+                        .child(prop("Value", &argb.to_string())),
+                )
+                .child(
+                    Element::new("property").attr("name", "Bindings").child(
+                        Element::new("link")
+                            .attr("Source", "ThemeController")
+                            .attr("SourcePin", "Position")
+                            .attr("TargetPin", "Visibility")
+                            .attr("Expression", expr),
+                    ),
+                ),
+        )
+}
+
+/// BUG-118: Provider `ThemeController` – wie vermutlich in M5 ein `ScriptableOperatorCounter`
+/// (`Module` 3) mit Binding auf `Position` (Quelle `ThemeSource`, `LogicalOperatorCounter`;
+/// Rückfrage 553) – und `ThemeSwitcherMenu` (`CustomContextMenu`: „Light“ = 1, „Dark“ = 2).
+fn theme_providers() -> Element {
+    let item_of = |name: &str, caption: &str, v: i64| {
+        let mut b = Element::new("property").attr("name", "Bindings");
+        b.children = vec![
+            Element::new("link")
+                .attr("Source", "ThemeController")
+                .attr("SourcePin", "Position")
+                .attr("TargetPin", "Action")
+                .attr("Expression", v.to_string()),
+            Element::new("link")
+                .attr("Source", "ThemeController")
+                .attr("SourcePin", "Position")
+                .attr("TargetPin", "State")
+                .attr("Expression", format!("Value = {v}")),
+        ];
+        Element::new("item").attr("name", name).child(
+            Element::new("properties")
+                .child(prop("Caption", caption))
+                .child(prop("RadioItem", "True"))
+                .child(prop("RadioGroupIndex", "0"))
+                .child(b),
+        )
+    };
+    let mut items = Element::new("items");
+    items.children = vec![
+        item_of("ItemLight", "Light", 1),
+        item_of("ItemDark", "Dark", 2),
+    ];
+    Element::new("providers")
+        .child(
+            Element::new("provider")
+                .attr("name", "ThemeSource")
+                .attr("class", "LogicalOperatorCounter")
+                .child(Element::new("properties").child(prop("Module", "3"))),
+        )
+        .child(
+            Element::new("provider")
+                .attr("name", "ThemeController")
+                .attr("class", "ScriptableOperatorCounter")
+                .child(
+                    Element::new("properties").child(prop("Module", "3")).child(
+                        Element::new("property").attr("name", "Bindings").child(
+                            Element::new("link")
+                                .attr("Source", "ThemeSource")
+                                .attr("SourcePin", "Position")
+                                .attr("TargetPin", "Position"),
+                        ),
+                    ),
+                ),
+        )
+        .child(
+            Element::new("provider")
+                .attr("name", "ThemeSwitcherMenu")
+                .attr("class", "CustomContextMenu")
+                .child(Element::new("properties"))
+                .child(items),
+        )
+}
+
+/// BUG-122: Größe des Inhalts von `VisualizationFrame` (wie M5 `VisualDisplay` 260 × 260) in
+/// [`acs5_skin_forms_more`]; dazu ringsum 13 Pixel Rand.
+pub const VISFRAME_CONTENT: (u32, u32) = (260, 260);
+
+/// BUG-121/122 (`skin-data-providers.md` v0.9/v0.10): wie [`acs5_skin_window`], dazu weitere
+/// Formulare mit eigener Layoutdatei:
+/// - `DropWheel` (`master` Hauptfenster; festes Formular, nie als eigenes Fenster),
+/// - `NoMaster` (ohne `master`; nie),
+/// - `LyricsTRY` (`master="TrayControl"`; nur bei sichtbarer Tray-Steuerung, nicht beim Start),
+/// - `VisualizationFrame` (`master` Hauptfenster, `InitialVisible` False, `RegisterInMenu`
+///   False, Rand 13 um einen Inhalt [`VISFRAME_CONTENT`]); das Cover des Hauptfensters
+///   (`MainCover`) schaltet es per Rechtsklick (`VisualizationFrame.Visible` → `ContextMenu`),
+/// - `EQ1` (`master` Hauptfenster, `DisplayName` `@Lng:16;`, `RegisterInMenu` True,
+///   `InitialVisible` False): ersetzt den Equalizer-Eintrag des Hauptmenüs.
+pub fn acs5_skin_forms_more() -> Vec<u8> {
+    let data = acs5_skin_window();
+    let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
+    let (vw, vh) = VISFRAME_CONTENT;
+    let plain = |name: &str, color: [u8; 4]| {
+        let bg = format!("{name}Bg");
+        let r = simple_form(name, &bg, vec![]);
+        (r, image(&bg, 40, 30, 1, move |_, _, _| color))
+    };
+    for (name, color) in [
+        ("DropWheel", px(10, 10, 10)),
+        ("NoMaster", px(20, 20, 20)),
+        ("LyricsTRY", px(30, 30, 30)),
+        ("EQ1", px(40, 40, 40)),
+    ] {
+        let (r, img) = plain(name, color);
+        s.resources.push(r);
+        s.resources.push(img);
+    }
+    // VisualizationFrame: laClient mit Rand 13, darin der Inhalt mit SizeMinimal 260,260
+    let mut outer = item(
+        "LayoutContainer",
+        "VisClient",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("AlignmentMargins", "13,13,13,13"),
+        ],
+    );
+    outer.children.push(Element::new("items").child(item(
+        "LayoutContainer",
+        "VisualDisplay1",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("SizeMinimal", &format!("{vw},{vh}")),
+        ],
+    )));
+    s.resources.push(Resource {
+        kind: ResourceKind::Layout,
+        name: "VisualizationFrame".into(),
+        data: write_sxml(&layout(vec![outer])).unwrap(),
+    });
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let forms = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "forms")
+                .expect("forms im Schema");
+            let form = |name: &str, master: Option<&str>, props: Vec<Element>| {
+                let mut f = Element::new("form").attr("name", name);
+                if let Some(m) = master {
+                    f = f.attr("master", m);
+                }
+                let mut p = Element::new("properties");
+                p.children = props;
+                f.child(p)
+            };
+            forms.children.extend([
+                form("DropWheel", Some("AIMPMainForm"), vec![]),
+                form("NoMaster", None, vec![]),
+                form("LyricsTRY", Some("TrayControl"), vec![]),
+                form(
+                    "VisualizationFrame",
+                    Some("AIMPMainForm"),
+                    vec![
+                        prop("InitialVisible", "False"),
+                        prop("RegisterInMenu", "False"),
+                    ],
+                ),
+                form(
+                    "EQ1",
+                    Some("AIMPMainForm"),
+                    vec![
+                        prop("DisplayName", "@Lng:16;"),
+                        prop("RegisterInMenu", "True"),
+                        prop("InitialVisible", "False"),
+                    ],
+                ),
+            ]);
+            r.data = write_sxml(&root).unwrap();
+        }
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            assert!(add_binding(
+                &mut root,
+                "MainCover",
+                Element::new("link")
+                    .attr("Source", "VisualizationFrame")
+                    .attr("SourcePin", "Visible")
+                    .attr("TargetPin", "ContextMenu"),
+            ));
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// BUG-135 (Charm „old skin“): [`skin`] mit einem Verweis `OldSkin` (`TextDisplayEx`,
+/// `[url=]old skin[/url]`, `HitTestByText` False, `OnHyperlinkClick` =
+/// `ThemeBackToOldSkinHelper`) über die ganze Breite oben; der Handler ruft
+/// `ApplySkin(target)` wie Charm `ApplySkin('Bliss 4K')`.
+pub fn acs5_old_skin_link(target: &str) -> Vec<u8> {
+    let mut s = skin();
+    let script = format!(
+        "procedure Execute(Sender, Arguments: TComponent);\nbegin\n  ApplySkin('{target}');\nend;"
+    );
+    s.resources.push(Resource {
+        kind: ResourceKind::Script,
+        name: "sBackToOldSkin".into(),
+        data: jam_skin_format::script::write_fsxml(
+            &jam_skin_format::script::source::compile(&script).unwrap(),
+        )
+        .unwrap(),
+    });
+    for r in &mut s.resources {
+        if r.kind != ResourceKind::Layout {
+            continue;
+        }
+        let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+        let mut root = doc.roots.remove(0);
+        if r.name == "Schema" {
+            let helper = Element::new("provider")
+                .attr("name", "ThemeBackToOldSkinHelper")
+                .attr("class", "ScriptableEventHandler")
+                .child(Element::new("properties").child(prop("Script", "sBackToOldSkin")));
+            match root.children.iter_mut().find(|c| c.name == "providers") {
+                Some(p) => p.children.push(helper),
+                None => root.children.push(Element::new("providers").child(helper)),
+            }
+        } else if r.name == "AIMPMainForm" {
+            let link = Element::new("control")
+                .attr("class", "TextDisplayEx")
+                .attr("name", "OldSkin")
+                .child(
+                    Element::new("properties")
+                        .child(
+                            Element::new("property")
+                                .attr("name", "PlaceInfo")
+                                .attr("anchors", "1,1,1,0")
+                                .attr("margins", "0,0,0,0")
+                                .attr("Size", "100,12"),
+                        )
+                        .child(prop("Template", "Back to the [url=]old skin[/url]."))
+                        .child(prop("HitTestByText", "False"))
+                        .child(prop("OnHyperlinkClick", "ThemeBackToOldSkinHelper"))
+                        .child(prop("ZOrder", "1000")),
+                );
+            match root.children.iter_mut().find(|c| c.name == "controls") {
+                Some(c) => c.children.push(link),
+                None => root.children.push(Element::new("controls").child(link)),
+            }
+        } else {
+            continue;
+        }
+        r.data = write_sxml(&root).unwrap();
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// Verknüpfung `link` an die `Bindings` des Steuerelements `name` anhängen; `true`, wenn es
+/// gefunden wurde.
+fn add_binding(e: &mut Element, name: &str, link: Element) -> bool {
+    if e.name == "control" && e.get_attr("name") == Some(name) {
+        let props = match e.children.iter_mut().find(|c| c.name == "properties") {
+            Some(p) => p,
+            None => {
+                e.children.push(Element::new("properties"));
+                e.children.last_mut().unwrap()
+            }
+        };
+        match props
+            .children
+            .iter_mut()
+            .find(|c| c.get_attr("name") == Some("Bindings"))
+        {
+            Some(b) => b.children.push(link),
+            None => props.children.push(
+                Element::new("property")
+                    .attr("name", "Bindings")
+                    .child(link),
+            ),
+        }
+        return true;
+    }
+    e.children
+        .iter_mut()
+        .any(|c| add_binding(c, name, link.clone()))
+}
+
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).
 pub fn acs5_forms_qfi_playing() -> Vec<u8> {
     write_acs5(&skin_with_forms_qfi("prvPlayingFileInfo"), &[7u8; 16])
@@ -1769,7 +2423,10 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -
         "Site",
         vec![
             prop("Alignment", "laClient"),
-            prop("SizeMinimal", if u6 { "120,0" } else { "120,40" }),
+            // BUG-125: das `SizeMinimal` des Dock-Bereichs zählt jetzt zur Mindestgröße; 120,8
+            // (Höhe der Playlist `PL`) hält die bisherige Anfangsgröße [`SIZE`] (vorher 120,40,
+            // das nicht mitzählte)
+            prop("SizeMinimal", if u6 { "120,0" } else { "120,8" }),
             Element::new("property")
                 .attr("name", "AllowedForms")
                 .attr("value", "PlaylistFrame")
@@ -1790,7 +2447,13 @@ fn skin_variant_eq(max: Option<&str>, fixed: Option<&str>, eq: bool, u6: bool) -
         .child(Element::new("form").attr("name", "AIMPMainForm"))
         .child(Element::new("form").attr("name", "PlaylistFrame"));
     if eq {
-        forms = forms.child(Element::new("form").attr("name", "EqualizerFrame"));
+        // BUG-143: ohne `InitialVisible` wäre es beim ersten Start offen; die U5-Tests öffnen
+        // es per Knopf
+        forms = forms.child(
+            Element::new("form")
+                .attr("name", "EqualizerFrame")
+                .child(Element::new("properties").child(prop("InitialVisible", "False"))),
+        );
     }
     let schema = Element::new("skin")
         .child(Element::new("properties").child(menu_group()))
@@ -2450,8 +3113,18 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
                         .child(prop("InitialSize", &format!("{FRAMES_INITIAL_W},{full}"))),
                 ),
             )
-            .child(Element::new("form").attr("name", "PlaylistFrame"))
-            .child(Element::new("form").attr("name", "MusicLibraryFrame")),
+            // BUG-125 (Antwort 560): wie Messa/Deep Dark mit `InitialVisible` = False – der
+            // kompakte Start kommt daher, nicht vom Format
+            .child(
+                Element::new("form")
+                    .attr("name", "PlaylistFrame")
+                    .child(Element::new("properties").child(prop("InitialVisible", "False"))),
+            )
+            .child(
+                Element::new("form")
+                    .attr("name", "MusicLibraryFrame")
+                    .child(Element::new("properties").child(prop("InitialVisible", "False"))),
+            ),
     );
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for (name, doc) in [
@@ -2482,6 +3155,305 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
     let arc = archive(&toc, &area);
     let info = info_block("Klappen", "Test", "", None);
     acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+}
+
+/// BUG-143: Größe des Hauptformulars von [`acs3_eq_placement`].
+pub const EQP_MAIN: (u32, u32) = (353, 475);
+/// BUG-143: Größe von `EqualizerFrame` in [`acs3_eq_placement`].
+pub const EQP_EQ: (u32, u32) = (282, 144);
+/// BUG-145: Höhe des Kopfs (`MainTop`) in [`acs3_eq_placement`].
+pub const EQP_TOP_H: u32 = 168;
+/// BUG-145: `SizeMinimal`-Höhe des Dock-Bereichs `PlaylistFrameSite` (zählt nicht).
+pub const EQP_SITE_MIN_H: u32 = 333;
+/// BUG-145: Mindesthöhe des eingebetteten `PlaylistFrame`.
+pub const EQP_PL_MIN_H: u32 = 307;
+/// BUG-143: `margins` von `Placement` in [`acs3_eq_placement`] (links, oben, rechts, unten).
+pub const EQP_MARGINS: [i32; 4] = [14, 11, 14, 0];
+
+/// BUG-143 (`skin-kompatibilitaet.md` §5, K12; eigener Nachbau der genannten Struktur): ACS3
+/// Variante B mit Hauptformular ([`EQP_MAIN`]) und `EqualizerFrame` ([`EQP_EQ`],
+/// `master="AIMPMainForm"`) mit `<property name="Placement" margins="14,11,14,0" value="2"/>`.
+/// BUG-145 (Antwort 559 berichtigt): Hauptformular wie `NewSkin` ohne `InitialSize` – oben
+/// `MainTop` (laTop, 168 hoch), darunter `PlaylistFrameSite` (laClient, `SizeMinimal` 353,333,
+/// `ControlName` `PlaylistFrame`) mit eingebettetem `PlaylistFrame` (Mindestgröße 353×307):
+/// Mindestgröße 353 × (168 + 307), das `SizeMinimal` des Docks zählt nicht.
+/// `initial_visible`: Wert von `InitialVisible` am `EqualizerFrame` (`None` = fehlt).
+pub fn acs3_eq_placement(initial_visible: Option<&str>) -> Vec<u8> {
+    use crate::skin_bytes::{acs3_file, archive, info_block, legacy_img, zlib, Variant};
+    let body = |name: &str, tex: &str| {
+        layout(vec![item(
+            "LayoutContainer",
+            name,
+            vec![prop("Alignment", "laClient"), prop("Texture", tex)],
+        )])
+    };
+    let size = |(w, h): (u32, u32)| prop("InitialSize", &format!("{w},{h}"));
+    let [l, t, r, b] = EQP_MARGINS;
+    let mut eq_props = Element::new("properties").child(size(EQP_EQ)).child(
+        Element::new("property")
+            .attr("name", "Placement")
+            .attr("margins", format!("{l},{t},{r},{b}"))
+            .attr("value", "2"),
+    );
+    if let Some(v) = initial_visible {
+        eq_props = eq_props.child(prop("InitialVisible", v));
+    }
+    let schema = Element::new("skin").child(
+        Element::new("forms")
+            .child(Element::new("form").attr("name", "AIMPMainForm"))
+            .child(Element::new("form").attr("name", "PlaylistFrame"))
+            .child(
+                Element::new("form")
+                    .attr("name", "EqualizerFrame")
+                    .attr("master", "AIMPMainForm")
+                    .child(eq_props),
+            ),
+    );
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let (mw, _) = EQP_MAIN;
+    let main = layout(vec![
+        item(
+            "LayoutContainer",
+            "MainTop",
+            vec![
+                prop("Alignment", "laTop"),
+                prop("SizeMinimal", &format!("0,{EQP_TOP_H}")),
+                prop("Texture", "MainBody.img"),
+            ],
+        ),
+        item(
+            "LayoutDockSite",
+            "PlaylistFrameSite",
+            vec![
+                prop("Alignment", "laClient"),
+                prop("SizeMinimal", &format!("{mw},{EQP_SITE_MIN_H}")),
+                prop("ControlName", "PlaylistFrame"),
+            ],
+        ),
+    ]);
+    let playlist = layout(vec![item(
+        "LayoutContainer",
+        "PLBody",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("SizeMinimal", &format!("{mw},{EQP_PL_MIN_H}")),
+            prop("Texture", "EqBody.img"),
+        ],
+    )]);
+    for (name, doc) in [
+        ("Schema", schema),
+        ("AIMPMainForm", main),
+        ("PlaylistFrame", playlist),
+        ("EqualizerFrame", body("EqBody", "EqBody.img")),
+    ] {
+        entries.push((
+            format!("{name}.xml"),
+            jam_skin_format::xml::write_bxml(&doc).unwrap(),
+        ));
+    }
+    for (name, c) in [("MainBody", px(40, 40, 70)), ("EqBody", px(0, 120, 0))] {
+        let pixels: Vec<u8> = (0..40 * 40).flat_map(|_| c).collect();
+        let data = legacy_img(
+            b"ASEIMG32",
+            40,
+            40,
+            1,
+            0,
+            [0; 4],
+            0,
+            [0; 4],
+            1,
+            &pixels,
+            &[1],
+        );
+        entries.push((format!("{name}.img"), data));
+    }
+    let mut area = Vec::new();
+    let mut toc = Vec::new();
+    for (n, d) in &entries {
+        toc.push((n.as_str(), area.len() as u32, d.len() as u32));
+        area.extend_from_slice(d);
+    }
+    let arc = archive(&toc, &area);
+    let info = info_block("EqNebenan", "Test", "", None);
+    acs3_file(Variant::B, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+}
+
+/// BUG-125: Containerformat für [`bliss_like`] (§1 Formatgrenzen: gleiche Struktur).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlissFormat {
+    /// ACS3 Variante B (BXML-Layouts, Bilder ASEIMG32, Dock-Bereich mit `ControlName`,
+    /// `skin-migration.md` §1/§4.6)
+    Acs3B,
+    /// ACS4 (BXML-Layouts, Dock-Bereich mit `ControlName`)
+    Acs4,
+    /// ACS5 (SXML, Dock-Bereich mit `AllowedForms`, wie nach der Umwandlung)
+    Acs5,
+}
+
+/// BUG-125: erwartete Anfangsgröße von [`bliss_like`] (6 + 195 + 400 + 6; BUG-145: die 400
+/// kommen aus dem eingebetteten Formular, 412 − 2 · 6).
+pub const BLISS_SIZE: (u32, u32) = (450, 607);
+
+/// BUG-125 (`skin-kompatibilitaet.md` K2, Antwort 559, eigener Nachbau der genannten Struktur
+/// von BlissLite): `mfShadow` (laClient, `SizeMinimal` 450,26, Textur) › `mfContent` (laClient,
+/// `AlignmentMargins` 6,6,6,6) › `mfCaptionArea` (laTop, `SizeMinimal` 0,195, Textur) und der
+/// Dock-Bereich `liPlaylistPane` (laClient, `SizeMinimal` 320,400 – zählt nicht, BUG-145 –,
+/// `ContentExtends` 6,6,6,6, Playlist eingebettet, Mindestgröße 332×412); dazu `MusicLibraryFrame` als eigenes Fenster (kein Dock-Bereich).
+/// Keine Angabe `InitialVisible`: alles beim ersten Start sichtbar.
+pub fn bliss_like(format: BlissFormat) -> Vec<u8> {
+    use crate::skin_bytes::{acs3_file, archive, info_block, legacy_img, zlib, Variant};
+    let acs3 = format == BlissFormat::Acs3B;
+    let acs4 = format == BlissFormat::Acs4 || acs3;
+    let tex = |name: &str| {
+        if acs4 {
+            format!("{name}.img")
+        } else {
+            name.to_owned()
+        }
+    };
+    let mut caption = item(
+        "LayoutContainer",
+        "mfCaptionArea",
+        vec![
+            prop("Alignment", "laTop"),
+            prop("SizeMinimal", "0,195"),
+            prop("Texture", &tex("Caption")),
+        ],
+    );
+    caption.children.push(Element::new("items"));
+    let mut site_props = vec![
+        prop("Alignment", "laClient"),
+        prop("SizeMinimal", "320,400"),
+        prop("ContentExtends", "6,6,6,6"),
+    ];
+    if acs4 {
+        site_props.push(prop("ControlName", "PlaylistFrame"));
+    } else {
+        site_props.push(
+            Element::new("property")
+                .attr("name", "AllowedForms")
+                .attr("value", "PlaylistFrame")
+                .attr("default", "PlaylistFrame")
+                .child(Element::new("form").attr("name", "PlaylistFrame")),
+        );
+    }
+    let site = item("LayoutDockSite", "liPlaylistPane", site_props);
+    let mut content = item(
+        "LayoutContainer",
+        "mfContent",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("AlignmentMargins", "6,6,6,6"),
+        ],
+    );
+    content
+        .children
+        .push(Element::new("items").child(caption).child(site));
+    let mut shadow = item(
+        "LayoutContainer",
+        "mfShadow",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("SizeMinimal", "450,26"),
+            prop("Texture", &tex("Shadow")),
+        ],
+    );
+    shadow.children.push(Element::new("items").child(content));
+    let main = layout(vec![shadow]);
+    let body = |name: &str, t: &str, min: &str| {
+        layout(vec![item(
+            "LayoutContainer",
+            name,
+            vec![
+                prop("Alignment", "laClient"),
+                prop("Texture", &tex(t)),
+                prop("SizeMinimal", min),
+            ],
+        )])
+    };
+    let schema = Element::new("skin").child(
+        Element::new("forms")
+            .child(Element::new("form").attr("name", "AIMPMainForm"))
+            .child(Element::new("form").attr("name", "PlaylistFrame"))
+            .child(
+                Element::new("form")
+                    .attr("name", "MusicLibraryFrame")
+                    .child(Element::new("properties").child(prop("InitialSize", "592,412"))),
+            ),
+    );
+    let images = [
+        image("Shadow", 40, 40, 1, |_, _, _| px(20, 20, 20)),
+        image("Caption", 40, 40, 1, |_, _, _| px(60, 60, 90)),
+        image("PLBody", 40, 40, 1, |_, _, _| px(0, 0, 200)),
+        image("MLBody", 40, 40, 1, |_, _, _| px(0, 160, 0)),
+    ];
+    let docs = [
+        ("Schema", schema),
+        ("AIMPMainForm", main),
+        // BUG-145 (Antwort 559 berichtigt): Mindestgröße des eingebetteten Formulars 332×412
+        // einschließlich `ContentExtends` 6 → Dock 320×400; `SizeMinimal` des Docks zählt nicht
+        ("PlaylistFrame", body("PLBody", "PLBody", "332,412")),
+        ("MusicLibraryFrame", body("MLBody", "MLBody", "300,200")),
+    ];
+    if acs4 {
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        for (name, doc) in docs {
+            entries.push((
+                format!("{name}.xml"),
+                jam_skin_format::xml::write_bxml(&doc).unwrap(),
+            ));
+        }
+        for r in images {
+            let data = if acs3 {
+                // gleiche (einfarbige) Bilder als ASEIMG32, 40×40, ein Einzelbild
+                let c = match r.name.as_str() {
+                    "Shadow" => px(20, 20, 20),
+                    "Caption" => px(60, 60, 90),
+                    "PLBody" => px(0, 0, 200),
+                    _ => px(0, 160, 0),
+                };
+                let pixels: Vec<u8> = (0..40 * 40).flat_map(|_| c).collect();
+                legacy_img(
+                    b"ASEIMG32",
+                    40,
+                    40,
+                    1,
+                    0,
+                    [0; 4],
+                    0,
+                    [0; 4],
+                    1,
+                    &pixels,
+                    &[1],
+                )
+            } else {
+                r.data
+            };
+            entries.push((format!("{}.img", r.name), data));
+        }
+        let mut area = Vec::new();
+        let mut toc = Vec::new();
+        for (n, d) in &entries {
+            toc.push((n.as_str(), area.len() as u32, d.len() as u32));
+            area.extend_from_slice(d);
+        }
+        let arc = archive(&toc, &area);
+        let info = info_block("BlissNachbau", "Test", "", None);
+        let v = if acs3 { Variant::B } else { Variant::Acs4 };
+        acs3_file(v, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+    } else {
+        let mut s = Skin::new(None);
+        for (name, doc) in docs {
+            s.resources.push(Resource {
+                kind: ResourceKind::Layout,
+                name: name.into(),
+                data: write_sxml(&doc).unwrap(),
+            });
+        }
+        s.resources.extend(images);
+        write_acs5(&s, &[7u8; 16]).unwrap().data
+    }
 }
 
 /// R2 (BUG-056): Muster nach den Befunden des Spec-Teams zu M5 (eigener Nachbau, keine
@@ -2678,4 +3650,367 @@ pub fn skin_r2() -> Skin {
 /// [`skin_r2`] als ACS5-Datei.
 pub fn acs5_r2() -> Vec<u8> {
     write_acs5(&skin_r2(), &[7u8; 16]).unwrap().data
+}
+
+/// BUG-137 (`skin-kompatibilitaet.md` §3): Muster der Layout-Umschaltung per Skript wie Charm/M5.
+/// Hauptformular: Kopf (200×30), `ModernPane` (links, 150 breit, nur Layout 1), `ClassicBar`
+/// (unten, 40 hoch, nur Layout 2), Dock-Bereich `LibSite` mit `Lib` (300×200). Eigenes Fenster
+/// `opt` mit drei Knöpfen (`Tag` 0/1/2, `OnClick` = `ThemeClickHandler`). Zähler
+/// Der Dock-Bereich hat `ContentExtends` 9,9,9,9, die Bibliothek einen 9-px-Rahmen
+/// (`AlignmentMargins`) – abgedockt ist ihr Fenster Dock-Bereich + 18 (wie Charm).
+/// `ThemeSettingLayout` (Module 3, ohne Binding) mit Skript `Execute(var ALayout)`: Layout 1 –
+/// kein Abdocken (`Restriction`), Layout 2 – Bibliothek abgedockt und im Menü. Der Handler
+/// setzt die Position und verkleinert das Hauptfenster auf die Mindestgröße (`Width`/`Height`
+/// = 1), wenn es nicht maximiert ist.
+pub fn acs5_layout_switch() -> Vec<u8> {
+    layout_switch_skin(false, true)
+}
+
+/// BUG-142: wie [`acs5_layout_switch`], der Handler setzt aber nur die Position (kein
+/// `Width`/`Height` = 1), und das Hauptfenster beginnt mit 320×240 – kleiner als die
+/// Mindestgröße von Modern (450 breit).
+pub fn acs5_layout_switch_no_resize() -> Vec<u8> {
+    layout_switch_skin(false, false)
+}
+
+/// BUG-138 (`skin-kompatibilitaet.md` §4): wie [`acs5_layout_switch`], die Layout-Wahl aber wie
+/// M5 als `Switch` mit `Tag`, `OnClick` = `ThemeClickHandler` und Bindungen nur für
+/// `Accessibility` (`Value <> N`) und `State` (`Value = N`) an `ThemeSettingLayout.Position`.
+pub fn acs5_layout_switch_m5() -> Vec<u8> {
+    layout_switch_skin(true, true)
+}
+
+/// BUG-146: Lage der Steuerelemente der Bibliothek in [`acs5_layout_switch_lib_controls`]
+/// (im Fenster der abgedockten Bibliothek; Rahmen 9 px): Menüknopf (`PopupMenu` =
+/// `pmMainMenu`) links im Kopf.
+pub const LIBC_MENU: (i32, i32, i32, i32) = (9 + 2, 9 + 2, 16, 16);
+/// BUG-146: Schließen (`Lib.Visible` → `Action`) rechts im Kopf (Abstand von rechts 9 + 2).
+pub const LIBC_CLOSE_RIGHT: i32 = 9 + 2 + 16;
+/// BUG-146: freie Fläche im Kopf (zum Ziehen), Lage im Fenster.
+pub const LIBC_HEAD_FREE: (i32, i32) = (9 + 100, 9 + 10);
+/// BUG-146: `SearchEdit` (Tabelle) in der Fußleiste; Lage von unten (9 + 20 Fußleiste).
+pub const LIBC_SEARCH: (i32, i32, i32) = (9 + 2, 120, 16);
+/// BUG-146: Farben der Knöpfe bzw. des Kopfs (zum Wiederfinden im Bild).
+pub const LIBC_HEAD_COLOR: [u8; 4] = px(90, 40, 40);
+
+/// BUG-146: wie [`acs5_layout_switch`], die Bibliothek hat aber wie in Charm/M5 Kopf (Menüknopf,
+/// Schließen, freie Fläche zum Ziehen) und Fußleiste (`SearchEdit` der Tabelle) um die Tabelle.
+pub fn acs5_layout_switch_lib_controls() -> Vec<u8> {
+    layout_switch_skin_with(false, true, true)
+}
+
+fn layout_switch_skin(switches: bool, resize: bool) -> Vec<u8> {
+    layout_switch_skin_with(switches, resize, false)
+}
+
+fn layout_switch_skin_with(switches: bool, resize: bool, lib_controls: bool) -> Vec<u8> {
+    let initial = if resize { "500,400" } else { "320,240" };
+    let schema = r#"<skin>
+  <providers>
+    <provider name="ThemeSettingLayout" class="ScriptableOperatorCounter">
+      <properties><property name="Module" value="3"/><property name="Script" value="sLayout"/></properties>
+    </provider>
+    <provider name="ThemeClickHandler" class="ScriptableEventHandler">
+      <properties><property name="Script" value="sClick"/></properties>
+    </provider>
+  </providers>
+  <forms>
+    <form name="AIMPMainForm"><properties><property name="InitialSize" value="INITIAL"/></properties></form>
+    <form name="Lib"><properties><property name="DisplayName" value="Library"/></properties></form>
+    <form name="opt" master="AIMPMainForm">
+      <properties><property name="InitialSize" value="120,40"/><property name="DisplayName" value="Skin Settings"/></properties>
+    </form>
+  </forms>
+</skin>"#
+        .replace("INITIAL", initial);
+    let vis = |expr: &str| {
+        format!(
+            r#"<property name="Bindings"><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="Visibility" Expression="{expr}"/></property>"#
+        )
+    };
+    let main = format!(
+        r#"<layout><items>
+  <item class="LayoutContainer" name="Head"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="200,30"/></properties></item>
+  <item class="LayoutContainer" name="Nav"><properties><property name="Alignment" value="laLeft"/><property name="SizeMinimal" value="0,0"/>
+    <property name="AutoHide" value="True"/><property name="AutoHideParentSizeThreshold" value="400"/></properties></item>
+  <item class="LayoutContainer" name="CompactHost"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="0,48"/>
+    <property name="Bindings"><link Source="Nav" SourcePin="Visibility" TargetPin="Visibility" Expression="NOT Value"/></property></properties></item>
+  <item class="LayoutContainer" name="ModernPane"><properties><property name="Alignment" value="laLeft"/><property name="SizeMinimal" value="150,0"/>{}</properties></item>
+  <item class="LayoutContainer" name="ClassicBar"><properties><property name="Alignment" value="laBottom"/><property name="SizeMinimal" value="0,40"/>{}</properties></item>
+  <item class="LayoutDockSite" name="LibSite"><properties><property name="Alignment" value="laClient"/><property name="ContentExtends" value="9,9,9,9"/>
+    <property name="AllowedForms" value="Lib" default="Lib"><form name="Lib"/></property></properties></item>
+</items></layout>"#,
+        vis("Value = 1"),
+        vis("Value = 2")
+    );
+    // Bibliothek mit 9 px Rahmen um den Inhalt (angedockt durch ContentExtends verdeckt)
+    let lib_plain = r#"<layout><items>
+  <item class="LayoutContainer" name="LibFrame"><properties><property name="Alignment" value="laClient"/><property name="AlignmentMargins" value="9,9,9,9"/></properties>
+    <items><item class="LayoutContainer" name="LibBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="300,200"/></properties>
+      <controls><control link="MLTable" name="LibTable"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="10,10"/></properties></control></controls></item></items></item>
+</items></layout>"#;
+    let c = |p: [u8; 4]| {
+        let v = 0xFF00_0000u32 | u32::from(p[2]) << 16 | u32::from(p[1]) << 8 | u32::from(p[0]);
+        (v as i32).to_string()
+    };
+    let (mx, my, mw, mh) = LIBC_MENU;
+    let (sx, sw, sh) = LIBC_SEARCH;
+    let lib_controls_xml = format!(
+        r#"<layout><items>
+  <item class="LayoutContainer" name="LibFrame"><properties><property name="Alignment" value="laClient"/><property name="AlignmentMargins" value="9,9,9,9"/></properties>
+    <items>
+    <item class="LayoutContainer" name="LibHead"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="0,20"/><property name="SizeMaximal" value="0,20"/>
+      <property name="Color"><property name="Value" value="{head}"/></property></properties>
+      <controls>
+        <control class="Button" name="LibMenu"><properties><property name="PlaceInfo" anchors="1,1,0,0" margins="{m0},{m1},0,0" Size="{mw},{mh}"/>
+          <property name="Color"><property name="Value" value="{menu}"/></property><property name="PopupMenu" value="pmMainMenu"/></properties></control>
+        <control class="Button" name="LibClose"><properties><property name="PlaceInfo" anchors="0,1,1,0" margins="0,2,2,0" Size="16,16"/>
+          <property name="Color"><property name="Value" value="{close}"/></property>
+          <property name="Bindings"><link Source="Lib" SourcePin="Visible" TargetPin="Action"/></property></properties></control>
+      </controls></item>
+    <item class="LayoutContainer" name="LibFoot"><properties><property name="Alignment" value="laBottom"/><property name="SizeMinimal" value="0,20"/><property name="SizeMaximal" value="0,20"/>
+      <property name="Color"><property name="Value" value="{head}"/></property></properties>
+      <controls>
+        <control class="SearchEdit" name="LibSearch"><properties><property name="PlaceInfo" anchors="1,1,0,0" margins="{s0},2,0,0" Size="{sw},{sh}"/>
+          <property name="Font"><property name="Name" value="Tahoma"/><property name="Height" value="-9"/><property name="Color" value="-1"/></property></properties></control>
+      </controls></item>
+    <item class="LayoutContainer" name="LibBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="300,200"/></properties>
+      <controls><control link="MLTable" name="LibTable"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="10,10"/></properties></control></controls></item>
+    </items></item>
+</items></layout>"#,
+        head = c(LIBC_HEAD_COLOR),
+        menu = c(px(200, 200, 0)),
+        close = c(px(220, 0, 0)),
+        m0 = mx - 9,
+        m1 = my - 9,
+        s0 = sx - 9,
+    );
+    let lib: &str = if lib_controls {
+        &lib_controls_xml
+    } else {
+        lib_plain
+    };
+    let button = |k: i32| {
+        let (class, binds) = if switches {
+            (
+                "Switch",
+                format!(
+                    r#"<property name="Bindings"><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="Accessibility" Expression="Value &lt;&gt; {k}"/><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="State" Expression="Value = {k}"/></property>"#
+                ),
+            )
+        } else {
+            ("Button", String::new())
+        };
+        format!(
+            r#"<control class="{class}" name="B{k}"><properties>
+  <property name="PlaceInfo" anchors="1,1,0,0" margins="{x},0,0,0" Size="40,40"/>
+  <property name="Tag" value="{k}"/><property name="OnClick" value="ThemeClickHandler"/>{binds}</properties></control>"#,
+            x = k * 40
+        )
+    };
+    let opt = format!(
+        "<layout><controls>{}{}{}</controls></layout>",
+        button(0),
+        button(1),
+        button(2)
+    );
+    let click = "procedure Execute(Sender, Arguments: TComponent);
+var
+  ALayout: Integer;
+begin
+  ALayout := Sender.Get('Tag');
+  if ALayout <> FindObject('ThemeSettingLayout').Get('Position') then
+  begin
+    FindObject('ThemeSettingLayout').Set('Position', ALayout);
+    if FindObject('AIMPMainForm').Get('WindowState') = 'wsNormal' then
+    begin
+      FindObject('AIMPMainForm').Set('Height', 1);
+      FindObject('AIMPMainForm').Set('Width', 1);
+    end;
+  end;
+end;";
+    let click_no_resize = "procedure Execute(Sender, Arguments: TComponent);
+begin
+  FindObject('ThemeSettingLayout').Set('Position', Sender.Get('Tag'));
+end;";
+    let click = if resize { click } else { click_no_resize };
+    let layout = "procedure Execute(var ALayout: Integer);
+begin
+  if ALayout = 1 then
+    FindObject('LibSite').Set('Restriction', 'NoUndocking')
+  else
+    FindObject('LibSite').Set('Restriction', 'None');
+  if ALayout = 2 then
+  begin
+    FindObject('Lib').Set('RegisterInMenu', True);
+    FindObject('Lib').Undock;
+  end
+  else
+  begin
+    FindObject('Lib').Set('RegisterInMenu', False);
+    FindObject('Lib').Dock;
+  end;
+end;";
+    let mut s = Skin::new(None);
+    for (name, text) in [
+        ("Schema", schema),
+        ("AIMPMainForm", main),
+        ("Lib", lib.to_owned()),
+        ("opt", opt),
+    ] {
+        let doc = jam_skin_format::xml::read_text_xml(&text).unwrap();
+        s.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&doc.roots[0]).unwrap(),
+        });
+    }
+    for (name, src) in [("sClick", click), ("sLayout", layout)] {
+        s.resources.push(Resource {
+            kind: ResourceKind::Script,
+            name: name.into(),
+            data: jam_skin_format::script::write_fsxml(
+                &jam_skin_format::script::source::compile(src).unwrap(),
+            )
+            .unwrap(),
+        });
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// Mindestgrößen des Hauptformulars von [`acs5_layout_switch`] je Layout (Standard, Modern,
+/// Classic mit abgedockter Bibliothek).
+/// BUG-137 Nachtrag (a): wie Charm `mwNavigation`/`mwCompactNavigationHost` blendet sich `Nav`
+/// unter 400 Pixeln Breite aus, dann erscheint `CompactHost` (48 hoch) – in Standard (300) und
+/// Classic (200), nicht in Modern (450).
+pub const LAYOUT_SWITCH_MIN: [(u32, u32); 3] = [(300, 278), (450, 230), (200, 118)];
+
+/// BUG-140 (M5 Modern): Muster wie M5 – Hauptformular mit zwei Dock-Bereichen nebeneinander,
+/// `LayoutDockSite1` (Bibliothek `ml`, mit `MLTable`) und `LayoutDockSite` (`playlistframe`,
+/// Playlist `PLList` und Zähler `PLInfo`). Das Zählerskript von `ThemeSettingLayout` docht
+/// in Standard (0) die Playlist ab (eigenes Fenster) und in Modern (1) beide wieder an, mit
+/// `Restriction` `NoUndocking`; Fenster `opt` mit den Schaltern (`Switch`, `Tag`, `OnClick`).
+pub fn acs5_m5_dock_switch() -> Vec<u8> {
+    m5_dock_switch(true)
+}
+
+/// BUG-140 (Antwort 573): wie [`acs5_m5_dock_switch`], die Playlist bleibt aber in beiden
+/// Layouts in `LayoutDockSite`; das Skript ruft für das schon angedockte Formular `Dock`,
+/// `Set('Visible', True)` und `Set('RegisterInMenu', True)` wie M5.
+pub fn acs5_m5_dock_on_docked() -> Vec<u8> {
+    m5_dock_switch(false)
+}
+
+fn m5_dock_switch(undock_in_standard: bool) -> Vec<u8> {
+    let schema = r#"<skin>
+  <providers>
+    <provider name="ThemeSettingLayout" class="ScriptableOperatorCounter">
+      <properties><property name="Module" value="2"/><property name="Script" value="sLayout"/></properties>
+    </provider>
+    <provider name="ThemeClickHandler" class="ScriptableEventHandler">
+      <properties><property name="Script" value="sClick"/></properties>
+    </provider>
+  </providers>
+  <forms>
+    <form name="AIMPMainForm"><properties><property name="InitialSize" value="600,300"/></properties></form>
+    <form name="ml"/>
+    <form name="playlistframe"/>
+    <form name="opt" master="AIMPMainForm"><properties><property name="InitialSize" value="80,40"/></properties></form>
+  </forms>
+</skin>"#;
+    let main = r#"<layout><items>
+  <item class="LayoutContainer" name="Row"><properties><property name="Alignment" value="laClient"/><property name="LayoutDirection" value="ldHorizontal"/></properties>
+    <items>
+      <item class="LayoutDockSite" name="LayoutDockSite1"><properties><property name="Alignment" value="laClient"/>
+        <property name="AllowedForms" value="ml" default="ml"><form name="ml"/></property></properties></item>
+      <item class="LayoutDockSite" name="LayoutDockSite"><properties><property name="Alignment" value="laClient"/><property name="AlignmentLevel" value="1"/>
+        <property name="AllowedForms" value="playlistframe" default="playlistframe"><form name="playlistframe"/></property></properties></item>
+    </items></item>
+</items></layout>"#;
+    let ml = r#"<layout><items>
+  <item class="LayoutContainer" name="mlBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="200,200"/></properties>
+    <controls><control link="MLTable" name="mlTable"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="10,10"/></properties></control></controls></item>
+</items></layout>"#;
+    let pl = r#"<layout><items>
+  <item class="LayoutContainer" name="plBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="200,200"/></properties>
+    <controls>
+      <control link="Playlist" name="PLList"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,20" Size="10,10"/></properties></control>
+      <control class="TextDisplay" name="PLInfo"><properties><property name="PlaceInfo" anchors="1,0,1,1" margins="0,0,0,0" Size="10,20"/>
+        <property name="Bindings"><link Source="Playlist" SourcePin="ContentInfo" TargetPin="DisplayValue"/></property></properties></control>
+    </controls></item>
+</items></layout>"#;
+    let switch = |k: i32| {
+        format!(
+            r#"<control class="Switch" name="ch{k}"><properties>
+  <property name="PlaceInfo" anchors="1,1,0,0" margins="{x},0,0,0" Size="40,40"/>
+  <property name="Tag" value="{k}"/><property name="OnClick" value="ThemeClickHandler"/>
+  <property name="Bindings"><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="State" Expression="Value = {k}"/></property></properties></control>"#,
+            x = k * 40
+        )
+    };
+    let opt = format!(
+        "<layout><controls>{}{}</controls></layout>",
+        switch(0),
+        switch(1)
+    );
+    let click = "procedure Execute(Sender, Arguments: TComponent);
+begin
+  if Sender.Get('Tag') <> FindObject('ThemeSettingLayout').Get('Position') then
+    FindObject('ThemeSettingLayout').Set('Position', Sender.Get('Tag'));
+end;";
+    let layout = if undock_in_standard {
+        "procedure Execute(var ALayout: Integer);
+begin
+  if ALayout = 1 then
+  begin
+    FindObject('LayoutDockSite').Set('Restriction', 'NoUndocking');
+    FindObject('playlistframe').Dock;
+    FindObject('ml').Dock;
+  end
+  else
+  begin
+    FindObject('LayoutDockSite').Set('Restriction', 'None');
+    FindObject('playlistframe').Undock;
+  end;
+end;"
+    } else {
+        "procedure Execute(var ALayout: Integer);
+begin
+  if ALayout = 1 then
+    FindObject('LayoutDockSite').Set('Restriction', 'NoUndocking')
+  else
+    FindObject('LayoutDockSite').Set('Restriction', 'None');
+  FindObject('playlistframe').Dock;
+  FindObject('playlistframe').Set('Visible', True);
+  FindObject('playlistframe').Set('RegisterInMenu', True);
+  FindObject('ml').Dock;
+  FindObject('ml').Set('Visible', True);
+end;"
+    };
+    let mut s = Skin::new(None);
+    for (name, text) in [
+        ("Schema", schema.to_owned()),
+        ("AIMPMainForm", main.to_owned()),
+        ("ml", ml.to_owned()),
+        ("playlistframe", pl.to_owned()),
+        ("opt", opt),
+    ] {
+        let doc = jam_skin_format::xml::read_text_xml(&text).unwrap();
+        s.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&doc.roots[0]).unwrap(),
+        });
+    }
+    for (name, src) in [("sClick", click), ("sLayout", layout)] {
+        s.resources.push(Resource {
+            kind: ResourceKind::Script,
+            name: name.into(),
+            data: jam_skin_format::script::write_fsxml(
+                &jam_skin_format::script::source::compile(src).unwrap(),
+            )
+            .unwrap(),
+        });
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
 }

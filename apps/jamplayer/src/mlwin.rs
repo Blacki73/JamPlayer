@@ -24,6 +24,7 @@
 //!   Tabelle (F6b, BUG-041, Rückfrage 417). Die Tabelle ist nach
 //!   Dateipfad sortiert, Spalte „#“ ist die Titelnummer.
 
+use jam_session::state::{LibraryRangeFilter, LibraryTextFilter};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -35,6 +36,7 @@ use jam_render::window::{
 };
 use jam_render::Rect;
 use jam_skin_engine::menu::{Mark, MenuItem, MenuStack, Toggle};
+use jam_skin_engine::SearchTarget;
 use jam_skin_engine::{
     LibraryHit, LibraryView, MenuRequest, PopupMenu, TreeNode, DRAG_THRESHOLD, ML_COLUMNS,
 };
@@ -205,8 +207,10 @@ pub struct MlState {
     pub paths: Vec<PathBuf>,
     /// BUG-102: Reiter „Lesezeichen“: Nummer des Lesezeichens je Tabellenzeile
     pub bookmark_rows: Vec<usize>,
-    /// Text der Schnellsuche.
+    /// Text der Schnellsuche der Tabelle (`MLTable.QuickSearch`).
     pub search: TextEdit,
+    /// BUG-119: Text der Schnellsuche des Gruppierungsbaums (`MLGroupingTree.QuickSearch`).
+    pub tree_search: TextEdit,
     /// Gezeigter Inhalt.
     pub view: LibraryView,
     /// Anker für Umschalt+Klick.
@@ -239,6 +243,8 @@ pub struct MlState {
     filter_menu: Option<(usize, Vec<String>)>,
     /// N6: angehakte Kästchen beim zuletzt gewählten Menübefehl
     pub menu_checked: Vec<String>,
+    /// W-7: offener Dialog „Filter“ (Text- bzw. Bereichsfilter)
+    pub filter_pane: Option<crate::filterwin::FilterPane>,
 }
 
 /// N6: Sortierung und Spaltenfilter einer Ansicht.
@@ -248,6 +254,145 @@ pub struct ColumnState {
     pub sort: Option<(usize, bool)>,
     /// je Spalte die abgewählten Werte (neue Werte bleiben sichtbar)
     pub hidden: BTreeMap<usize, BTreeSet<String>>,
+    /// W-7: Textfilter je Spalte (Titel, Album, Interpret)
+    pub text: BTreeMap<usize, LibraryTextFilter>,
+    /// W-7: Bereichsfilter je Spalte (Jahr, Zuletzt gespielt)
+    pub ranges: BTreeMap<usize, LibraryRangeFilter>,
+}
+
+impl ColumnState {
+    /// Irgendein Spaltenfilter aktiv?
+    pub fn any_filter(&self) -> bool {
+        !self.filtered_columns().is_empty()
+    }
+
+    /// Spalten mit aktivem Filter (aufsteigend).
+    pub fn filtered_columns(&self) -> Vec<usize> {
+        let mut v: BTreeSet<usize> = BTreeSet::new();
+        v.extend(
+            self.hidden
+                .iter()
+                .filter(|(_, h)| !h.is_empty())
+                .map(|(c, _)| *c),
+        );
+        v.extend(
+            self.text
+                .iter()
+                .filter(|(_, f)| !f.is_empty())
+                .map(|(c, _)| *c),
+        );
+        v.extend(
+            self.ranges
+                .iter()
+                .filter(|(_, f)| !f.is_empty())
+                .map(|(c, _)| *c),
+        );
+        v.into_iter().collect()
+    }
+
+    /// Passt die Zeile `cells` zu allen Spaltenfiltern (UND zwischen den Spalten)?
+    pub fn matches(&self, cells: &[String]) -> bool {
+        let cell = |c: usize| cells.get(c).map_or("", String::as_str);
+        self.hidden
+            .iter()
+            .all(|(c, h)| cells.get(*c).is_none_or(|v| !h.contains(v)))
+            && self
+                .text
+                .iter()
+                .all(|(c, f)| f.is_empty() || text_matches(f, cell(*c)))
+            && self
+                .ranges
+                .iter()
+                .all(|(c, f)| f.is_empty() || range_matches(f, *c, cell(*c)))
+    }
+}
+
+/// W-7 (`skin-library.md` v0.3 §3c): Art des Filters einer Spalte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterKind {
+    /// kein Filterknopf (#, Dateiname, Dauer)
+    None,
+    /// Textfilter mit Vervollständigung (Titel, Album, Interpret)
+    Text,
+    /// Bereich von – bis: Jahr
+    Year,
+    /// Bereich von – bis: Datum (Zuletzt gespielt)
+    Date,
+    /// Auswahlliste (Genre, Labels/Format, Bewertungen)
+    Choice,
+}
+
+/// W-7: Filterart der Spalte `c` (Reihenfolge wie [`jam_skin_engine::ML_COLUMNS`]).
+pub fn filter_kind(c: usize) -> FilterKind {
+    match c {
+        2..=4 => FilterKind::Text,
+        6 => FilterKind::Year,
+        11 => FilterKind::Date,
+        5 | 7 | 9 | 10 => FilterKind::Choice,
+        _ => FilterKind::None,
+    }
+}
+
+/// BUG-119: Treffer der Schnellsuche des Baums (`needle` klein, leer = alle) je Eintrag: ein
+/// Eintrag bleibt, wenn seine Beschriftung den Text enthält, wenn ein Eintrag darunter ihn
+/// enthält (oberer Eintrag) oder wenn sein oberer Eintrag ihn enthält.
+fn tree_search_hits(nodes: &[(TreeNode, NodeFilter)], needle: &str) -> Vec<bool> {
+    if needle.is_empty() {
+        return vec![true; nodes.len()];
+    }
+    let own: Vec<bool> = nodes
+        .iter()
+        .map(|(n, _)| n.label.to_lowercase().contains(needle))
+        .collect();
+    let mut out = own.clone();
+    // je oberem Eintrag (Tiefe 0) samt Unterknoten
+    let mut k = 0;
+    while k < nodes.len() {
+        let mut end = k + 1;
+        while end < nodes.len() && nodes[end].0.depth > nodes[k].0.depth {
+            end += 1;
+        }
+        if own[k] {
+            out[k..end].iter_mut().for_each(|v| *v = true);
+        } else if own[k + 1..end].iter().any(|&v| v) {
+            out[k] = true;
+        }
+        k = end;
+    }
+    out
+}
+
+/// W-7: Textfilter: gleicher Wert (ohne Groß-/Kleinschreibung), enthält einen Eintrag oder
+/// leer bei „(leer)“.
+pub fn text_matches(f: &LibraryTextFilter, cell: &str) -> bool {
+    let v = cell.trim();
+    if v.is_empty() {
+        return f.empty;
+    }
+    let low = v.to_lowercase();
+    f.values.iter().any(|x| x.trim().to_lowercase() == low)
+        || f.contains.iter().any(|x| low.contains(&x.to_lowercase()))
+}
+
+/// W-7: Zahl einer Zelle für den Bereichsfilter: Jahr bzw. Datum `JJJJMMTT` (Zelle
+/// `JJJJ-MM-TT hh:mm`).
+pub fn range_value(c: usize, cell: &str) -> Option<i64> {
+    let v = cell.trim();
+    if filter_kind(c) == FilterKind::Date {
+        crate::filterwin::parse_date(v.get(..10)?)
+    } else {
+        v.parse().ok()
+    }
+}
+
+/// W-7: Bereichsfilter (Grenzen eingeschlossen, fehlende offen; leere Zellen nur mit
+/// „(leer)“).
+pub fn range_matches(f: &LibraryRangeFilter, c: usize, cell: &str) -> bool {
+    match range_value(c, cell) {
+        None => f.empty,
+        Some(_) if f.from.is_none() && f.to.is_none() => false,
+        Some(v) => f.from.is_none_or(|a| v >= a) && f.to.is_none_or(|b| v <= b),
+    }
 }
 
 /// N6: Zeile vor Filter und Sortierung.
@@ -288,6 +433,7 @@ struct BuildKey {
     letter: Option<String>,
     folders: Vec<PathBuf>,
     search: String,
+    tree_search: String,
     bookmarks: Vec<BookmarkRow>,
     columns: ColumnState,
 }
@@ -303,6 +449,7 @@ impl Default for MlState {
             letter: None,
             paths: Vec::new(),
             search: TextEdit::new("", false),
+            tree_search: TextEdit::new("", false),
             view: LibraryView::default(),
             anchor: None,
             built: None,
@@ -320,6 +467,7 @@ impl Default for MlState {
             unfiltered: Arc::new(Vec::new()),
             filter_menu: None,
             menu_checked: Vec::new(),
+            filter_pane: None,
         }
     }
 }
@@ -343,8 +491,27 @@ pub fn duration_text(ms: u64) -> String {
     }
 }
 
-/// Unix-Sekunden als `JJJJ-MM-TT hh:mm` (UTC).
+/// Unix-Sekunden als `JJJJ-MM-TT hh:mm` in Ortszeit (Antwort 549; gespeichert bleibt UTC).
 pub fn date_text(t: i64) -> String {
+    date_text_at(t, local_offset(t))
+}
+
+/// Abstand der Ortszeit zu UTC in Sekunden zum Zeitpunkt `t` (Sommerzeit je Zeitpunkt).
+pub fn local_offset(t: i64) -> i64 {
+    use chrono::Offset;
+    chrono::DateTime::from_timestamp(t, 0).map_or(0, |d| {
+        i64::from(
+            d.with_timezone(&chrono::Local)
+                .offset()
+                .fix()
+                .local_minus_utc(),
+        )
+    })
+}
+
+/// Unix-Sekunden als `JJJJ-MM-TT hh:mm` mit dem Abstand `offset` (Sekunden) zu UTC.
+pub fn date_text_at(t: i64, offset: i64) -> String {
+    let t = t + offset;
     let days = t.div_euclid(86_400);
     let secs = t.rem_euclid(86_400);
     // Tage seit 1970 → Datum (Algorithmus nach H. Hinnant, „civil_from_days“)
@@ -473,6 +640,7 @@ impl MlState {
             letter: self.letter.clone(),
             folders: folders.to_vec(),
             search: self.search.text.to_lowercase(),
+            tree_search: self.tree_search.text.to_lowercase(),
             bookmarks: bookmarks.to_vec(),
             columns: self.column_state(),
         };
@@ -577,6 +745,10 @@ impl MlState {
                     .as_ref()
                     .and_then(|l| letters.iter().position(|x| x == l));
                 v.index = letters;
+                // BUG-119: Schnellsuche des Baums – Einträge, deren Beschriftung den Text
+                // enthält, mit ihrem oberen Eintrag bzw. ihren Unterknoten; „(alle anzeigen)“
+                // bleibt
+                let tree_hits = tree_search_hits(&all[fixed..], &key.tree_search);
                 // Buchstabe gewählt: nur Einträge mit diesem Anfangsbuchstaben (Unterknoten
                 // gehören zu ihrem oberen Eintrag)
                 let mut keep = true;
@@ -587,7 +759,7 @@ impl MlState {
                             .as_ref()
                             .is_none_or(|l| index_letter(&n.label).as_ref() == Some(l));
                     }
-                    if k < fixed || keep {
+                    if k < fixed || (keep && tree_hits[k - fixed]) {
                         v.tree.push(n);
                         self.nodes.push(f);
                     }
@@ -674,11 +846,7 @@ impl MlState {
         // gleichem Schlüssel bleibt die Vorgabe-Reihenfolge)
         self.unfiltered = Arc::new(entries.iter().map(|e| e.cells.clone()).collect());
         let cs = key.columns.clone();
-        entries.retain(|e| {
-            cs.hidden
-                .iter()
-                .all(|(c, h)| e.cells.get(*c).is_none_or(|v| !h.contains(v)))
-        });
+        entries.retain(|e| cs.matches(&e.cells));
         if let Some((c, desc)) = cs.sort {
             entries.sort_by(|a, b| {
                 let o = a.keys.get(c).cmp(&b.keys.get(c));
@@ -691,12 +859,7 @@ impl MlState {
         }
         v.sort = cs.sort;
         v.widths = self.view_widths();
-        v.filtered = cs
-            .hidden
-            .iter()
-            .filter(|(_, h)| !h.is_empty())
-            .map(|(c, _)| *c)
-            .collect();
+        v.filtered = cs.filtered_columns();
         let mut rows = Vec::with_capacity(entries.len());
         let mut paths = Vec::with_capacity(entries.len());
         let mut marks = Vec::new();
@@ -813,6 +976,28 @@ impl MlState {
             st.hidden.remove(&c);
         } else {
             st.hidden.insert(c, hidden);
+        }
+        self.view.scroll = 0;
+    }
+
+    /// W-7: Textfilter der Spalte `c` übernehmen (leer = „alle“).
+    pub fn set_text_filter(&mut self, c: usize, f: LibraryTextFilter) {
+        let st = self.column_state_mut();
+        if f.is_empty() {
+            st.text.remove(&c);
+        } else {
+            st.text.insert(c, f);
+        }
+        self.view.scroll = 0;
+    }
+
+    /// W-7: Bereichsfilter der Spalte `c` übernehmen (leer = „alle“).
+    pub fn set_range_filter(&mut self, c: usize, f: LibraryRangeFilter) {
+        let st = self.column_state_mut();
+        if f.is_empty() {
+            st.ranges.remove(&c);
+        } else {
+            st.ranges.insert(c, f);
         }
         self.view.scroll = 0;
     }
@@ -993,9 +1178,38 @@ impl FormWindow {
             .to_owned()
     }
 
-    /// Bibliothek sichtbar (eigenes Fenster oder eingebettet).
+    /// Bibliothek sichtbar (eigenes Fenster, eingebettet oder per Skript abgedockt).
     pub fn ml_visible(&self) -> bool {
-        self.library_open() || self.ml_embedded()
+        self.library_open() || self.ml_embedded() || self.ml_undocked_name().is_some()
+    }
+
+    /// BUG-137 Nachtrag (b): per Skript abgedocktes Bibliotheksformular mit offenem eigenem
+    /// Fenster (Charm Classic: `MusicLibraryWindow`), erkannt an `MLTable`/`MLGroupingTree`.
+    pub(super) fn ml_undocked_name(&self) -> Option<String> {
+        if self.library_open() || self.ml_embedded() {
+            return None;
+        }
+        self.undock_wins
+            .iter()
+            .filter(|u| u.open)
+            .find(|u| {
+                self.form
+                    .undocked_form(&u.name)
+                    .is_some_and(|f| f.has_library_lists())
+            })
+            .map(|u| u.name.clone())
+    }
+
+    /// Fenster, das die Bibliothek zeigt: `None` = Hauptfenster (eingebettet), sonst das
+    /// Fenster der per Skript abgedockten Bibliothek bzw. das Bibliotheksfenster.
+    pub(super) fn ml_window_key(&self) -> Option<u64> {
+        if self.ml_embedded() {
+            return None;
+        }
+        if let Some(k) = self.ml_undocked_name().and_then(|n| self.undock_index(&n)) {
+            return Some(super::undockwin::UNDOCK_KEY0 + k as u64);
+        }
+        Some(ML_KEY)
     }
 
     /// Formular, das die Bibliothek zeigt: das des Bibliotheksfensters bzw. (eingebettet) das
@@ -1003,6 +1217,9 @@ impl FormWindow {
     pub(super) fn ml_host(&self) -> Option<&jam_skin_engine::Form> {
         if self.ml_embedded() {
             self.form.docked_form_named(&self.ml_docked_name())
+        } else if let Some(n) = self.ml_undocked_name() {
+            // BUG-137 Nachtrag (b): per Skript abgedockt, im eigenen Fenster
+            self.form.undocked_form(&n)
         } else {
             self.forms.library.as_ref().map(|p| &p.form)
         }
@@ -1013,18 +1230,63 @@ impl FormWindow {
         if self.ml_embedded() {
             let name = self.ml_docked_name();
             self.form.docked_form_named_mut(&name)
+        } else if let Some(n) = self.ml_undocked_name() {
+            self.form.undocked_form_mut(&n)
         } else {
             self.forms.library.as_mut().map(|p| &mut p.form)
         }
     }
 
     /// Bildschirmlage des Fensters, das die Bibliothek zeigt.
-    fn ml_origin(&self) -> Option<(i32, i32)> {
+    pub(super) fn ml_origin(&self) -> Option<(i32, i32)> {
         if self.ml_embedded() {
             self.main_pos
+        } else if let Some(n) = self.ml_undocked_name() {
+            self.undock_index(&n).and_then(|k| self.undock_wins[k].pos)
         } else {
             self.forms.library.as_ref().and_then(|p| p.pos)
         }
+    }
+
+    /// BUG-113: Lage eines Aufklappfelds am Kopf der Spalte `c` (Druck bei (`x`, `y`)): linke
+    /// Kante des Spaltenkopfs, Unterkante der Kopfzeile.
+    fn ml_header_anchor(&self, c: usize, x: i32, y: i32) -> (i32, i32) {
+        let Some(f) = self.ml_host() else {
+            return (x, y);
+        };
+        let ours = |xx: i32| {
+            matches!(
+                f.library_hit(xx, y),
+                Some(LibraryHit::Header(k) | LibraryHit::HeaderFilter(k)) if k == c
+            )
+        };
+        let mut left = x;
+        while left > 0 && ours(left - 1) {
+            left -= 1;
+        }
+        (left, f.library_header_bottom().unwrap_or(y))
+    }
+
+    /// Testzugang (`JAMPLAYER_TEST_COMMAND=ml.filter:<Spalte>` bzw. `ml.filter:any`, BUG-113):
+    /// Aufklappfeld des Text- bzw. Bereichsfilters der Spalte `c` (`None`: der erste sichtbare)
+    /// wie nach Klick auf ihren Filterknopf öffnen. Liefert die Spalte; `None`, wenn kein
+    /// solcher Filterknopf zu sehen ist.
+    pub(super) fn ml_test_filter(&mut self, c: Option<usize>) -> Option<usize> {
+        let f = self.ml_host()?;
+        let r = f.library_rect(true)?;
+        let (x, y, k) = (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .find_map(|(x, y)| match f.library_hit(x, y) {
+                Some(LibraryHit::HeaderFilter(k))
+                    if c.map_or(filter_kind(k) != FilterKind::Choice, |c| c == k) =>
+                {
+                    Some((x, y, k))
+                }
+                _ => None,
+            })?;
+        let at = self.ml_header_anchor(k, x, y);
+        self.ml_filter_open_at(k, at);
+        Some(k)
     }
 
     /// N0: Soll das Mausereignis des Hauptfensters zuerst an die eingebettete Bibliothek?
@@ -1112,6 +1374,12 @@ impl FormWindow {
 
     /// Bild des Bibliotheksfensters (merkt die Größe).
     pub(super) fn ml_render(&mut self, size: (u32, u32)) -> Option<jam_render::Surface> {
+        // BUG-113: Größenänderung des Bibliotheksfensters schließt das Aufklappfeld
+        if self.forms.ml.size.is_some_and(|s| s != size)
+            && self.filter_parent() == Some(Some(ML_KEY))
+        {
+            self.filter_close();
+        }
         self.forms.ml.size = Some(size);
         let split = self.forms.ml.split;
         let p = self.forms.library.as_mut()?;
@@ -1131,11 +1399,17 @@ impl FormWindow {
         self.forms.library.as_mut()
     }
 
+    /// W-7: nach einem übernommenen Filter neu aufbauen und zeichnen.
+    pub(super) fn ml_filter_applied(&mut self) {
+        self.ml_redraw();
+    }
+
     fn ml_redraw(&mut self) -> bool {
         self.update();
         if let Some(p) = self.forms.library.as_mut() {
             p.generation += 1;
         }
+        self.undock_touch();
         true
     }
 
@@ -1347,17 +1621,24 @@ impl FormWindow {
                 ..Reaction::default()
             };
         }
-        // übrige Ereignisse an das Formular (Knöpfe, Suchfeld, Fenster ziehen)
-        let Some(p) = self.ml_pane() else {
+        // übrige Ereignisse an das Formular (Knöpfe, Suchfeld, Fenster ziehen) – BUG-146: an
+        // das Formular, das die Bibliothek zeigt (auch das per Skript abgedockte im eigenen
+        // Fenster; vorher immer das des Bibliotheksfensters)
+        let undocked = self.ml_undocked_name().is_some();
+        let Some(f) = self.ml_host_mut() else {
             return Reaction::default();
         };
-        let resp = form_pointer(&mut p.form, event);
-        if resp.redraw {
-            p.generation += 1;
-        }
-        let errors = p.form.take_script_errors();
+        let resp = form_pointer(f, event);
+        let errors = f.take_script_errors();
         // `ScrollBar` des Skins an Tabelle bzw. Baum (F6b, BUG-040)
-        let scrolled = p.form.take_library_scroll();
+        let scrolled = f.take_library_scroll();
+        if resp.redraw {
+            if undocked {
+                self.undock_touch();
+            } else if let Some(p) = self.ml_pane() {
+                p.generation += 1;
+            }
+        }
         if let Some((table, row)) = scrolled {
             let v = &mut self.forms.ml.view;
             if table {
@@ -1383,7 +1664,9 @@ impl FormWindow {
                 MenuRequest::Button(PopupMenu::GroupingPresets, x, y) => {
                     self.forms.ml.menu_request = Some((MlMenu::Grouping, (x, y)));
                 }
-                req => self.menu_request = Some((req, Some(ML_KEY))),
+                req => {
+                    self.menu_request = Some((req, Some(self.ml_window_key().unwrap_or(ML_KEY))))
+                }
             }
             r.start_drag = false;
         }
@@ -1492,16 +1775,21 @@ impl FormWindow {
             }
             // N6 (§3a Nr. 1/6): Kopf sortiert, Filterknopf öffnet das Filtermenü
             (LibraryHit::Header(c), PointerButton::Left) => ml.cycle_sort(c),
+            // W-7 (§3c v0.4, BUG-113): Text- und Bereichsfilter als Aufklappfeld unter dem
+            // Kopf, links an ihm ausgerichtet
+            (LibraryHit::HeaderFilter(c), PointerButton::Left)
+                if filter_kind(c) != FilterKind::Choice =>
+            {
+                let at = self.ml_header_anchor(c, x, y);
+                self.ml_filter_open_at(c, at);
+            }
             // Filtermenü unter dem Kopf (§3a Nr. 2)
             (LibraryHit::HeaderFilter(c), PointerButton::Left) => {
                 let vals = ml.filter_values(c).into_iter().map(|(v, _)| v).collect();
                 ml.filter_menu = Some((c, vals));
-                let below = self
-                    .ml_host()
-                    .and_then(|f| f.library_header_bottom())
-                    .unwrap_or(y);
+                let at = self.ml_header_anchor(c, x, y);
                 let ml = &mut self.forms.ml;
-                ml.menu_request = Some((MlMenu::Filter(c), (x, below)));
+                ml.menu_request = Some((MlMenu::Filter(c), at));
             }
             _ => {}
         }
@@ -1548,11 +1836,7 @@ impl FormWindow {
         x: i32,
         y: i32,
     ) -> Option<jam_render::window::CursorHint> {
-        let mine = match key {
-            Some(ML_KEY) => !self.ml_embedded(),
-            None => self.ml_embedded(),
-            _ => false,
-        };
+        let mine = key == self.ml_window_key();
         if !mine {
             return None;
         }
@@ -1757,48 +2041,18 @@ impl FormWindow {
             redraw: true,
             ..Reaction::default()
         };
-        let focused = self.ml_host().is_some_and(|f| f.quick_search().focused);
         let m = self.modifiers;
         if self.menu.is_some() {
             return k.map_or_else(Reaction::default, |k| self.key(k));
         }
-        if focused {
-            if let (Some(t), false) = (text, m.ctrl) {
-                self.forms.ml.search.insert(t);
-                self.ml_search_changed();
-                return redraw;
-            }
-            let Some(k) = k else {
-                return Reaction::default();
-            };
-            let e = &mut self.forms.ml.search;
-            match k {
-                Key::Escape if !e.text.is_empty() => *e = TextEdit::new("", false),
-                Key::Escape | Key::Tab => {
-                    if let Some(f) = self.ml_host_mut() {
-                        f.set_search_focus(false);
-                    }
-                }
-                Key::Left => e.left(m.shift),
-                Key::Right => e.right(m.shift),
-                Key::Home => e.home(m.shift),
-                Key::End => e.end(m.shift),
-                Key::Backspace => e.backspace(),
-                Key::Delete => e.delete(),
-                Key::Char('a') if m.ctrl => e.select_all(),
-                Key::Enter | Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
-                    return self.ml_list_key(k);
-                }
-                _ => return self.key(k),
-            }
-            self.ml_search_changed();
-            return redraw;
+        if let Some(target) = self.ml_search_focused() {
+            return self.ml_search_key(target, k, text);
         }
         match k {
             Some(Key::Char('f')) if m.ctrl => {
                 if self
-                    .ml_host_mut()
-                    .map(|f| f.set_search_focus(true))
+                    .ml_search_owner_mut()
+                    .map(|f| f.set_search_focus_for(SearchTarget::Table, true))
                     .is_some()
                 {
                     self.forms.ml.search.select_all();
@@ -1876,34 +2130,146 @@ impl FormWindow {
         }
     }
 
-    /// Text der Schnellsuche an das Formular und neu filtern.
+    /// BUG-119: Liste, deren Suchfeld in der Bibliothek den Eingabefokus hat (Tabelle oder
+    /// Baum).
+    pub(super) fn ml_search_focused(&self) -> Option<SearchTarget> {
+        self.ml_host()?
+            .focused_search()
+            .filter(|t| *t != SearchTarget::Playlist)
+    }
+
+    /// Hat im Hauptfenster ein Suchfeld der eingebetteten Bibliothek den Fokus (BUG-119)?
+    pub(super) fn ml_embedded_search(&self) -> bool {
+        self.ml_embedded() && self.ml_search_focused().is_some()
+    }
+
+    /// Formular, das den Zustand der Bibliothekssuchen hält: eingebettet das Hauptformular
+    /// (es gibt ihn an die eingebetteten weiter), per Skript abgedockt das abgedockte
+    /// Formular (BUG-146), sonst das Bibliotheksfenster (BUG-119).
+    fn ml_search_owner_mut(&mut self) -> Option<&mut jam_skin_engine::Form> {
+        if self.ml_embedded() {
+            Some(&mut self.form)
+        } else if let Some(n) = self.ml_undocked_name() {
+            self.form.undocked_form_mut(&n)
+        } else {
+            self.forms.library.as_mut().map(|p| &mut p.form)
+        }
+    }
+
+    /// Editor der Schnellsuche der Liste `t` (Tabelle bzw. Baum).
+    fn ml_search_edit(&mut self, t: SearchTarget) -> &mut TextEdit {
+        match t {
+            SearchTarget::Tree => &mut self.forms.ml.tree_search,
+            _ => &mut self.forms.ml.search,
+        }
+    }
+
+    /// Taste im Suchfeld der Tabelle bzw. des Baums (BUG-119: Esc leert nur dieses Feld).
+    pub(super) fn ml_search_key(
+        &mut self,
+        target: SearchTarget,
+        k: Option<Key>,
+        text: Option<&str>,
+    ) -> Reaction {
+        let redraw = Reaction {
+            redraw: true,
+            ..Reaction::default()
+        };
+        let m = self.modifiers;
+        if let (Some(t), false) = (text, m.ctrl) {
+            self.ml_search_edit(target).insert(t);
+            self.ml_search_changed_for(target);
+            return redraw;
+        }
+        let Some(k) = k else {
+            return Reaction::default();
+        };
+        let e = self.ml_search_edit(target);
+        match k {
+            Key::Escape if !e.text.is_empty() => *e = TextEdit::new("", false),
+            Key::Escape | Key::Tab => {
+                if let Some(f) = self.ml_search_owner_mut() {
+                    f.set_search_focus_for(target, false);
+                }
+            }
+            Key::Left => e.left(m.shift),
+            Key::Right => e.right(m.shift),
+            Key::Home => e.home(m.shift),
+            Key::End => e.end(m.shift),
+            Key::Backspace => e.backspace(),
+            Key::Delete => e.delete(),
+            Key::Char('a') if m.ctrl => e.select_all(),
+            // Antwort 555: im Suchfeld des Baums bewegen die Pfeiltasten die Baumauswahl
+            Key::Up | Key::Down | Key::PageUp | Key::PageDown if target == SearchTarget::Tree => {
+                let ml = &mut self.forms.ml;
+                let n = ml.nodes.len();
+                if n > 0 {
+                    let step: i64 = match k {
+                        Key::Up => -1,
+                        Key::Down => 1,
+                        Key::PageUp => -10,
+                        _ => 10,
+                    };
+                    let cur = ml.node.map_or(-1, |c| c as i64);
+                    let next = (cur + step).clamp(0, n as i64 - 1) as usize;
+                    ml.select_node(Some(next));
+                    self.update();
+                }
+                return redraw;
+            }
+            Key::Enter | Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
+                return self.ml_list_key(k);
+            }
+            _ => return self.key(k),
+        }
+        self.ml_search_changed_for(target);
+        redraw
+    }
+
+    /// Text der Schnellsuche der Tabelle an das Formular und neu filtern.
+    #[cfg(test)]
     pub(super) fn ml_search_changed(&mut self) {
-        let (text, cursor) = (
-            self.forms.ml.search.text.clone(),
-            self.forms.ml.search.cursor,
-        );
-        if let Some(f) = self.ml_host_mut() {
-            f.set_search_text(&text, cursor);
+        self.ml_search_changed_for(SearchTarget::Table);
+    }
+
+    /// Text der Schnellsuche der Liste `t` (Tabelle bzw. Baum) an das Formular und neu
+    /// filtern (BUG-119).
+    pub(super) fn ml_search_changed_for(&mut self, t: SearchTarget) {
+        let e = self.ml_search_edit(t);
+        let (text, cursor) = (e.text.clone(), e.cursor);
+        if let Some(f) = self.ml_search_owner_mut() {
+            f.set_search_text_for(t, &text, cursor);
         }
         if let Some(p) = self.forms.library.as_mut() {
             p.generation += 1;
         }
+        // BUG-146: auch das Fenster der per Skript abgedockten Bibliothek
+        self.undock_touch();
         self.forms.ml.view.scroll = 0;
         self.update();
     }
 
     /// Nach Mausereignissen: Suchtext des Formulars (z. B. nach `Cancel`) übernehmen.
-    fn ml_sync_search(&mut self) -> bool {
+    pub(super) fn ml_sync_search(&mut self) -> bool {
         let Some(f) = self.ml_host() else {
             return false;
         };
-        let text = f.quick_search().text.clone();
-        if text == self.forms.ml.search.text {
-            return false;
+        // BUG-119: Tabelle und Baum je für sich (z. B. nach `<Edit>.Cancel`)
+        let table = f.quick_search_for(SearchTarget::Table).text.clone();
+        let tree = f.quick_search_for(SearchTarget::Tree).text.clone();
+        let mut changed = false;
+        if table != self.forms.ml.search.text {
+            self.forms.ml.search = TextEdit::new(&table, false);
+            changed = true;
         }
-        self.forms.ml.search = TextEdit::new(&text, false);
-        self.update();
-        true
+        if tree != self.forms.ml.tree_search.text {
+            self.forms.ml.tree_search = TextEdit::new(&tree, false);
+            changed = true;
+        }
+        if changed {
+            self.update();
+        }
+        changed
     }
 
     /// Entfernen der Auswahl erfragen: im Reiter „Lesezeichen“ die Lesezeichen (BUG-102 –
@@ -2076,8 +2442,8 @@ impl FormWindow {
             MlMenu::AskRemove(p) => Some(p),
             _ => None,
         };
-        // N0: eingebettet gehört das Menü zum Hauptfenster
-        self.menu_parent = (!self.ml_embedded()).then_some(ML_KEY);
+        // N0: eingebettet gehört das Menü zum Hauptfenster; BUG-137: abgedockt seinem Fenster
+        self.menu_parent = self.ml_window_key();
         self.menu = Some(MenuStack::open(
             self.form.menu_look(),
             items,
@@ -2188,10 +2554,20 @@ impl FormWindow {
                 }
                 r.redraw = true;
             }
+            // BUG-119: Klick ins Suchfeld der Tabelle bzw. des Baums (Fokus setzt auch die
+            // Engine); `Playlist.QuickSearch` das der Playlist
             "MLTable.QuickSearch" => {
-                if let Some(f) = self.ml_host_mut() {
-                    r.redraw |= f.set_search_focus(true);
+                if let Some(f) = self.ml_search_owner_mut() {
+                    r.redraw |= f.set_search_focus_for(SearchTarget::Table, true);
                 }
+            }
+            "MLGroupingTree.QuickSearch" => {
+                if let Some(f) = self.ml_search_owner_mut() {
+                    r.redraw |= f.set_search_focus_for(SearchTarget::Tree, true);
+                }
+            }
+            "Playlist.QuickSearch" => {
+                r.redraw |= self.form.set_search_focus(true);
             }
             _ => return false,
         }
@@ -2289,6 +2665,8 @@ mod tests {
                             title: (*title).into(),
                             artist: (*artist).into(),
                             album: (*album).into(),
+                            // W-7: Auswahlliste (Genre) in den Filtertests
+                            genre: format!("G{}", k + 1).into(),
                             track: Some(k as u32 + 1),
                             ..Default::default()
                         },
@@ -2575,12 +2953,19 @@ mod tests {
         let win = &mut fx.win;
         let (x, y, w, h) = testskin::ML_SEARCH;
         click(win, (x + w / 2, y + h / 2));
-        assert!(win.ml_form().unwrap().quick_search().focused);
+        // BUG-119: Feld der Tabelle (ohne Bindung im Bibliotheksformular)
+        let table = jam_skin_engine::SearchTarget::Table;
+        assert!(win.ml_form().unwrap().quick_search_for(table).focused);
         win.extra_key(ML_KEY, None, Some("riv"));
         rerender(win);
         assert_eq!(win.ml().view.rows.len(), 2);
         assert_eq!(info(win), "2 / 00:00:02:00 / 1.96 KB");
-        assert_eq!(win.ml_form().unwrap().quick_search().text, "riv");
+        assert_eq!(win.ml_form().unwrap().quick_search_for(table).text, "riv");
+        assert_eq!(
+            win.ml_form().unwrap().quick_search().text,
+            "",
+            "Playlist unberührt"
+        );
         win.extra_key(ML_KEY, Some(Key::Escape), None);
         rerender(win);
         assert_eq!(win.ml().view.rows.len(), 3);
@@ -2917,7 +3302,8 @@ mod tests {
                 "Delta",
                 "Flow",
                 "River Band",
-                "",
+                // Genre aus der Testbibliothek (W-7)
+                "G1",
                 "",
                 "",
                 "1:00",
@@ -2940,9 +3326,20 @@ mod tests {
         assert_eq!(duration_text(0), "0:00");
         assert_eq!(duration_text(185_000), "3:05");
         assert_eq!(duration_text(3_725_000), "1:02:05");
-        assert_eq!(date_text(0), "1970-01-01 00:00");
-        // 2026-12-22 13:45 UTC
-        assert_eq!(date_text(1_797_947_100), "2026-12-22 13:45");
+        assert_eq!(date_text_at(0, 0), "1970-01-01 00:00");
+        // 2026-12-22 13:45 UTC; Antwort 549: Ortszeit (MEZ +1 h, über Mitternacht)
+        assert_eq!(date_text_at(1_797_947_100, 0), "2026-12-22 13:45");
+        assert_eq!(date_text_at(1_797_947_100, 3600), "2026-12-22 14:45");
+        assert_eq!(date_text_at(1_797_947_100, 11 * 3600), "2026-12-23 00:45");
+        assert_eq!(date_text_at(1_797_947_100, -14 * 3600), "2026-12-21 23:45");
+        let t = 1_797_947_100;
+        assert_eq!(date_text(t), date_text_at(t, local_offset(t)));
+        // der Bereichsfilter vergleicht das angezeigte (Orts-)Datum
+        assert_eq!(
+            range_value(11, &date_text_at(t, 11 * 3600)),
+            Some(20_261_223)
+        );
+        assert_eq!(range_value(11, &date_text_at(t, 0)), Some(20_261_222));
         assert_eq!(stars_text(0), "");
         assert_eq!(stars_text(3), "★★★☆☆");
     }
@@ -3614,7 +4011,7 @@ mod tests {
         let strip = |win: &mut FormWindow| -> Vec<[u8; 4]> {
             let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
             (head.1 - 3..head.1 + 3)
-                .flat_map(|y| (head.0 - 40..head.0 + 45).map(move |x| (x, y)))
+                .flat_map(|y| (head.0 - 45..head.0 + 50).map(move |x| (x, y)))
                 .map(|(x, y)| s.pixel(x, y).unwrap())
                 .collect()
         };
@@ -3645,8 +4042,18 @@ mod tests {
         assert!(!(r.y..r.bottom())
             .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
             .any(|(x, y)| f.library_hit(x, y) == Some(LibraryHit::HeaderFilter(1))));
-        // Filterknopf „#“: Menü, Sortierung bleibt
-        let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(0));
+        // W-7: „#“ ohne Filterknopf; Auswahlliste an „Genre“ (Spalten 0–5 schmal, damit sie
+        // im kleinen Fenster sichtbar ist)
+        let f = win.ml_form().unwrap();
+        assert!(!(r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .any(|(x, y)| f.library_hit(x, y) == Some(LibraryHit::HeaderFilter(0))));
+        for c in 0..6 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        rerender(win);
+        // Filterknopf „Genre“: Menü, Sortierung bleibt
+        let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(5));
         click(win, btn);
         assert_eq!(
             win.ml().view.sort,
@@ -3655,32 +4062,37 @@ mod tests {
         );
         assert_eq!(
             win.forms.ml.menu_request.as_ref().map(|m| &m.0),
-            Some(&MlMenu::Filter(0))
+            Some(&MlMenu::Filter(5))
         );
         let at = win.forms.ml.menu_request.as_ref().unwrap().1;
         let hb = win.ml_form().unwrap().library_header_bottom().unwrap();
-        assert_eq!(at, (btn.0, hb), "Menü unter dem Kopf");
+        // BUG-113: links am Spaltenkopf ausgerichtet
+        assert_eq!(at.1, hb, "Menü unter dem Kopf");
+        assert!(at.0 < btn.0);
+        let f = win.ml_form().unwrap();
+        assert_eq!(f.library_hit(at.0, btn.1), Some(LibraryHit::Header(5)));
+        assert_ne!(f.library_hit(at.0 - 1, btn.1), Some(LibraryHit::Header(5)));
         assert!(hb > btn.1);
         win.popups(&ENV);
         let all = |on: bool| (tr("ml.filter.all").to_owned(), on);
         let v = |s: &str, on: bool| (s.to_owned(), on);
         assert_eq!(
             menu_marks(win),
-            [all(true), v("1", true), v("2", true), v("3", true)]
+            [all(true), v("G1", true), v("G2", true), v("G3", true)]
         );
         // „2“ abwählen: Menü bleibt offen, „alle“ folgt
         menu_click(win, 2);
         assert!(win.menu.is_some(), "Kästchen schließt das Menü nicht");
         assert_eq!(
             menu_marks(win),
-            [all(false), v("1", true), v("2", false), v("3", true)]
+            [all(false), v("G1", true), v("G2", false), v("G3", true)]
         );
         // OK (nach der Trennlinie)
         menu_click(win, 5);
         assert!(win.menu.is_none());
         rerender(win);
         assert_eq!(numbers(win), ["3", "1"]);
-        assert_eq!(win.ml().view.filtered, [0]);
+        assert_eq!(win.ml().view.filtered, [5]);
         assert!(info(win).starts_with("2 / "), "{}", info(win));
         // Filtersymbol in der Akzentfarbe (Einzelbild 1)
         let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
@@ -3693,7 +4105,7 @@ mod tests {
         win.popups(&ENV);
         assert_eq!(
             menu_marks(win),
-            [all(false), v("1", true), v("2", false), v("3", true)]
+            [all(false), v("G1", true), v("G2", false), v("G3", true)]
         );
         menu_click(win, 1);
         win.key(Key::Escape);
@@ -3712,7 +4124,7 @@ mod tests {
         let l = win.window_layout();
         let c = &l.library_columns["0:0"];
         assert_eq!(c.sort, Some((1, true)));
-        assert_eq!(c.hidden[&0], ["2"]);
+        assert_eq!(c.hidden[&5], ["G2"]);
         // andere Gruppierung: eigener Zustand (unsortiert, ungefiltert)
         win.run_menu_command("ml.group:1");
         rerender(win);
@@ -3727,7 +4139,7 @@ mod tests {
         menu_click(win, 0);
         assert_eq!(
             menu_marks(win),
-            [all(true), v("1", true), v("2", true), v("3", true)]
+            [all(true), v("G1", true), v("G2", true), v("G3", true)]
         );
         menu_click(win, 5);
         rerender(win);
@@ -3736,12 +4148,315 @@ mod tests {
         // Wiederherstellen aus der Sitzung
         let mut l = win.window_layout();
         l.library_columns.get_mut("0:0").unwrap().hidden =
-            [(0, vec!["1".to_owned()])].into_iter().collect();
+            [(5, vec!["G1".to_owned()])].into_iter().collect();
         win.forms.ml.columns.clear();
         win.forms.restore(&l);
         rerender(win);
         assert_eq!(numbers(win), ["3", "2"]);
         assert_eq!(win.ml().view.sort, Some((1, true)));
+    }
+
+    /// BUG-113 (`skin-library.md` v0.4 §3c): Die Filter sind Aufklappfelder (Menüfenster)
+    /// unter dem Spaltenkopf. Sie schließen bei erneutem Klick auf den Filterknopf, bei Klick
+    /// in dieselbe Tabelle oder ein anderes Fenster, bei Esc, beim Verschieben und bei
+    /// Größenänderung, und wenn der Compositor die Popups schließt (Wayland: Klick außerhalb);
+    /// Schließen ohne OK verwirft die Änderung. Tasten aus jedem Fenster gehen in das Feld,
+    /// Klicks im Feld an seine Einträge. Gilt für Text-, Bereichsfilter und Auswahlliste.
+    #[test]
+    fn filter_dropdowns_close_like_menus() {
+        let mut fx = fixture("bug113", &TRACKS3);
+        let win = &mut fx.win;
+        win.forms.ml.invalidate();
+        rerender(win);
+        for c in 0..4 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        rerender(win);
+        let btn = |win: &FormWindow, c: usize| {
+            header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(c))
+        };
+        let open = |win: &mut FormWindow| {
+            let b = btn(win, 3);
+            click(win, b);
+            assert!(win.forms.ml.filter_pane.is_some(), "Aufklappfeld offen");
+            assert_eq!(win.popups(&ENV).len(), 1);
+        };
+        // erneuter Klick auf den Filterknopf schließt (und öffnet nicht wieder)
+        open(win);
+        let b = btn(win, 3);
+        click(win, b);
+        assert!(win.forms.ml.filter_pane.is_none());
+        assert!(win.popups(&ENV).is_empty());
+        // Tasten aus dem Hauptfenster bzw. der Bibliothek, Klick im Feld; Esc verwirft
+        open(win);
+        win.text_key(None, Some("r"));
+        win.extra_key(ML_KEY, None, Some("o"));
+        assert_eq!(
+            win.forms
+                .ml
+                .filter_pane
+                .as_ref()
+                .unwrap()
+                .suggestion_texts(),
+            ["Rock"]
+        );
+        let all = win.forms.ml.filter_pane.as_ref().unwrap().fixed_rows()[1].1;
+        win.popup_pointer(
+            0,
+            PointerEvent::Pressed(all.x + 5, all.y + 5, PointerButton::Left),
+        );
+        assert!(win.forms.ml.filter_pane.as_ref().unwrap().text.empty);
+        win.text_key(Some(Key::Escape), None);
+        assert!(win.forms.ml.filter_pane.is_none());
+        assert!(win.ml().column_state().text.is_empty(), "verworfen");
+        // Klick in dieselbe Tabelle: schließt ohne weitere Wirkung
+        open(win);
+        let sel = win.ml().view.selected.clone();
+        let r = win.ml_form().unwrap().library_rect(true).unwrap();
+        click(win, (r.x + r.w / 2, r.bottom() - 4));
+        assert!(win.forms.ml.filter_pane.is_none());
+        assert_eq!(win.ml().view.selected, sel);
+        // Klick ins Hauptfenster
+        open(win);
+        win.pointer(PointerEvent::Pressed(5, 5, PointerButton::Left));
+        assert!(win.forms.ml.filter_pane.is_none());
+        // Compositor schließt die Popups (Wayland)
+        open(win);
+        win.popups_dismissed();
+        assert!(win.forms.ml.filter_pane.is_none());
+        // Verschieben und Größenänderung des Bibliotheksfensters
+        open(win);
+        win.extra_moved(ML_KEY, (300, 200));
+        assert!(win.forms.ml.filter_pane.is_none());
+        open(win);
+        let (w, h) = testskin::ML_SIZE;
+        win.render_extra(ML_KEY, (w + 20, h));
+        assert!(win.forms.ml.filter_pane.is_none());
+        win.render_extra(ML_KEY, testskin::ML_SIZE);
+        // Bereichsfilter „Jahr“ (Spalte in der Testansicht verborgen) ebenso als Aufklappfeld
+        let hb = win.ml_form().unwrap().library_header_bottom().unwrap();
+        assert!(win.ml_filter_open_at(6, (10, hb)));
+        let specs = win.popups(&ENV);
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].size, crate::filterwin::YEAR_SIZE);
+        assert_eq!(specs[0].anchor.rect, (10, hb, 0, 0));
+        let b = btn(win, 3);
+        click(win, b);
+        assert!(win.forms.ml.filter_pane.is_none());
+        // Auswahlliste („Genre“): Menü unter dem Kopf, erneuter Klick schließt
+        for c in 3..6 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        rerender(win);
+        let b = btn(win, 5);
+        click(win, b);
+        win.popups(&ENV);
+        assert!(win.menu.is_some(), "Auswahlliste offen");
+        click(win, b);
+        assert!(win.menu.is_none());
+        win.popups(&ENV);
+        assert!(win.menu.is_none(), "nicht wieder geöffnet");
+    }
+
+    /// W-7 (`skin-library.md` v0.3 §3c): Filterknopf von „Album“ öffnet den Textfilter
+    /// (kein Menü); Vorschlag übernehmen + OK filtert, ODER innerhalb der Spalte, UND mit dem
+    /// Bereichsfilter „Jahr“; Symbol in der Akzentfarbe; der Zustand geht je Ansicht in die
+    /// Sitzung und kommt von dort zurück.
+    #[test]
+    fn text_and_range_filters() {
+        let mut fx = fixture("w7-filters", &TRACKS3);
+        let win = &mut fx.win;
+        // Jahre nachtragen: 1990, 2005, 2020
+        for (k, p) in fx.files.iter().enumerate() {
+            let (artist, album, title) = TRACKS3[k];
+            let year = ["1990", "2005", "2020"][k];
+            fx.lib.write(|l| {
+                l.apply_scanned(
+                    Scanned {
+                        path: p.clone(),
+                        size: 1000 + k as u64,
+                        mtime_ns: 2,
+                        fingerprint: k as u64,
+                        format: Some("WAV".into()),
+                        duration_ms: Some(60_000),
+                        tags: jam_library::model::Tags {
+                            title: title.into(),
+                            artist: artist.into(),
+                            album: album.into(),
+                            year: year.into(),
+                            genre: format!("G{}", k + 1).into(),
+                            track: Some(k as u32 + 1),
+                            ..Default::default()
+                        },
+                        cover: Default::default(),
+                        rating: 0,
+                    },
+                    2,
+                )
+            });
+        }
+        win.forms.ml.invalidate();
+        rerender(win);
+        for c in 0..4 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        rerender(win);
+        let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(3));
+        click(win, btn);
+        assert!(win.forms.ml.menu_request.is_none(), "kein Kästchenmenü");
+        // BUG-113: Aufklappfeld als Menüfenster unter dem Kopf, links am Kopf ausgerichtet
+        assert!(win.wants_text());
+        assert!(!win.extra_windows(&ENV).iter().any(|s| s.key == 19));
+        let specs = win.popups(&ENV);
+        assert_eq!(specs.len(), 1, "ein Aufklappfeld, kein zweites Fenster");
+        let spec = specs[0];
+        assert_eq!(spec.size, crate::filterwin::TEXT_SIZE);
+        assert_eq!(spec.anchor.parent, Some(ML_KEY));
+        let below = win.ml_form().unwrap().library_header_bottom().unwrap();
+        assert_eq!(spec.anchor.rect.1, below);
+        let left = spec.anchor.rect.0;
+        assert!(left <= btn.0);
+        assert_eq!(
+            win.ml_form().unwrap().library_hit(left, btn.1),
+            Some(LibraryHit::Header(3))
+        );
+        assert_ne!(
+            win.ml_form().unwrap().library_hit(left - 1, btn.1),
+            Some(LibraryHit::Header(3))
+        );
+        // „ro“ → Vorschlag „Rock“ (Flow, Air enthalten es nicht)
+        for ch in ["r", "o"] {
+            win.extra_key(ML_KEY, None, Some(ch));
+        }
+        let p = win.forms.ml.filter_pane.as_ref().unwrap();
+        assert_eq!(p.suggestion_texts(), ["Rock"]);
+        win.extra_key(ML_KEY, Some(Key::Down), None);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        // „enthält ai“ dazu (Air)
+        for ch in ["a", "i"] {
+            win.extra_key(ML_KEY, None, Some(ch));
+        }
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        assert!(win.render_popup(0).is_some());
+        // Eingabe bei leerem Feld = OK
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        assert!(win.forms.ml.filter_pane.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["1", "3"]);
+        assert_eq!(win.ml().view.filtered, [3]);
+        assert!(info(win).starts_with("2 / "), "{}", info(win));
+        let s = win.render_extra(ML_KEY, testskin::ML_SIZE).unwrap();
+        let on = (btn.1 - 4..btn.1 + 4)
+            .flat_map(|y| (btn.0 - 4..btn.0 + 4).map(move |x| (x, y)))
+            .any(|(x, y)| s.pixel(x, y).unwrap() == testskin::ML_FILTER_ON);
+        assert!(on, "Filterknopf in der Akzentfarbe");
+        // UND: Jahr ab 2000
+        assert!(win.ml_filter_open(6));
+        let p = win.forms.ml.filter_pane.as_mut().unwrap();
+        assert_eq!(p.kind, crate::filterwin::Kind::Year);
+        for ch in ["2", "0", "0", "0"] {
+            win.extra_key(ML_KEY, None, Some(ch));
+        }
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        rerender(win);
+        assert_eq!(numbers(win), ["3"]);
+        assert_eq!(win.ml().view.filtered, [3, 6]);
+        // Escape ändert nichts
+        assert!(win.ml_filter_open(3));
+        win.extra_key(ML_KEY, Some(Key::Escape), None);
+        assert!(win.forms.ml.filter_pane.is_none());
+        rerender(win);
+        assert_eq!(numbers(win), ["3"]);
+        // Sitzung
+        let l = win.window_layout();
+        let c = &l.library_columns["0:0"];
+        assert_eq!(c.text[&3].values, ["Rock"]);
+        assert_eq!(c.text[&3].contains, ["ai"]);
+        assert_eq!(c.ranges[&6].from, Some(2000));
+        win.forms.ml.columns.clear();
+        rerender(win);
+        assert_eq!(numbers(win), ["1", "2", "3"]);
+        win.forms.restore(&l);
+        rerender(win);
+        assert_eq!(numbers(win), ["3"]);
+        // „alle“ im Textfilter + OK hebt ihn auf (Jahr bleibt)
+        assert!(win.ml_filter_open(3));
+        let p = win.forms.ml.filter_pane.as_mut().unwrap();
+        let r = p.activate(crate::filterwin::Target::All);
+        win.filter_action(r);
+        let r = win
+            .forms
+            .ml
+            .filter_pane
+            .as_mut()
+            .unwrap()
+            .activate(crate::filterwin::Target::Ok);
+        win.filter_action(r);
+        rerender(win);
+        assert_eq!(numbers(win), ["2", "3"]);
+        assert_eq!(win.ml().view.filtered, [6]);
+        // Spalten ohne Filter: kein Dialog
+        assert!(!win.ml_filter_open(0));
+        assert!(!win.ml_filter_open(8));
+    }
+
+    /// W-7 (§3c, Leistung): 10 000 Titel – Öffnen des Textfilters und jeder Tastendruck
+    /// (Vorschläge und Zeichnen mit der Schrift des Skins) bleiben flüssig.
+    #[test]
+    fn text_filter_fluid_with_10000_titles() {
+        let mut fx = fixture("w7-perf", &TRACKS3);
+        let dir = fx.dir.join("viele");
+        fx.lib.write(|l| {
+            for k in 0..10_000u64 {
+                l.apply_scanned(
+                    Scanned {
+                        path: dir.join(format!("{k:05}.mp3")),
+                        size: 1000,
+                        mtime_ns: 1,
+                        fingerprint: 100 + k,
+                        format: Some("MP3".into()),
+                        duration_ms: Some(1000),
+                        tags: jam_library::model::Tags {
+                            title: format!("Stück {k:05}"),
+                            artist: format!("Interpret {}", k % 300).into(),
+                            album: format!("Album {}", k % 900).into(),
+                            ..Default::default()
+                        },
+                        cover: Default::default(),
+                        rating: 0,
+                    },
+                    1,
+                );
+            }
+        });
+        let win = &mut fx.win;
+        win.forms.ml.invalidate();
+        rerender(win);
+        assert!(win.ml().view.rows.len() >= 10_000);
+        let t = Instant::now();
+        assert!(win.ml_filter_open(2));
+        let open = t.elapsed();
+        let mut worst = Duration::ZERO;
+        for ch in "stück 0999".chars() {
+            let t = Instant::now();
+            win.extra_key(ML_KEY, None, Some(&ch.to_string()));
+            assert!(win.render_popup(0).is_some());
+            worst = worst.max(t.elapsed());
+        }
+        let p = win.forms.ml.filter_pane.as_ref().unwrap();
+        assert_eq!(p.suggestion_texts().len(), 10);
+        // Debug-Build: großzügige Grenzen (Release ein Vielfaches schneller)
+        assert!(
+            worst < Duration::from_millis(150),
+            "langsamste Taste {worst:?}"
+        );
+        assert!(open < Duration::from_secs(1), "Öffnen {open:?}");
+        // Übernehmen filtert die 10 000 Zeilen
+        win.extra_key(ML_KEY, Some(Key::Down), None);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        rerender(win);
+        assert_eq!(win.ml().view.rows.len(), 1);
     }
 
     /// N6: dasselbe eingebettet (M5-Bauart, Menü am Hauptfenster).
@@ -3774,9 +4489,15 @@ mod tests {
         press(win, head);
         assert_eq!(win.ml().view.sort, Some((0, true)));
         assert_eq!(numbers(win), ["3", "2", "1"]);
+        // W-7: Auswahlliste an „Genre“ (Spalten 0–5 schmal, damit sie sichtbar ist)
+        for c in 0..6 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        win.update();
+        win.render(size).unwrap();
         let btn = header_point(
             win.form.docked_form_named(ML_FORM).unwrap(),
-            LibraryHit::HeaderFilter(0),
+            LibraryHit::HeaderFilter(5),
         );
         press(win, btn);
         win.popups(&ENV);
@@ -3787,7 +4508,7 @@ mod tests {
         menu_click(win, 5);
         win.update();
         assert_eq!(numbers(win), ["2", "1"]);
-        assert_eq!(win.ml().view.filtered, [0]);
+        assert_eq!(win.ml().view.filtered, [5]);
     }
 
     /// N7 (BUG-082, echtes M5): Das Bibliotheksformular heißt `ml` und ist über eine
@@ -3873,12 +4594,359 @@ mod tests {
             win.form
                 .docked_form_named("ml")
                 .unwrap()
-                .quick_search()
+                .quick_search_for(jam_skin_engine::SearchTarget::Table)
                 .text,
             "granite"
         );
+        // BUG-119: die Schnellsuche der Playlist bleibt leer
+        assert_eq!(win.form.quick_search().text, "");
         // Menü „Musikbibliothek“ klappt den Bereich „ml“
         win.run_menu_command("library");
         assert_eq!(win.form.docked_shown("ml"), Some(false));
+    }
+
+    /// BUG-119 (`skin-library.md` v0.5 §3e): Drei Suchfelder in der eingebetteten Bibliothek
+    /// (Tabelle ohne Bindung, `MLGroupingTree.QuickSearch`, `Playlist.QuickSearch`) filtern je
+    /// nur ihre Liste: Baum (mit Unterknoten bzw. oberem Eintrag; „(alle anzeigen)“ bleibt),
+    /// Tabelle (Statuszeile folgt), Playlist (ohne Treffer der Hinweis). Jedes Feld zeigt nur
+    /// seinen Text; `MLSearch.Cancel` (sichtbar nach `MLSearch.Text`) und Esc leeren nur das
+    /// eigene Feld.
+    #[test]
+    fn three_quick_searches_are_separate() {
+        use jam_skin_engine::SearchTarget;
+        let mut fx = fixture_skin(
+            "b119",
+            &[
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Delta"),
+                ("River Band", "Flow", "Rapids"),
+            ],
+            &testskin::acs5_three_searches(),
+            false,
+        );
+        let files = fx.files.clone();
+        let win = &mut fx.win;
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        assert!(win.ml_embedded());
+        win.dropped(files);
+        win.run_menu_command("ml.group:2");
+        win.update();
+        win.render(size).unwrap();
+        let ml = |win: &FormWindow| win.form.docked_form_named("ml").unwrap().clone();
+        let centre = |win: &FormWindow, name: &str| {
+            let r = ml(win).find(name).unwrap_or_else(|| panic!("{name}")).rect;
+            (r.x + r.w / 2, r.y + r.h / 2)
+        };
+        let press = |win: &mut FormWindow, (x, y): (i32, i32)| {
+            win.pointer(PointerEvent::Moved(x, y));
+            win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+            win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+            win.update();
+            win.render(size).unwrap();
+        };
+        let type_in = |win: &mut FormWindow, t: &str| {
+            win.text_key(None, Some(t));
+            win.update();
+            win.render(size).unwrap();
+        };
+        let tree = |win: &FormWindow| -> Vec<String> {
+            win.ml().view.tree.iter().map(|n| n.label.clone()).collect()
+        };
+        let shown = |win: &FormWindow| win.form.first_playlist_shown().unwrap();
+        assert_eq!(tree(win), ["River Band", "Flow", "Stone", "Rock"]);
+        assert_eq!(win.ml().view.rows.len(), 3);
+        assert_eq!(shown(win), (3, false));
+        // Baum: „riv“ → River Band mit Flow; Tabelle und Playlist unverändert
+        let p = centre(win, "MLTreeSearch");
+        press(win, p);
+        assert_eq!(win.form.focused_search(), Some(SearchTarget::Tree));
+        type_in(win, "riv");
+        assert_eq!(tree(win), ["River Band", "Flow"]);
+        assert_eq!(win.ml().view.rows.len(), 3, "Tabelle unverändert");
+        assert_eq!(shown(win), (3, false), "Playlist unverändert");
+        // Unterknoten trifft: „roc“ → Stone mit Rock
+        win.ml_search_key(SearchTarget::Tree, Some(Key::Escape), None);
+        type_in(win, "roc");
+        assert_eq!(tree(win), ["Stone", "Rock"]);
+        // Tabelle: „granite“ → eine Zeile, Statuszeile folgt; Baum behält seinen Text
+        let p = centre(win, "MLSearch");
+        press(win, p);
+        assert_eq!(win.form.focused_search(), Some(SearchTarget::Table));
+        assert!(
+            !ml(win).find("MLSearchX").unwrap().visible,
+            "✕ ohne Text verborgen"
+        );
+        type_in(win, "granite");
+        assert_eq!(win.ml().view.rows.len(), 1);
+        assert!(info(win).starts_with("1 / "), "{}", info(win));
+        assert_eq!(tree(win), ["Stone", "Rock"], "Baum unverändert");
+        assert_eq!(shown(win), (3, false), "Playlist unverändert");
+        assert!(
+            ml(win).find("MLSearchX").unwrap().visible,
+            "✕ bei Text sichtbar"
+        );
+        // Playlist: „zzz“ → keine Treffer, Hinweis; Tabelle und Baum unverändert
+        let p = centre(win, "MLPlSearch");
+        press(win, p);
+        assert_eq!(win.form.focused_search(), Some(SearchTarget::Playlist));
+        type_in(win, "zzz");
+        assert_eq!(shown(win), (0, true), "Hinweis „No results“");
+        assert_eq!(win.ml().view.rows.len(), 1);
+        assert_eq!(tree(win), ["Stone", "Rock"]);
+        // jedes Feld zeigt seinen Text
+        let f = ml(win);
+        let text = |n: &str| {
+            f.text_of(
+                f.nodes()
+                    .iter()
+                    .position(|x| x.name.as_deref() == Some(n))
+                    .unwrap(),
+            )
+        };
+        assert_eq!(text("MLTreeSearch").as_deref(), Some("roc"));
+        assert_eq!(text("MLSearch").as_deref(), Some("granite"));
+        assert_eq!(text("MLPlSearch").as_deref(), Some("zzz"));
+        // Esc leert nur die Playlist-Suche
+        win.text_key(Some(Key::Escape), None);
+        win.update();
+        win.render(size).unwrap();
+        assert_eq!(shown(win), (3, false));
+        assert_eq!(win.ml().view.rows.len(), 1, "Tabelle behält ihre Suche");
+        // ✕ leert nur die Tabellensuche
+        let p = centre(win, "MLSearchX");
+        press(win, p);
+        assert_eq!(win.ml().view.rows.len(), 3, "Tabelle wieder voll");
+        assert_eq!(tree(win), ["Stone", "Rock"], "Baum behält seine Suche");
+        // ohne Gruppierung: „(alle anzeigen)“ bleibt bei jeder Baumsuche
+        win.run_menu_command("ml.group:0");
+        win.update();
+        win.render(size).unwrap();
+        let all = tree(win)[0].clone();
+        let p = centre(win, "MLTreeSearch");
+        press(win, p);
+        win.ml_search_key(SearchTarget::Tree, Some(Key::Escape), None);
+        type_in(win, "xyz");
+        assert_eq!(tree(win), [all]);
+    }
+
+    /// Antwort 555: Im Suchfeld des Baums bewegen ↑/↓ die Baumauswahl (nicht die Tabelle).
+    #[test]
+    fn tree_search_arrows_move_tree_selection() {
+        let mut fx = fixture_skin(
+            "b119-keys",
+            &[
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Delta"),
+            ],
+            &testskin::acs5_three_searches(),
+            false,
+        );
+        let win = &mut fx.win;
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        win.run_menu_command("ml.group:2");
+        win.update();
+        win.render(size).unwrap();
+        let r = win
+            .form
+            .docked_form_named("ml")
+            .unwrap()
+            .find("MLTreeSearch")
+            .unwrap()
+            .rect;
+        let (x, y) = (r.x + r.w / 2, r.y + r.h / 2);
+        win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+        win.update();
+        assert_eq!(
+            win.form.focused_search(),
+            Some(jam_skin_engine::SearchTarget::Tree)
+        );
+        let focus_before = win.ml().view.focus;
+        win.text_key(Some(Key::Down), None);
+        assert_eq!(win.ml().view.tree_selected, Some(0));
+        win.text_key(Some(Key::Down), None);
+        assert_eq!(win.ml().view.tree_selected, Some(1));
+        win.text_key(Some(Key::Up), None);
+        assert_eq!(win.ml().view.tree_selected, Some(0));
+        assert_eq!(win.ml().view.focus, focus_before, "Tabelle unberührt");
+    }
+
+    /// BUG-146: Im Fenster der per Skript abgedockten Bibliothek (Classic) wirken auch die
+    /// übrigen Steuerelemente des Formulars, nicht nur Tabelle und Baum: Ziehen am Kopf
+    /// verschiebt, der Rand ändert die Größe, der Menüknopf öffnet sein Menü, Tippen ins
+    /// `SearchEdit` filtert die Tabelle, Schließen blendet das Fenster nur aus.
+    #[test]
+    fn script_undocked_library_controls_work() {
+        use super::super::undockwin::UNDOCK_KEY0;
+        use jam_render::dock::EdgeHit;
+        let tracks = [
+            ("Ann", "Erste", "One"),
+            ("Ann", "Erste", "Two"),
+            ("Ben", "Zweite", "Three"),
+            ("Ben", "Zweite", "Four"),
+            ("Cid", "Dritte", "Five"),
+        ];
+        let mut fx = fixture_skin(
+            "b146",
+            &tracks,
+            &testskin::acs5_layout_switch_lib_controls(),
+            false,
+        );
+        let w = &mut fx.win;
+        w.set_skin(std::path::Path::new("/nirgends/Wechsel.acs5"), None);
+        w.moved((300, 200));
+        w.extra_windows(&ENV);
+        w.render(w.size);
+        w.update();
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        let key = super::super::skinforms::key_of(k);
+        w.render_extra(key, (120, 40));
+        let click = |w: &mut FormWindow, key: u64, (x, y): (i32, i32)| {
+            w.extra_pointer(key, PointerEvent::Moved(x, y));
+            let a = w.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+            let b = w.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+            w.update();
+            (a, b)
+        };
+        click(w, key, (2 * 40 + 20, 20));
+        let r = w.external();
+        w.render(r.resize.unwrap_or(w.size));
+        w.update();
+        let spec = w
+            .extra_windows(&ENV)
+            .into_iter()
+            .find(|s| s.key == UNDOCK_KEY0)
+            .expect("Fenster der Bibliothek");
+        assert_eq!(w.ml_window_key(), Some(UNDOCK_KEY0));
+        let (ww, wh) = spec.size;
+        assert!(w.render_extra(UNDOCK_KEY0, spec.size).is_some());
+        assert!(w.ml().view.content_info().starts_with('5'));
+        // Ziehen am Kopf (freie Fläche): Fenster verschieben
+        let (a, _) = click(w, UNDOCK_KEY0, testskin::LIBC_HEAD_FREE);
+        assert!(a.start_drag, "Ziehen am Kopf verschiebt das Fenster");
+        // Rand: Größe ändern (rechts unten, gleich innerhalb des durchsichtigen Rands)
+        let ins = w.undock_insets(UNDOCK_KEY0);
+        let (ex, ey) = (ww as i32 - ins.right - 1, wh as i32 - ins.bottom - 1);
+        assert!(
+            matches!(
+                w.edge_hit_at(Some(UNDOCK_KEY0), ex, ey),
+                Some(EdgeHit::Resize(_))
+            ),
+            "Rand ändert die Größe ({ins:?})"
+        );
+        // Menüknopf: Menü des Knopfs
+        let (mx, my, mw, mh) = testskin::LIBC_MENU;
+        click(w, UNDOCK_KEY0, (mx + mw / 2, my + mh / 2));
+        assert!(!w.popups(&ENV).is_empty(), "Menüknopf öffnet sein Menü");
+        w.popups_dismissed();
+        w.menu = None;
+        // Suchfeld: Klick gibt den Fokus, Tippen filtert
+        let (sx, sw, sh) = testskin::LIBC_SEARCH;
+        let sy = wh as i32 - 9 - 20 + 2;
+        click(w, UNDOCK_KEY0, (sx + sw / 2, sy + sh / 2));
+        assert_eq!(
+            w.ml_search_focused(),
+            Some(SearchTarget::Table),
+            "Klick ins Suchfeld gibt ihm den Fokus"
+        );
+        assert!(w.extra_wants_keys(UNDOCK_KEY0));
+        let field = |w: &mut FormWindow| {
+            let img = w.render_extra(UNDOCK_KEY0, spec.size).unwrap();
+            let mut v = Vec::new();
+            for y in sy..sy + sh {
+                for x in sx..sx + sw {
+                    v.push(img.pixel(x, y));
+                }
+            }
+            v
+        };
+        let empty = field(w);
+        w.extra_key(UNDOCK_KEY0, None, Some("Ben"));
+        w.update();
+        assert_ne!(field(w), empty, "Text im Suchfeld gezeichnet");
+        assert_eq!(w.ml().search.text, "Ben");
+        assert!(
+            w.ml().view.content_info().starts_with('2'),
+            "gefiltert: {}",
+            w.ml().view.content_info()
+        );
+        let f = w.ml_host().unwrap();
+        assert_eq!(f.quick_search_for(SearchTarget::Table).text, "Ben");
+        // Schließen: nur ausblenden, bleibt abgedockt
+        click(
+            w,
+            UNDOCK_KEY0,
+            (ww as i32 - testskin::LIBC_CLOSE_RIGHT + 8, 9 + 10),
+        );
+        assert_eq!(w.undock_open("Lib"), Some(false), "Schließen blendet aus");
+        assert!(w.form.undocked_form("Lib").is_some(), "bleibt abgedockt");
+        assert!(!w.library_open(), "nicht das eigene Bibliotheksfenster");
+    }
+
+    /// BUG-137 Nachtrag (b): Die per Skript abgedockte Bibliothek (Classic) zeigt im eigenen
+    /// Fenster die Titel der Bibliothek (vorher „0 / 00:00:00:00 / 0 B“, leerer Baum) und
+    /// lässt sich dort bedienen (Klick wählt eine Zeile).
+    #[test]
+    fn script_undocked_library_shows_titles() {
+        use super::super::undockwin::UNDOCK_KEY0;
+        let tracks = [
+            ("Ann", "Erste", "One"),
+            ("Ann", "Erste", "Two"),
+            ("Ben", "Zweite", "Three"),
+            ("Ben", "Zweite", "Four"),
+            ("Cid", "Dritte", "Five"),
+        ];
+        let mut fx = fixture_skin("b137", &tracks, &testskin::acs5_layout_switch(), false);
+        let w = &mut fx.win;
+        w.set_skin(std::path::Path::new("/nirgends/Wechsel.acs5"), None);
+        w.moved((300, 200));
+        w.extra_windows(&ENV);
+        w.render(w.size);
+        w.update();
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        let key = super::super::skinforms::key_of(k);
+        w.render_extra(key, (120, 40));
+        let (x, y) = (2 * 40 + 20, 20);
+        w.extra_pointer(key, PointerEvent::Moved(x, y));
+        w.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+        w.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+        w.update();
+        let r = w.external();
+        w.render(r.resize.unwrap_or(w.size));
+        w.update();
+        let spec = w
+            .extra_windows(&ENV)
+            .into_iter()
+            .find(|s| s.key == UNDOCK_KEY0)
+            .expect("Fenster der Bibliothek");
+        assert!(w.ml_visible(), "abgedockte Bibliothek gilt als sichtbar");
+        assert_eq!(w.ml_window_key(), Some(UNDOCK_KEY0));
+        assert!(w.render_extra(UNDOCK_KEY0, spec.size).is_some());
+        let f = w.ml_host().expect("Bibliothek im eigenen Fenster");
+        assert!(
+            w.ml().view.content_info().starts_with('5'),
+            "{}",
+            w.ml().view.content_info()
+        );
+        let (rx, ry) = point_of(f, LibraryHit::Row(1));
+        w.extra_pointer(UNDOCK_KEY0, PointerEvent::Moved(rx, ry));
+        w.extra_pointer(
+            UNDOCK_KEY0,
+            PointerEvent::Pressed(rx, ry, PointerButton::Left),
+        );
+        w.extra_pointer(
+            UNDOCK_KEY0,
+            PointerEvent::Released(rx, ry, PointerButton::Left),
+        );
+        w.update();
+        assert!(w.render_extra(UNDOCK_KEY0, spec.size).is_some());
+        let view = w.ml_view().expect("Ansicht");
+        assert!(view.is_selected(1), "Klick wählt Zeile 2");
     }
 }

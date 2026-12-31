@@ -7,7 +7,7 @@ use jam_render::{Pargb, Rect, Surface};
 use jam_skin_format::image::SkinImage;
 use jam_skin_format::xml::Element;
 
-use super::{draw_skin_image, tabs::ellipsize, Form};
+use super::{tabs::ellipsize, Form};
 
 mod playlist;
 mod playlist_input;
@@ -24,7 +24,7 @@ pub use playlist_input::{moved_order, ListKey, Modifiers, PlDrag, DRAG_THRESHOLD
 
 /// Vorgabe-Spalten der Tabelle (§3.2): Kopf, Breite, Filterknopf.
 pub const ML_COLUMNS: [(&str, i32, bool); 12] = [
-    ("#", 100, true),
+    ("#", 100, false),
     ("File Name", 100, false),
     ("Title", 100, true),
     ("Album", 100, true),
@@ -955,7 +955,15 @@ impl Form {
     /// `RowColorSelectedText` bzw. `RowColorSelectedTextInactive` (jeweils die anderen
     /// ersatzweise), unter der Maus `RowColorHoveredText`, sonst `RowColorText`; ohne diese
     /// die Farbe der Schrift `Font`.
+    ///
+    /// Antwort 545 (BUG-107/108): `RowColorHoveredText` gilt nur mit Alpha > 0, sonst die
+    /// normale Textfarbe (M5/Messa: `Skin.Color.None`, also keine Hervorhebung).
     fn ml_text_color(&self, i: usize, font: u32, focus: bool, sel: bool, hover: bool) -> u32 {
+        if hover && !focus && !sel {
+            if let Some(c) = self.ml_visible_color(i, "RowColorHoveredText") {
+                return c;
+            }
+        }
         const FOCUS: [&str; 3] = [
             "RowColorFocusedText",
             "RowColorSelectedText",
@@ -970,8 +978,6 @@ impl Form {
             &FOCUS
         } else if sel {
             &SEL
-        } else if hover {
-            &["RowColorHoveredText"]
         } else {
             &[]
         };
@@ -980,6 +986,11 @@ impl Form {
             .chain(std::iter::once(&"RowColorText"))
             .find_map(|n| self.ml_color(i, n))
             .unwrap_or(font)
+    }
+
+    /// Antwort 545: Farbe `name` nur, wenn sie nicht ganz durchsichtig ist (Alpha > 0).
+    fn ml_visible_color(&self, i: usize, name: &str) -> Option<u32> {
+        self.ml_color(i, name).filter(|c| c >> 24 != 0)
     }
 
     /// Farbe `name` einer Bibliotheksliste: wie [`Self::lcolor`], beim Gruppierungsbaum
@@ -999,8 +1010,22 @@ impl Form {
 
     /// Fläche einer ausgewählten Zeile: Schriftfarbe mit Deckkraft 0x50 [Festlegung W2,
     /// Rückfrage 223]; Fokus als 1 Pixel Rahmen in der Schriftfarbe mit Deckkraft 0xA0.
-    fn ml_mark_row(ops: &mut Vec<Op>, row: Rect, area: Rect, color: u32, sel: bool, focus: bool) {
+    /// Antwort 545: unter der Maus vorher `hover` (`RowColorHovered` mit Alpha > 0) – nach
+    /// Zeilen-/Wechselfarbe, vor Auswahl und Fokus.
+    #[allow(clippy::too_many_arguments)]
+    fn ml_mark_row(
+        ops: &mut Vec<Op>,
+        row: Rect,
+        area: Rect,
+        color: u32,
+        sel: bool,
+        focus: bool,
+        hover: Option<u32>,
+    ) {
         let rgb = color & 0x00FF_FFFF;
+        if let Some(h) = hover {
+            ops.push(Op::Fill(row, h, area));
+        }
         if sel {
             ops.push(Op::Fill(row, 0x5000_0000 | rgb, area));
         }
@@ -1032,6 +1057,7 @@ impl Form {
     ) {
         let (base, [ol, _, or, _]) = self.ml_text_offsets(i, true);
         let plain = self.ml_text_color(i, base.color, false, false, false);
+        let hot = self.ml_visible_color(i, "RowColorHovered");
         let mut y = area.y;
         for k in lib.scroll..lib.rows.len() {
             if y >= area.bottom() {
@@ -1039,8 +1065,8 @@ impl Form {
             }
             let row = Rect::new(area.x, y, area.w, rh);
             let (sel, focus) = (lib.is_selected(k), lib.focus == Some(k));
-            Self::ml_mark_row(ops, row, area, plain, sel, focus);
             let hover = self.library_hover == Some(crate::library::LibraryHit::Row(k));
+            Self::ml_mark_row(ops, row, area, plain, sel, focus, hot.filter(|_| hover));
             let mut style = base.clone();
             style.color = self.ml_text_color(i, base.color, focus, sel, hover);
             let mut x = x0;
@@ -1074,6 +1100,7 @@ impl Form {
     ) {
         let (base, [ol, _, or, _]) = self.ml_text_offsets(i, false);
         let plain = self.ml_text_color(i, base.color, false, false, false);
+        let hot = self.ml_visible_color(i, "RowColorHovered");
         let mut y = area.y;
         for k in lib.tree_scroll..lib.tree.len() {
             if y >= area.bottom() {
@@ -1082,9 +1109,9 @@ impl Form {
             let node = &lib.tree[k];
             let row = Rect::new(area.x, y, area.w, rh);
             let sel = lib.tree_selected == Some(k);
-            Self::ml_mark_row(ops, row, area, plain, sel, false);
-            // der gewählte Knoten ist zugleich der fokussierte
             let hover = self.library_hover == Some(crate::library::LibraryHit::TreeNode(k));
+            Self::ml_mark_row(ops, row, area, plain, sel, false, hot.filter(|_| hover));
+            // der gewählte Knoten ist zugleich der fokussierte
             let mut style = base.clone();
             style.color = self.ml_text_color(i, base.color, sel, sel, hover);
             let ind = ol + crate::library::TREE_INDENT * i32::from(node.depth);
@@ -1365,13 +1392,7 @@ impl Form {
                 Op::Image(t, frame, r, oc) => {
                     if let Some(img) = self.image_named(&t.image) {
                         let c = oc.intersect(&er).intersect(clip);
-                        match self.tint_color(&t) {
-                            Some((mode, color)) => {
-                                let tinted = super::tint_image(img, mode, color);
-                                draw_skin_image(s, &tinted, frame, r, &c);
-                            }
-                            None => draw_skin_image(s, img, frame, r, &c),
-                        }
+                        super::draw_skin_image_tinted(s, img, self.tint_color(&t), frame, r, &c);
                     }
                 }
                 Op::Text(_, l, oc) => {

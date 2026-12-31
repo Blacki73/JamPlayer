@@ -390,6 +390,12 @@ impl FormWindow {
                 .enabled(selected),
             MenuItem::separator(),
             MenuItem::submenu("sort", tr("menu.sort"), sort_items(any)).enabled(any),
+            // W-6: alle Gruppen zu- bzw. aufklappen
+            MenuItem::separator(),
+            MenuItem::new("groups.collapse", tr("menu.groups.collapse"))
+                .enabled(ui.collapsed.iter().any(|c| !c)),
+            MenuItem::new("groups.expand", tr("menu.groups.expand"))
+                .enabled(ui.collapsed.iter().any(|&c| c)),
         ];
         // R4 (W2): Podcast-Folgen als gehört bzw. nicht gehört markieren
         let eps = self.pc_menu_episodes();
@@ -579,10 +585,14 @@ impl FormWindow {
                 .mark(Mark::Check, self.close_to_tray()),
             MenuItem::separator(),
         ];
+        // BUG-121: ein entsprechendes eigenes Fenster des Skins ersetzt die festen Einträge
         v.push(
-            MenuItem::new("eq.window", tr("menu.eq.window"))
-                .mark(Mark::Check, self.equalizer_open())
-                .enabled(self.has_equalizer_window()),
+            self.replace_fixed_entry(
+                "eq.window",
+                MenuItem::new("eq.window", tr("menu.eq.window"))
+                    .mark(Mark::Check, self.equalizer_open())
+                    .enabled(self.has_equalizer_window()),
+            ),
         );
         // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo unter Wayland
         // als Popup, V6)
@@ -590,21 +600,29 @@ impl FormWindow {
         // `MusicLibraryFrame` (Haken = sichtbar)
         let docked_lib = self.form.docked_shown(&self.ml_docked_name());
         v.push(
-            with_key(
-                MenuItem::new("library", tr("menu.library")),
-                self.bindings.label("library"),
-            )
-            .mark(
-                Mark::Check,
-                docked_lib.unwrap_or_else(|| self.library_open()),
-            )
-            .enabled(docked_lib.is_some() || self.has_library_window()),
+            self.replace_fixed_entry(
+                "library",
+                with_key(
+                    MenuItem::new("library", tr("menu.library")),
+                    self.bindings.label("library"),
+                )
+                .mark(
+                    Mark::Check,
+                    docked_lib.unwrap_or_else(|| self.library_open()),
+                )
+                .enabled(docked_lib.is_some() || self.has_library_window()),
+            ),
         );
         v.push(
-            MenuItem::new("infobox", tr("menu.infobox"))
-                .mark(Mark::Check, self.infobox_open())
-                .enabled(self.has_infobox()),
+            self.replace_fixed_entry(
+                "infobox",
+                MenuItem::new("infobox", tr("menu.infobox"))
+                    .mark(Mark::Check, self.infobox_open())
+                    .enabled(self.has_infobox()),
+            ),
         );
+        // BUG-115: eigene Fenster des Skins mit `RegisterInMenu`
+        v.extend(self.skin_window_menu_items());
         v.push(
             MenuItem::new("qfi", tr("menu.qfi"))
                 .mark(
@@ -774,6 +792,12 @@ impl FormWindow {
         if let Some(r) = self.extra_menu_command(id) {
             return r;
         }
+        if let Some(changed) = self.skin_window_command(id) {
+            return Reaction {
+                redraw: changed,
+                ..Reaction::default()
+            };
+        }
         let mut r = Reaction::default();
         match id {
             "play" => return self.list_key(ListKey::Enter),
@@ -838,6 +862,12 @@ impl FormWindow {
                 r.redraw = true;
             }
             "quit" => r.close = true,
+            // W-6
+            "groups.collapse" | "groups.expand" => {
+                r.redraw = self
+                    .list_form_mut()
+                    .key_playlist_collapse_all(id == "groups.collapse");
+            }
             "remove.duplicates" | "remove.missing" | "sort.title" | "sort.artist"
             | "sort.album" | "sort.folder" | "sort.filename" | "sort.duration" | "sort.reverse"
             | "sort.shuffle" => {
@@ -1037,6 +1067,9 @@ impl FormWindow {
         };
         if let Err(e) = res {
             eprintln!("Playlist nicht geändert: {e}");
+        } else if id.starts_with("sort.") && id != "sort.reverse" {
+            // BUG-106: nach Album sortiert → Gruppen nach Album; andere Sortierung → Ordner
+            list.group_by_album = id == "sort.album";
         }
         s.refresh();
         self.update();
@@ -1236,6 +1269,11 @@ impl FormWindow {
         if let Some((k, e)) = self.frame_state_now() {
             self.skin_frames.insert(k, e);
         }
+        // BUG-112: Zähler des bisherigen Skins merken
+        self.skin_counters = self.skin_counters_now();
+        self.skin_windows = self.skin_windows_now();
+        // BUG-137 Teil 2: Fenster abgedockter Formulare gehören zum bisherigen Skin
+        self.undock_wins.clear();
         self.fold_docks = new.fold_docks;
         self.folds.clear();
         self.form = new.form;
@@ -1263,6 +1301,8 @@ impl FormWindow {
         self.loaded = new.loaded;
         self.skin_path = Some(path.to_path_buf());
         self.menu = None;
+        self.restore_skin_counters();
+        self.restore_skin_windows();
         self.form.set_pin_source(Arc::new(self.state.pin_source()));
         self.form.set_modifiers(jam_skin_engine::Modifiers {
             shift: self.modifiers.shift,
@@ -1280,6 +1320,8 @@ impl FormWindow {
         if let Some(p) = self.plm.rename.as_mut() {
             p.set_look(look.clone());
         }
+        // W-7: Dialog „Filter“
+        self.filter_set_look();
         if let Some(p) = self.sched.pane.as_mut() {
             p.set_look(look.clone());
         }

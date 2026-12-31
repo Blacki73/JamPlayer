@@ -468,3 +468,45 @@ fn rubber_band_selects_contained_elements_and_moves_together() {
     assert_eq!(rect_of(&e, "Bar"), (101, 30, 8, 60));
     assert_eq!(e.history.undo_len(), 1);
 }
+
+/// BUG-110: Klick und Ziehen in der Vorschau treffen bei jeder Zoomstufe und bei 130 %
+/// Fenster-Skalierung (`--scale 130`) das richtige Element und verschieben um den richtigen
+/// Betrag (Fenster-Skalierung und Zoom je genau einmal); die Stufe des Fensters ist wählbar.
+#[test]
+fn preview_hits_at_every_zoom_and_window_scale() {
+    for ui in [None, Some(130)] {
+        let mut probe = editor();
+        probe.ui_pct = ui;
+        let start = probe.preview_pct();
+        let mut zooms = probe.preview_scales();
+        assert!(zooms.contains(&start), "{start} fehlt in {zooms:?}");
+        // ringsum über alle Stufen zurück zur Startstufe
+        for _ in 0..zooms.len() {
+            probe.next_preview_scale();
+        }
+        assert_eq!(probe.preview_pct(), start);
+        zooms.retain(|&z| z != 125 && z != 175);
+        for z in zooms {
+            let mut e = editor();
+            e.ui_pct = ui;
+            e.preview_scale = Some(z);
+            e.grid = false;
+            let v = |e: &Editor, (x, y): (i32, i32)| (e.to_view(x), e.to_view(y));
+            // Klick auf die Mitte von Bar (Skin 100,10 8×60) wählt Bar, auf Play Play
+            let p = v(&e, (104, 40));
+            click(&mut e, p.0, p.1);
+            assert_eq!(selected(&e), "Bar", "ui {ui:?}, Zoom {z}");
+            let p = v(&e, (20, 20));
+            click(&mut e, p.0, p.1);
+            assert_eq!(selected(&e), "Play", "ui {ui:?}, Zoom {z}");
+            // Ziehen um Skin (23, 7) aus der Mitte wie bei 100 %: Ergebnis wie dort (Hilfslinien)
+            let (a, b) = (v(&e, (20, 20)), v(&e, (43, 27)));
+            drag(&mut e, a, b);
+            assert_eq!(rect_of(&e, "Play"), (35, 15, 20, 20), "ui {ui:?}, Zoom {z}");
+            // Rahmen der Auswahl liegt auf dem Element
+            let r = e.view_rect(jam_render::Rect::new(35, 15, 20, 20));
+            let (ox, oy) = e.preview_origin();
+            assert_eq!((r.x - ox, r.y - oy), v(&e, (35, 15)));
+        }
+    }
+}

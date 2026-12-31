@@ -190,6 +190,10 @@ pub struct Panes {
     /// Musikbibliothek (W2): Formular und Zustand
     pub library: Option<SkinPane>,
     pub ml: super::mlwin::MlState,
+    /// BUG-115: eigene Fenster des Skins (Formulare mit `master`, [`super::skinforms`])
+    pub custom: Vec<SkinPane>,
+    /// BUG-122: `master` je eigenem Fenster (gleiche Reihenfolge wie `custom`)
+    pub custom_masters: Vec<String>,
 }
 
 impl Panes {
@@ -204,11 +208,47 @@ impl Panes {
         if let Some(p) = qfi.as_mut() {
             p.form.rebind_source("prvPlayingFileInfo", "prvQFI");
         }
+        // BUG-115: übrige Formulare mit `master` als eigene Fenster des Skins (nicht
+        // eingebettete). BUG-122 (v0.10): die festen Formulare (`skin-forms.md` §1) nie, auch
+        // `DropWheel` nicht (erscheint nur beim Ziehen, noch nicht umgesetzt)
+        let known = [
+            INFOBOX_FORM,
+            QFI_FORM,
+            TRAY_FORMS[0],
+            TRAY_FORMS[1],
+            super::mlwin::ML_FORM,
+            super::eqwin::EQ_FORM,
+            "PlaylistFrame",
+            super::MAIN_FORM,
+            super::skinforms::DROP_WHEEL_FORM,
+        ];
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let main_stem = stem(main.name());
+        let mut custom = Vec::new();
+        let mut custom_masters = Vec::new();
+        for (n, master) in jam_skin_engine::skin_window_forms(loader.skin()) {
+            if known.iter().any(|k| stem(k) == stem(&n)) || stem(&n) == main_stem {
+                continue;
+            }
+            let Some(mut p) = SkinPane::load(loader, main, &[n.as_str()], &handler) else {
+                continue;
+            };
+            // BUG-116/124: ScrollView-Inhalt nur hier ohne Einfluss auf die Größe
+            p.form.set_scroll_content_free(true);
+            // BUG-116: ohne gemerkten Stand nach `InitialVisible` (fehlt = sichtbar); BUG-122:
+            // nur mit dem Hauptfenster als Master beim Start
+            p.open = super::skinforms::initially_visible(&p)
+                && super::skinforms::is_main_master(&master, main.name());
+            custom.push(p);
+            custom_masters.push(master);
+        }
         Panes {
             infobox: SkinPane::load(loader, main, &[INFOBOX_FORM], &handler),
             qfi,
             tray: SkinPane::load(loader, main, &TRAY_FORMS, &handler),
             library: SkinPane::load(loader, main, &[super::mlwin::ML_FORM], &handler),
+            custom,
+            custom_masters,
             ..Panes::empty()
         }
     }
@@ -234,6 +274,8 @@ impl Panes {
             desktop_clipboard: true,
             library: None,
             ml: Default::default(),
+            custom: Vec::new(),
+            custom_masters: Vec::new(),
         }
     }
 
@@ -266,6 +308,27 @@ impl Panes {
                         .hidden
                         .iter()
                         .map(|(c, v)| (*c, v.iter().cloned().collect()))
+                        .collect(),
+                    // W-7: Text- und Bereichsfilter (nur für Spalten dieser Art)
+                    text: c
+                        .text
+                        .iter()
+                        .filter(|(c, f)| {
+                            super::mlwin::filter_kind(**c) == super::mlwin::FilterKind::Text
+                                && !f.is_empty()
+                        })
+                        .map(|(c, f)| (*c, f.clone()))
+                        .collect(),
+                    ranges: c
+                        .ranges
+                        .iter()
+                        .filter(|(c, f)| {
+                            matches!(
+                                super::mlwin::filter_kind(**c),
+                                super::mlwin::FilterKind::Year | super::mlwin::FilterKind::Date
+                            ) && !f.is_empty()
+                        })
+                        .map(|(c, f)| (*c, *f))
                         .collect(),
                 };
                 Some(((s.parse().ok()?, g.parse().ok()?), st))
@@ -314,7 +377,7 @@ impl Panes {
             .ml
             .columns
             .iter()
-            .filter(|(_, c)| c.sort.is_some() || !c.hidden.is_empty())
+            .filter(|(_, c)| c.sort.is_some() || c.any_filter())
             .map(|((s, g), c)| {
                 (
                     format!("{s}:{g}"),
@@ -326,6 +389,8 @@ impl Panes {
                             .map(|(c, v)| (*c, v.iter().cloned().collect()))
                             .collect(),
                         widths: Default::default(),
+                        text: c.text.clone(),
+                        ranges: c.ranges.clone(),
                     },
                 )
             })
@@ -354,6 +419,7 @@ impl Panes {
         keep(&mut self.infobox, old.infobox);
         keep(&mut self.tray, old.tray);
         keep(&mut self.library, old.library);
+        // BUG-115: eigene Fenster stellt `restore_skin_windows` je Skin her
         self.ml = old.ml;
         self.ml.invalidate();
         self.qfi_enabled = old.qfi_enabled;
@@ -371,6 +437,7 @@ impl Panes {
             .chain(self.qfi.iter_mut())
             .chain(self.tray.iter_mut())
             .chain(self.library.iter_mut())
+            .chain(self.custom.iter_mut())
     }
 }
 
@@ -411,7 +478,7 @@ pub fn centered(screen: (i32, i32, u32, u32), size: (u32, u32)) -> (i32, i32) {
 }
 
 /// `v` so, dass [v, v + len) in [lo, lo + span) liegt (bei zu großem Fenster am Anfang).
-fn clamp_into(v: i32, len: u32, lo: i32, span: u32) -> i32 {
+pub fn clamp_into(v: i32, len: u32, lo: i32, span: u32) -> i32 {
     let hi = lo + span as i32 - len as i32;
     v.min(hi).max(lo)
 }
@@ -514,8 +581,7 @@ impl FormWindow {
         self.forms.tray.is_some()
     }
 
-    /// Ist die Tray-Steuerung offen? (Tests)
-    #[cfg(test)]
+    /// Ist die Tray-Steuerung offen? (Tests; BUG-122: Master eigener Fenster)
     pub fn tray_control_open(&self) -> bool {
         self.forms.tray.as_ref().is_some_and(|p| p.open)
     }
@@ -555,7 +621,7 @@ impl FormWindow {
             QFI_KEY => self.forms.qfi.as_ref(),
             TRAY_KEY => self.forms.tray.as_ref(),
             super::mlwin::ML_KEY => self.forms.library.as_ref(),
-            _ => None,
+            k => super::skinforms::index_of(k).and_then(|k| self.forms.custom.get(k)),
         }
         .map(|p| &p.form)
     }
@@ -567,6 +633,8 @@ impl FormWindow {
         st.library = self.ml_view();
         // Umschalter der Titelleiste bzw. des Bibliotheksknopfs (F6a, BUG-036/037)
         st.on_top = self.on_top;
+        // BUG-112: Nachtmodus aus dem Portal (ohne Desktop 0)
+        st.night_mode = self.desktop.as_ref().is_some_and(|d| d.appearance.dark());
         st.library_window = self.library_open();
         // S2 (BUG-062): abgedockte, ausgeblendete Playlist → `PlaylistFrame.Visible` = 0
         if let Some(p) = self.pl.as_ref().filter(|p| p.open && p.hidden) {
@@ -584,6 +652,19 @@ impl FormWindow {
             };
             if shown {
                 st.open_forms.push(p.name.clone());
+            }
+        }
+        // BUG-115: eigene Fenster – `.Visible`/`.Active` nach Sichtbarkeit (BUG-122: nur mit
+        // sichtbarem Master)
+        let shown: Vec<bool> = (0..self.forms.custom.len())
+            .map(|k| self.skin_window_shown(k))
+            .collect();
+        let f = &mut self.forms;
+        for (p, shown) in f.custom.iter().zip(shown) {
+            if shown {
+                st.open_forms.push(p.name.clone());
+            } else {
+                st.closed_forms.push(p.name.clone());
             }
         }
         if f.tray.as_ref().is_some_and(|p| p.open) {
@@ -785,6 +866,27 @@ impl FormWindow {
                 )
             });
         }
+        // BUG-115: eigene Fenster des Skins; erste Lage mittig über dem Hauptfenster, im
+        // Bildschirm (BUG-116), unter Wayland mit dem Hauptfenster als Elternfenster
+        for k in 0..self.forms.custom.len() {
+            // BUG-122: nur solange der Master sichtbar ist
+            if !self.skin_window_shown(k) {
+                continue;
+            }
+            if self.forms.custom[k].pos.is_none() {
+                let first = self.skin_window_first_pos(self.forms.custom[k].size());
+                self.forms.custom[k].pos = Some(first);
+            }
+            let p = &self.forms.custom[k];
+            v.push(ExtraSpec {
+                transient: true,
+                ..p.spec(
+                    super::skinforms::key_of(k),
+                    format!("{} – {}", super::skinforms::display_name(p), self.title),
+                    p.pos.unwrap_or_default(),
+                )
+            });
+        }
         v
     }
 
@@ -794,7 +896,7 @@ impl FormWindow {
             QFI_KEY => self.forms.qfi.as_mut(),
             TRAY_KEY => self.forms.tray.as_mut(),
             super::mlwin::ML_KEY => self.forms.library.as_mut(),
-            _ => None,
+            k => super::skinforms::index_of(k).and_then(|k| self.forms.custom.get_mut(k)),
         }
     }
 
@@ -848,6 +950,10 @@ impl FormWindow {
             return Reaction::default();
         };
         let errors = p.form.take_script_errors();
+        // BUG-115: Menüs eigener Fenster des Skins (`CustomContextMenu` …)
+        if let (Some(req), Some(_)) = (resp.menu, super::skinforms::index_of(key)) {
+            self.menu_request = Some((req, Some(key)));
+        }
         let mut r = Reaction {
             // die Schnellinfo bleibt, wo sie ist
             start_drag: resp.window_drag_started && key != QFI_KEY,
@@ -914,7 +1020,7 @@ impl FormWindow {
             INFOBOX_KEY => self.set_infobox_open(false),
             QFI_KEY => self.qfi_close(None),
             TRAY_KEY => self.close_tray_control(),
-            _ => false,
+            k => super::skinforms::index_of(k).is_some_and(|k| self.set_skin_window_open(k, false)),
         };
         Reaction {
             redraw,

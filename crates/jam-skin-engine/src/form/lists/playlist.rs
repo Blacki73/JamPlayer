@@ -133,6 +133,23 @@ fn group_name(t: &TrackData) -> String {
         .to_owned()
 }
 
+/// BUG-106 (Nachtrag): Gruppenname nach „Sortieren nach Album“: „Interpret – Album“; ohne
+/// Album der Ordnername in Klammern („Interpret – (Ordner)“), ohne Interpret nur „(Ordner)“
+/// bzw. „Album“. Interpret = Albuminterpret, sonst Interpret.
+pub fn artist_album_name(t: &TrackData) -> String {
+    fn some(v: &Option<String>) -> Option<&str> {
+        v.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+    let artist = some(&t.album_artist).or_else(|| some(&t.artist));
+    let album = some(&t.album)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("({})", group_name(t)));
+    match artist {
+        Some(a) => format!("{a} – {album}"),
+        None => album,
+    }
+}
+
 /// Gruppen aus aufeinanderfolgenden Einträgen mit gleichem `GroupFormatLine`-Wert
 /// [UNBESTÄTIGT, Rückfrage 132]: (Name, Einträge). Radio-Einträge (Y2) bilden statt eines
 /// Ordners die Gruppe [`crate::playback::RADIO_GROUP`] (übersetzt: `PlaylistData::radio_group`).
@@ -140,11 +157,15 @@ pub fn playlist_groups(data: &PlaylistData) -> Vec<(String, Vec<usize>)> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     let mut last_key: Option<String> = None;
     for (k, t) in data.entries.iter().enumerate() {
-        // Playlist „Podcasts“ (F6c): Gruppe = Album (Titel des Podcasts), auch für Adressen
-        let album = data
-            .group_by_album
-            .then(|| t.album.clone().filter(|a| !a.is_empty()))
-            .flatten();
+        // BUG-106 (Nachtrag): „Interpret – Album“ bzw. „Interpret – (Ordner)“, „(Ordner)“
+        let album = if data.album_with_artist && !t.stream {
+            Some(artist_album_name(t))
+        } else {
+            // Playlist „Podcasts“ (F6c): Gruppe = Album (Titel des Podcasts), auch für Adressen
+            data.group_by_album
+                .then(|| t.album.clone().filter(|a| !a.is_empty()))
+                .flatten()
+        };
         if let Some(a) = album {
             let key = format!("\0album\0{a}");
             if last_key.as_ref() != Some(&key) {
@@ -213,6 +234,7 @@ type SharedRows = Arc<(Vec<PlRow>, i32)>;
 pub(in crate::form) struct PlCache {
     entries: crate::playback::Tracks,
     by_album: bool,
+    with_artist: bool,
     radio: String,
     sig: u64,
     groups: Arc<Groups>,
@@ -233,6 +255,7 @@ impl PlCache {
     fn valid(&self, data: &PlaylistData) -> bool {
         self.entries.same(&data.entries)
             && self.by_album == data.group_by_album
+            && self.with_artist == data.album_with_artist
             && self.radio == data.radio_group_name()
     }
 
@@ -240,6 +263,7 @@ impl PlCache {
         PlCache {
             entries: data.entries.clone(),
             by_album: data.group_by_album,
+            with_artist: data.album_with_artist,
             radio: data.radio_group_name().to_owned(),
             sig: signature(data),
             groups: Arc::new(playlist_groups(data)),
@@ -408,6 +432,55 @@ impl Form {
         }
     }
 
+    /// BUG-119 (`skin-library.md` §3e): Hinweis „No results matching search query“
+    /// (übersetzbar) mittig oben in der Playlist, wenn die Schnellsuche nichts findet (Schrift
+    /// der Einträge).
+    pub fn playlist_no_results(&self, i: usize) -> bool {
+        !self.quick_search().text.is_empty()
+            && self
+                .pin_source
+                .playlist()
+                .is_some_and(|d| !d.entries.is_empty())
+            && self.playlist_rows(i).0.is_empty()
+    }
+
+    /// Erste Playlist dieses bzw. eines eingebetteten Formulars: (gezeigte Einträge, Hinweis
+    /// „No results“ sichtbar); `None` ohne Playlist (BUG-119, für Prüfungen).
+    pub fn first_playlist_shown(&self) -> Option<(usize, bool)> {
+        if let Some(i) = (0..self.nodes.len()).find(|&i| self.is_playlist(i)) {
+            let items = self
+                .playlist_rows(i)
+                .0
+                .iter()
+                .filter(|r| matches!(r.kind, PlRowKind::Item(_)))
+                .count();
+            return Some((items, self.playlist_no_results(i)));
+        }
+        self.docked
+            .iter()
+            .find_map(|d| d.form.first_playlist_shown())
+    }
+
+    pub(in crate::form) fn render_playlist_no_results(
+        &self,
+        i: usize,
+        s: &mut jam_render::Surface,
+        clip: &Rect,
+    ) {
+        if !self.text_enabled || !self.playlist_no_results(i) {
+            return;
+        }
+        let r = self.nodes[i].rect;
+        let st = self.pl_style(i, "ItemLine1Fonts", &[], HAlign::Center);
+        let h = self.line_h(&st).max(1) + 6;
+        let b = Rect::new(r.x, r.y + 4, r.w, h);
+        let txt = crate::uitext::ui_texts().no_results.clone();
+        let c = clip.intersect(&r);
+        if let Some(l) = text::layout_text_in(&self.fonts, &st, &txt, b, c.intersect(&b), c) {
+            text::draw_mask(s, &l.mask, l.color, &c);
+        }
+    }
+
     /// Schriftfarbe des laufenden Eintrags (`ItemLine1Fonts`, Zustand `Playing`) der ersten
     /// Playlist dieses Formulars bzw. seiner angedockten Formulare (z. B. `PlaylistFrame`),
     /// falls der Skin sie setzt (X5: aktuelle Liedtextzeile).
@@ -567,7 +640,7 @@ impl Form {
         let r = self.nodes[i].rect;
         let key = RowsKey {
             node: i,
-            needle: self.quick_search.needle(),
+            needle: self.quick_search().needle(),
             collapsed: ui.collapsed,
             header_h: m.header_h,
             item_h: m.item_h,
@@ -1115,6 +1188,48 @@ mod tests {
         let names: Vec<&str> = g.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Pod A", "Pod B", crate::playback::RADIO_GROUP]);
         assert_eq!(g[0].1, vec![0, 1]);
+    }
+
+    /// BUG-106 (Nachtrag): nach „Sortieren nach Album“ „Interpret – Album“; ohne Album
+    /// „Interpret – (Ordner)“, ohne Interpret „(Ordner)“ bzw. das Album; Albuminterpret vor
+    /// Interpret; gleiche Namen hintereinander bilden eine Gruppe.
+    #[test]
+    fn album_groups_with_artist() {
+        let t =
+            |path: &str, artist: Option<&str>, aa: Option<&str>, album: Option<&str>| TrackData {
+                path: path.into(),
+                artist: artist.map(str::to_owned),
+                album_artist: aa.map(str::to_owned),
+                album: album.map(str::to_owned),
+                ..TrackData::default()
+            };
+        let data = PlaylistData {
+            entries: vec![
+                t("/m/a/1.mp3", Some("Band"), None, Some("Platte")),
+                t("/m/a/2.mp3", Some("Band"), None, Some("Platte")),
+                t("/m/b/3.mp3", Some("Gast"), Some("Band"), Some("Platte")),
+                t("/m/lose/4.mp3", Some("Band"), None, None),
+                t("/m/ohne/5.mp3", None, None, None),
+                t("/m/c/6.mp3", None, None, Some("Nur Album")),
+                t("/m/c/7.mp3", Some("  "), None, Some(" ")),
+            ]
+            .into(),
+            group_by_album: true,
+            album_with_artist: true,
+            ..PlaylistData::default()
+        };
+        let g = playlist_groups(&data);
+        let names: Vec<(&str, usize)> = g.iter().map(|(n, e)| (n.as_str(), e.len())).collect();
+        assert_eq!(
+            names,
+            [
+                ("Band – Platte", 3),
+                ("Band – (lose)", 1),
+                ("(ohne)", 1),
+                ("Nur Album", 1),
+                ("(c)", 1)
+            ]
+        );
     }
 
     #[test]

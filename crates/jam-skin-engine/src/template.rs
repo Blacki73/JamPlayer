@@ -169,7 +169,25 @@ const VALUE_MACROS: &[&str] = &[
     "FileName",
     "FileSize",
     "Custom",
+    // BUG-131 (Antwort 561): Benutzervorlagen 4 und 5 mit Vorgaben aus der Anzeige von M5;
+    // BUG-132: 1–3 (skin-templates.md, Nachtrag 2026-12-31)
+    "UserTemplate1",
+    "UserTemplate2",
+    "UserTemplate3",
+    "UserTemplate4",
+    "UserTemplate5",
 ];
+
+/// BUG-132: Vorgabe von `%UserTemplate1` [UNBESTÄTIGT, skin-templates.md Nachtrag 2026-12-31].
+pub const USER_TEMPLATE_1: &str = "%IF(%Title,%Title,%FileName)";
+/// BUG-132: Vorgabe von `%UserTemplate2` [UNBESTÄTIGT, skin-templates.md Nachtrag 2026-12-31].
+pub const USER_TEMPLATE_2: &str = "%Artist";
+/// BUG-132: Vorgabe von `%UserTemplate3` [UNBESTÄTIGT, skin-templates.md Nachtrag 2026-12-31].
+pub const USER_TEMPLATE_3: &str = "%Album";
+/// BUG-131: Vorgabe von `%UserTemplate4` [UNBESTÄTIGT, aus der Anzeige der Referenz mit M5].
+pub const USER_TEMPLATE_4: &str = "%IF(%Artist,%Artist,) - %Album";
+/// BUG-131: Vorgabe von `%UserTemplate5` [UNBESTÄTIGT, aus der Anzeige der Referenz mit M5].
+pub const USER_TEMPLATE_5: &str = "%FileFormat, %SampleRate, %BitRate, %BitDepth, %Channels";
 
 /// Funktionsmakros (§2, §3); `time` aus §4.
 const FUNCTIONS: &[&str] = &[
@@ -513,6 +531,11 @@ fn file_macro(name: &str, t: &TrackData) -> String {
         "playcount" | "rating" => "-".into(),
         "albumartist" => opt(&t.album_artist),
         "comment" => opt(&t.comment),
+        "usertemplate1" => render(USER_TEMPLATE_1, &TextValue::FileInfo(Box::new(t.clone()))),
+        "usertemplate2" => render(USER_TEMPLATE_2, &TextValue::FileInfo(Box::new(t.clone()))),
+        "usertemplate3" => render(USER_TEMPLATE_3, &TextValue::FileInfo(Box::new(t.clone()))),
+        "usertemplate4" => render(USER_TEMPLATE_4, &TextValue::FileInfo(Box::new(t.clone()))),
+        "usertemplate5" => render(USER_TEMPLATE_5, &TextValue::FileInfo(Box::new(t.clone()))),
         // bekannt, ohne Wert (u. a. `%M`, Statistik, Dateizeiten)
         _ => String::new(),
     }

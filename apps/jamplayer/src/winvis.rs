@@ -7,7 +7,8 @@
 //!   2. sonst die Fenster, die JamPlayer kennt: Equalizer (`EqualizerFrame`, `EQUALIZER`, jeder
 //!      Name mit „Equalizer“), Infobox (`InfoBoxWindow`, `Info`), Musikbibliothek
 //!      (`MusicLibraryFrame`, jeder Name mit „Library“);
-//!   3. sonst bleibt der Befehl ohne Wirkung und wird einmal gemeldet.
+//!   3. BUG-115: sonst ein eigenes Fenster des Skins ([`super::skinforms`]); geprüft vor 2.;
+//!   4. sonst bleibt der Befehl ohne Wirkung und wird einmal gemeldet.
 //! - `<Formular>.Pin` (Andocken bzw. Anheften) [UNBESTÄTIGT, Rückfrage 477]: beim Hauptformular
 //!   „Immer im Vordergrund“ (`acMainStayOnTop`), bei der Playlist Andocken bzw. Ablösen (U6).
 //! - `TrayControl.PinChildren` [UNBESTÄTIGT, Rückfrage 477]: „Immer im Vordergrund“ der
@@ -115,9 +116,20 @@ impl FormWindow {
                 return true;
             }
         }
+        // BUG-137 Teil 2: Fenster eines per Skript abgedockten Formulars – nur ein-/ausblenden
+        if let Some(open) = self.undock_open(form) {
+            r.redraw |= self.set_undock_open(form, !open);
+            return true;
+        }
         // Visible: zuerst ein eingebettetes Formular (Dock-Bereich)
         if self.form.toggle_docked(form).is_some() {
             r.redraw = true;
+            return true;
+        }
+        // BUG-115: eigenes Fenster des Skins umschalten
+        if let Some(k) = self.skin_window_index(form) {
+            let open = !self.skin_window_open(k);
+            r.redraw |= self.set_skin_window_open(k, open);
             return true;
         }
         match known_window(form) {
@@ -128,6 +140,13 @@ impl FormWindow {
             Some(Known::InfoBox) => {
                 let open = !self.infobox_open();
                 r.redraw |= self.set_infobox_open(open);
+            }
+            // BUG-146: per Skript abgedockte Bibliothek unter anderem Namen – ihr Fenster
+            // ein- bzw. ausblenden, nicht das eigene Bibliotheksfenster öffnen
+            Some(Known::Library) if self.ml_undocked_name().is_some() => {
+                if let Some(n) = self.ml_undocked_name() {
+                    r.redraw |= self.set_undock_open(&n, false);
+                }
             }
             // N7 (BUG-082): eingebettete Bibliothek unter anderem Namen (M5: `ml`)
             Some(Known::Library) if self.form.toggle_docked(&self.ml_docked_name()).is_some() => {
@@ -143,14 +162,32 @@ impl FormWindow {
     }
 
     /// Schlüssel des Skins für [`SkinFrames`]: Dateiname in Kleinbuchstaben.
-    fn skin_key(&self) -> Option<String> {
+    pub(super) fn skin_key(&self) -> Option<String> {
         let p = self.skin_path.as_ref()?;
         Some(p.file_name()?.to_string_lossy().to_lowercase())
     }
 
-    /// Aktueller Zustand des ACS4-Skins bzw. der .jamps zum Merken; `None` bei anderen Skins.
+    /// BUG-125 (`skin-kompatibilitaet.md` v0.2, Antwort 560): Ist das eingebettete Formular
+    /// `name` beim ersten Start verborgen (`InitialVisible` = False im Schema)?
+    pub(super) fn docked_initially_hidden(&self, name: &str) -> bool {
+        self.form
+            .docked_form_named(name)
+            .and_then(|f| f.form_property("InitialVisible"))
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"))
+    }
+
+    /// Klappen die Dock-Bereiche dieses Skins (Startsichtbarkeit nach `InitialVisible` oder
+    /// Fenster folgt den Dock-Bereichen nach R2c/`jamps-format.md` §6)?
+    fn frames_managed(&self) -> bool {
+        self.fold_docks
+            || [FOLD_FRAMES[0].to_owned(), self.ml_docked_name()]
+                .iter()
+                .any(|n| self.docked_initially_hidden(n))
+    }
+
+    /// Aktueller Zustand der Dock-Bereiche zum Merken; `None` bei Skins ohne klappbare Bereiche.
     pub(super) fn frame_state_now(&self) -> Option<(String, SkinFrames)> {
-        if !self.fold_docks {
+        if !self.frames_managed() {
             return None;
         }
         let key = self.skin_key()?;
@@ -166,19 +203,28 @@ impl FormWindow {
         ))
     }
 
-    /// Zustand des ACS4-Skins bzw. der .jamps anwenden: gemerkt, sonst erster Start (eingebettete Formulare
-    /// verborgen, Grundgröße). Liefert die Größe des Hauptfensters; `None` bei anderen Skins.
+    /// Zustand der Dock-Bereiche anwenden: gemerkt, sonst erster Start – BUG-125 (Antwort 560):
+    /// verborgen sind nur eingebettete Formulare mit `InitialVisible` = False, unabhängig vom
+    /// Format; dann Grundgröße. Liefert die Größe des Hauptfensters; `None`, wenn nichts zu tun
+    /// ist.
     pub(super) fn apply_frame_state(&mut self) -> Option<(u32, u32)> {
-        if !self.fold_docks {
+        if !self.frames_managed() {
             return None;
         }
         let key = self.skin_key()?;
         match self.skin_frames.get(&key).copied() {
             None => {
+                let hide: Vec<String> = [FOLD_FRAMES[0].to_owned(), self.ml_docked_name()]
+                    .into_iter()
+                    .filter(|n| self.docked_initially_hidden(n))
+                    .collect();
+                if hide.is_empty() {
+                    return None;
+                }
                 // Platz der Dock-Bereiche in der Startgröße (fürs spätere Aufklappen)
                 let full = self.form.initial_size();
                 self.form.layout(full);
-                for n in [FOLD_FRAMES[0].to_owned(), self.ml_docked_name()] {
+                for n in &hide {
                     let n = n.as_str();
                     if self.form.docked_shown(n) == Some(true) {
                         let e = self.form.docked_extent(n).unwrap_or_default();
@@ -186,7 +232,6 @@ impl FormWindow {
                         self.form.set_docked_shown(n, false);
                     }
                 }
-                self.set_library_open(false);
                 // R2d (Antwort 500): Grundgröße = Mindestgröße ohne die Dock-Bereiche;
                 // angeordnet, bis sie sich nicht mehr ändert (Sichtbarkeiten hängen am Layout)
                 let mut size = self.form.min_size();
@@ -372,7 +417,8 @@ mod tests {
     /// `themes/jamdark` (ohne `CompatibilityMode`, Rückfrage 521) – erster Start kompakt 560×230
     /// ohne Playlist; der Knopf „Playlist“ der rechten Leiste blendet die angedockte Playlist ein
     /// (560×450) und wieder aus; Abdocken verkleinert, Andocken vergrößert das Hauptfenster; keine
-    /// Meldung „nicht unterstützt“. Dieselbe Datei als `.acs5` behält die Größe (ACS5-Regel).
+    /// Meldung „nicht unterstützt“. Dieselbe Datei als `.acs5` startet ebenso kompakt
+    /// (`InitialVisible`, BUG-125) und behält beim Einblenden die Größe (ACS5-Regel).
     #[test]
     fn jamdark_playlist_hide_and_detach() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
@@ -410,7 +456,8 @@ mod tests {
             "{:?}",
             win.commands.unknown()
         );
-        // Testfall 7: als ACS5 ausgegeben – Playlist sichtbar, Ausblenden ändert die Größe nicht
+        // Testfall 7: als ACS5 ausgegeben – BUG-125 (Antwort 560): Start ebenso kompakt nach
+        // `InitialVisible` (vorher sichtbar 560×450); Einblenden ändert die Größe nicht
         let jam_skin_format::jamps::Acs5Export::Ready(acs5, _) =
             jam_skin_format::jamps::strip_for_acs5(&built.skin).unwrap()
         else {
@@ -421,11 +468,16 @@ mod tests {
         let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
         win.set_skin(Path::new("/nirgends/JAMDark.acs5"), None);
         win.restore_layout(&WindowLayout::default());
-        assert_eq!(win.initial_size(), (560, 450));
-        win.render((560, 450)).unwrap();
+        assert_eq!(
+            win.initial_size(),
+            (560, 230),
+            "kompakt nach InitialVisible"
+        );
+        assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
+        win.render((560, 230)).unwrap();
         let r = click(&mut win, btn);
         assert_eq!(r.resize, None, "ACS5: Größe bleibt");
-        assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(false));
+        assert_eq!(win.form.docked_shown("PlaylistFrame"), Some(true));
     }
 
     /// BUG-099: Abdocken verkleinert das Hauptfenster von JAM Dark um den Bereich der Playlist –
@@ -1015,5 +1067,105 @@ mod tests {
         assert_eq!(known_window("JAMPMainForm"), Some(Known::Main));
         assert_eq!(known_window("MusicLibraryFrame"), Some(Known::Library));
         assert_eq!(known_window("Visualizer"), None);
+    }
+
+    /// BUG-125 (`skin-kompatibilitaet.md` §1/K2, Antworten 559/560): Dieselbe Struktur wie
+    /// BlissLite als ACS3 (Variante B), ACS4 und ACS5 startet gleich – 450×607 mit eingebetteter Playlist
+    /// (`SizeMinimal` des Dock-Bereichs zählt), die Bibliothek als eigenes Fenster, gleiches
+    /// Bild; der Start hängt nicht am Format.
+    #[test]
+    fn bliss_structure_same_in_acs4_and_acs5() {
+        let mut frames = Vec::new();
+        for (fmt, file) in [
+            // N12: auch ACS3 Variante B (nach der Umwandlung derselbe Objektbaum)
+            (testskin::BlissFormat::Acs3B, "BlissNachbau.acs3"),
+            (testskin::BlissFormat::Acs4, "BlissNachbau.acs4"),
+            (testskin::BlissFormat::Acs5, "BlissNachbau.acs5"),
+        ] {
+            let (skin, _) = super::super::load_skin(&testskin::bliss_like(fmt)).unwrap();
+            let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+            win.set_skin(Path::new(&format!("/nirgends/{file}")), None);
+            win.restore_layout(&WindowLayout::default());
+            let size = win.initial_size();
+            assert_eq!(size, testskin::BLISS_SIZE, "{fmt:?}");
+            assert_eq!(
+                win.form.docked_shown("PlaylistFrame"),
+                Some(true),
+                "{fmt:?}"
+            );
+            assert!(
+                win.library_open(),
+                "{fmt:?}: Bibliothek als eigenes Fenster"
+            );
+            let s = win.render(size).unwrap();
+            frames.push(s.data().to_vec());
+        }
+        assert!(frames[0] == frames[1], "gleiches Bild in ACS3 und ACS4");
+        assert!(frames[1] == frames[2], "gleiches Bild in ACS4 und ACS5");
+    }
+
+    /// W-8 (`theme-jamdark.md` v0.7 §5 Nr. 1): JAM Dark zeigt bei laufender Aufnahme
+    /// „recording“ in Rot unter der Zeitanzeige, linksbündig mit ihr, in der Zeile der
+    /// Transportknöpfe ohne sie zu überdecken; es blinkt 1 s an / 1 s aus über Skin-Mittel
+    /// (Zeitgeber `RecBlinkTimer` → Zähler `RecBlink`) – als `.jamps` und als ACS5-Export
+    /// gleich. Ohne Aufnahme verborgen.
+    #[test]
+    fn jamdark_recording_indicator_blinks() {
+        use jam_skin_engine::{PlaybackState, RadioCapture};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/jamdark");
+        let built = jam_tools::theme::build(&dir).unwrap();
+        let jam_skin_format::jamps::Acs5Export::Ready(acs5, _) =
+            jam_skin_format::jamps::strip_for_acs5(&built.skin).unwrap()
+        else {
+            panic!("Export blockiert")
+        };
+        let jamps = jam_skin_format::write_jamps(&built.skin, &[3; 16])
+            .unwrap()
+            .data;
+        let acs5 = jam_skin_format::write_acs5(&acs5, &[3; 16]).unwrap().data;
+        let recording = |on: bool| {
+            let st = PlaybackState {
+                radio_capture: Some(RadioCapture {
+                    active: on,
+                    ..RadioCapture::default()
+                }),
+                ..PlaybackState::default()
+            };
+            std::sync::Arc::new(st.pin_source())
+        };
+        for data in [jamps, acs5] {
+            let (skin, _) = super::super::load_skin(&data).unwrap();
+            let mut f = jam_skin_engine::Form::load(&skin, MAIN_FORM).unwrap();
+            f.set_pin_source(recording(false));
+            f.layout((560, 230));
+            let rec = |f: &jam_skin_engine::Form| f.find("mfRecording").unwrap().visible;
+            assert!(!rec(&f), "ohne Aufnahme verborgen");
+            f.set_pin_source(recording(true));
+            f.layout((560, 230));
+            assert!(rec(&f), "Aufnahme: sichtbar");
+            // Zeittakt ab Beginn der Aufnahme (der Player taktet laufend)
+            f.advance_clock(0);
+            let r = f.find("mfRecording").unwrap().rect;
+            let pos = f.find("mfPosition").unwrap().rect;
+            assert_eq!(r.x, pos.x, "linksbündig mit der Zeitanzeige");
+            assert!(r.y >= pos.bottom(), "unter der Zeitanzeige");
+            let prev = f.find("mfPrev").unwrap().rect;
+            assert!(r.right() <= prev.x, "überdeckt keinen Knopf");
+            assert!(
+                r.y < prev.bottom() && r.bottom() > prev.y,
+                "Zeile der Transportknöpfe"
+            );
+            // Blinken: nach 1 s aus, nach 2 s wieder an
+            f.advance_clock(1000);
+            f.layout((560, 230));
+            assert!(!rec(&f), "1 s: aus");
+            f.advance_clock(2000);
+            f.layout((560, 230));
+            assert!(rec(&f), "2 s: an");
+            // Aufnahme beendet: verborgen
+            f.set_pin_source(recording(false));
+            f.layout((560, 230));
+            assert!(!rec(&f));
+        }
     }
 }

@@ -497,3 +497,37 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
 4. Schatten: Wirkung von `Blur`, Vorgabe von `Size` (§6).
 5. Content Offsets bei `TextDisplay` (laut Hilfe nur für `Button` genannt).
 6. DPI-Skalierung (§4).
+
+## Nachtrag v0.25 (2026-12-31): Symbolzeichen und Deckkraft
+- Zeichen aus dem privaten Unicode-Bereich (U+E000–U+F8FF, U+F0000–U+10FFFF) erhalten **keine**
+  Ersatzschrift (§3 v0.24): Fehlt die Schrift des Elements (z. B. `Segoe Fluent Icons`,
+  `FluentSystemIcons-Filled`), wird das Zeichen nicht gezeichnet. Beobachtet: Die Referenz zeigt
+  in M5 „Skin Settings“ an diesen Stellen nichts; JamPlayer zeichnete große schwarze Symbole aus
+  einer Ersatzschrift über die Beschriftungen.
+- `BlendingModeOpacity` (0–255, Vorgabe 255) an Elementen (TextDisplay, Panel, Button …):
+  **v0.28 (2026-12-31) – v0.27 zurückgenommen:** Die Deckkraft gilt **immer** (Wert/255), auch ohne
+  `BlendingMode`; mit `BlendingMode` ≠ `bmNormal` zusätzlich die Mischart [UNBESTÄTIGT, vorerst
+  normale Mischung]. Neue Belege aus den M5-Daten: Die Schieber mit Deckkraft 10 bzw. 0 liegen
+  in den **Wellenform-Seiten** als halbdurchsichtige bzw. unsichtbare Bedienfläche über einer
+  `mwSeekBarWaveform…` (ohne Deckkraft); die sichtbare Leiste im Modus „Slider“ ist `SeekBar3`
+  (ohne Deckkraft, Seite `sliderseek` von `LayoutTabbedGroup7`). Die Symbole in „Skin Settings“
+  kommen aus einer **im Skin eingebetteten** Symbolschrift und sind mit Deckkraft 10 nur ein
+  Hauch – in der Referenz praktisch unsichtbar. Die fehlende Fortschrittsleiste (BUG-123) hat eine
+  andere Ursache (Seitenwahl/Sichtbarkeit, siehe BUGS.md BUG-123 Nachtrag).
+
+## Nachtrag v0.26 (2026-12-31): Ersatz für Segoe UI = Selawik (Entscheidung Projektinhaber/Spec-Team)
+- Für die Familien `Segoe UI`, `Segoe UI Light`, `Segoe UI Semilight`, `Segoe UI Semibold`,
+  `Segoe UI Bold` (und `Segoe UI` mit Stil fett) gilt als Ersatz **Selawik** (Microsoft, SIL OFL
+  1.1, als metrisch passender Ersatz für Segoe UI gebaut). Gewichte: Light → `selawkl`,
+  Semilight → `selawksl`, Regular → `selawk`, Semibold → `selawksb`, Bold/`fsBold` → `selawkb`.
+  Dateien liegen in `assets/fonts/selawik/` (mit `OFL.txt`); .deb und AppImage bringen sie mit
+  (Lizenztext mitliefern, Hinweis in den Drittanbieter-Angaben).
+- Reihenfolge unverändert: im Skin eingebettete Schrift (z. B. M5 `segoeui`) → installierte
+  Schrift → Ersatztabelle. Ist echtes Segoe UI installiert, wird es verwendet.
+- **Abweichung von der Referenzumgebung (bewusst):** Dort wird Segoe UI durch Liberation Sans
+  ersetzt (Tabelle oben); Liberation Sans läuft breiter, Beschriftungen werden abgeschnitten
+  (M5 „Skin Settings“: „KIN SETTINGS“, „Playback butto…“). Pixelvergleiche mit der Referenz für
+  Segoe-Skins gelten daher nicht mehr pixelgleich; Tests mit Testskins, die Segoe UI nutzen, auf
+  Selawik umstellen. Übrige Familien (`Arial`, `Calibri`, `Verdana` …) bleiben bei Liberation Sans.
+- Selawik deckt nur Latein ab; fehlende Zeichen über die Ersatzschrift je Zeichen (§3 v0.24).
+

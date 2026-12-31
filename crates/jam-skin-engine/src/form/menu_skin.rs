@@ -95,8 +95,8 @@ pub const EXTRA_MENUS: &[&str] = &[
 ];
 
 /// Name für [`PopupMenu::Extra`] bei einem Knopf an `<CustomContextMenu>.ContextMenu` (R2);
-/// der Inhalt (`items` des Providers) ist nicht beschrieben, der Player zeigt eigene
-/// Einträge [UNBESTÄTIGT, Rückfrage 489].
+/// Antwort 548: die Einträge (`items` des Providers) liefert
+/// [`Form::custom_menu_entries`], gewählt wird mit [`Form::custom_menu_choose`].
 pub const CUSTOM_CONTEXT_MENU: &str = "CustomContextMenu";
 
 impl PopupMenu {
@@ -171,6 +171,16 @@ impl Form {
         Some(self.target_form(&forms)?.playlist_ui(k))
     }
 
+    /// W-6: alle Gruppen der Playlist, die Tasten erhält, zu- bzw. aufklappen. Liefert, ob neu
+    /// zu zeichnen ist.
+    pub fn key_playlist_collapse_all(&mut self, collapse: bool) -> bool {
+        let Some((forms, k)) = self.key_playlist() else {
+            return false;
+        };
+        self.target_form_mut(&forms)
+            .is_some_and(|f| f.playlist_collapse_all(k, collapse))
+    }
+
     /// Einträge `items` (Indizes) der Playlist, die Tasten erhält, auswählen und den ersten
     /// fokussieren und zeigen (H4). Liefert, ob neu zu zeichnen ist.
     pub fn key_playlist_select(&mut self, items: &[usize]) -> bool {
@@ -227,6 +237,19 @@ impl Form {
         }
         if let Some(c) = color("ColorBorder2") {
             look.border2 = c;
+        }
+        // BUG-114 (`skin-library.md` §3d, M5), Antwort 550: Grund der Einträge und des
+        // Eintrags unter der Maus, beide über `Texture`
+        if let Some(c) = color("ColorItem").filter(|c| c >> 24 != 0) {
+            look.background = c;
+            look.item_color = Some(c);
+        }
+        if let Some(c) = color("ColorItemSelected").filter(|c| c >> 24 != 0) {
+            look.highlight = c;
+            look.item_color_selected = Some(c);
+        }
+        if let Some(r) = props::value(list, "CornerRadius").and_then(props::parse_int) {
+            look.corner_radius = r.max(0);
         }
         let image = |name: &str| {
             let t = TextureRef::parse(props::find(list, name)?);

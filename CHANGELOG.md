@@ -1,5 +1,162 @@
 # Änderungen
 
+## 0.14.3 – Testversion (2026-12-25)
+
+**Hinweis zum Update:** Playlists speichern „Gruppen nach Album“ (`group_by_album`), der
+Fensterzustand die Zähler je Skin (`skin_counters`), die eigenen Fenster der Skins je Skin
+(`skin_windows`) und die Text- und Bereichsfilter der Bibliothek (`text`, `ranges`); ältere
+Versionen übergehen die Felder.
+
+### Behoben
+
+- **Bibliotheksfenster in Classic (BUG-146):** Das in M5 und Charm per Layout „Classic“
+  abgedockte Bibliotheksfenster lässt sich ganz bedienen: Titelleiste (Verschieben, Maximieren,
+  Schließen), Größe am Rand, Schnellsuche und Menüknöpfe in der Fußzeile.
+- **Startgröße mit eingebetteter Playlist (BUG-145):** Skins wie der Editor-V3-Standardskin
+  starten wieder in ihrer richtigen Größe (353×475 statt 353×501); die Vorgabegröße des
+  Dock-Bereichs zählt nicht, nur die Mindestgröße der eingebetteten Playlist.
+- **Optionsknöpfe in M5 „Skin Settings“ (BUG-144):** Playlist tabs, Cover art und die übrigen
+  Optionen zeigen den richtigen Zustand (gewählte Option als oranger Kreis).
+- **Equalizer-Fenster beim ersten Start (BUG-143):** Skins, deren Equalizer-Fenster beim Start
+  sichtbar sein soll (kein `InitialVisible` = False), zeigen es beim ersten Start; mit
+  `Placement` rechts neben dem Hauptfenster (Editor-V3-Standardskin), Schatten überlappend.
+- **Fenstergröße nach der Layout-Wahl (BUG-142):** Nach dem Wechsel auf ein Layout mit
+  größerer Mindestgröße (M5 Modern) wird das Hauptfenster immer mindestens so groß, auch wenn
+  die Layout-Wahl der erste Klick nach dem Start ist; der Inhalt wird nicht mehr abgeschnitten.
+  Die neue Größe wird beim Fenstersystem angefordert, bis es sie bestätigt.
+- **Skalierung mit eingefärbten Bildern (BUG-141):** Bei 110 %, 125 %, 130 % usw. bleiben in
+  M5 „Skin Settings“ die Schalter unter „Layout“, „Theme“ und „Playback buttons“ sichtbar;
+  gleich große, verschieden eingefärbte Bilder vertauschen nicht mehr ihren Inhalt.
+  Eingefärbte Bilder nutzen bei Skalierung die passende hochauflösende Variante.
+- **Skriptmeldungen (BUG-139):** Skins, die Elemente ansprechen, die es nicht gibt (Charm,
+  M5), erzeugen keine Fehlermeldung mehr; das Skript läuft weiter wie im Original.
+
+- **Layout-Wahl in Charm und M5 (BUG-137):** Standard, Modern und Classic in „Skin Settings“
+  wechseln die sichtbaren Teile des Hauptfensters, docken die Bibliothek an bzw. ab und
+  verkleinern das Fenster auf die Mindestgröße des neuen Layouts. In Classic erscheint die
+  Bibliothek als eigenes Fenster mittig über dem Hauptfenster, mit allen Titeln und bedienbar;
+  Schließen blendet es aus (wieder über das Hauptmenü). Das Hauptfenster bekommt in Classic die
+  volle Mindesthöhe. Layout, Lage und Größe bleiben nach einem Neustart erhalten.
+- **M5-Visualisierung bei Radio und Podcasts (BUG-134):** Rechtsklick auf das runde bzw. eckige
+  Cover-Feld schaltet die Visualisierung auch ohne Cover um.
+- **Verweis „old skin“ in Charm (BUG-135):** Skins können per Skript auf einen anderen
+  installierten Skin wechseln (Suche über den Namen in allen Skin-Ordnern); fehlt er, erscheint
+  ein Hinweis.
+- **Bildlaufleisten (BUG-136):** Die Listen im Podcast-Fenster, in „Podcast suchen und
+  abonnieren“, im Radio-Browser, in der Filterliste der Bibliothek und in den Aufklapplisten der
+  Einstellungen haben eine Bildlaufleiste (Mausrad, Ziehen, Klick in die Bahn).
+- **Charm-Navigationsknöpfe (BUG-126):** Wiedergabe, Stopp, Vor und Zurück liegen mittig in
+  der Kopfzeile des Hauptfensters statt oberhalb des Fensters.
+- **Charm-Symbole (BUG-130):** Die Symbole der unteren Leiste erscheinen als kleine Zeichen
+  statt als weiße Balken, auch der Knopf „Entfernen“.
+- **Charm-Titelzeilen (BUG-132):** Titel, Interpret und Album erscheinen im Kopf des
+  Hauptfensters.
+- **Charm-Fortschrittsleiste (BUG-133):** Beim Abspielen erscheint die breite Leiste mit
+  Fortschritt statt einer dünnen Linie (vorläufig ohne Wellenform).
+- **Charm-Farben (BUG-129):** Skripte färben auch Werkzeugleisten anderer Fenster um, ohne
+  Skriptfehler – auch beim Start und in eingebetteten Fenstern.
+- **Umgewandelte ACS3/ACS4-Skins:** einfarbige Flächen bleiben nach dem Speichern als ACS5 im
+  Skin-Editor erhalten (die Umwandlung schreibt die Farbangaben wie das Original).
+- **Verweise und Schnellsuche (Nachträge BUG-119/127):** Pfeiltasten im Suchfeld des Baums
+  bewegen die Auswahl im Baum; Verweise in Skins öffnen keine Adresse, wenn der Skin das
+  abfängt; Hintergrundfarben in formatiertem Text werden gezeichnet.
+
+- **Bliss-Skins und Startzustand (BUG-125):** Ob eine eingebettete Playlist bzw. Bibliothek
+  beim ersten Start sichtbar ist, richtet sich nach dem Skin (`InitialVisible`), nicht mehr nach
+  dem Dateiformat; Bliss startet mit Playlist in der vorgesehenen Größe, die Bibliothek als
+  eigenes Fenster. JAM Dark startet wie bisher kompakt.
+- **Charm-Skripte (BUG-129):** Skripte finden Elemente in allen Fenstern des Skins.
+- **M5-Titelzeilen (BUG-131):** Titel, Interpret/Album und Technikzeile erscheinen im
+  Infobereich; zu lange Zeilen laufen durch.
+
+- **M5: Fortschrittsleiste und Symbole (BUG-123):** Die Fortschrittsleiste im Hauptfenster
+  erscheint beim Abspielen; die Deckkraft von Elementen gilt wieder immer (die Symbole in
+  „Skin Settings“ bleiben fast unsichtbar).
+- **Formatierter Text in Skins (BUG-127):** Fett, kursiv, Farben und Verweise (BB-Codes) in
+  Textanzeigen werden dargestellt, mehrzeilig umbrochen; ein Klick auf einen Verweis löst die
+  Aktion des Skins aus.
+- **Skript-Fehler „Zugriff auf nil“ in Charm (BUG-128):** Skripte können den Menüstil über
+  `Theme:ContextMenu` ändern.
+
+- **Getrennte Schnellsuchen (BUG-119):** Die Suchfelder unter Baum, Tabelle und Playlist
+  filtern nur ihre eigene Liste; ✕ und Esc leeren nur das eigene Feld. Findet die Suche in
+  der Playlist nichts, steht dort „Keine Treffer für die Suche“.
+- **Segoe UI (BUG-120):** Skins mit Segoe UI (M5) werden mit der mitgelieferten Schrift
+  Selawik dargestellt statt mit Liberation Sans; Beschriftungen wie „SKIN SETTINGS“ passen
+  wieder.
+- **Menü und Fenster von M5 (BUG-121, BUG-122):** „Equalizer“ steht nur noch einmal im
+  Hauptmenü und öffnet den Equalizer des Skins. Beim Start öffnen keine fremden Fenster mehr
+  (`DropWheel` und Formulare ohne Hauptfenster nie, „Visualisierung“ erst nach Rechtsklick auf
+  das Cover).
+- **M5-Hauptfenster (BUG-123, BUG-124):** Die Fortschrittsleiste ist wieder sichtbar; die
+  Anordnung des Hauptfensters ist wieder wie vor der Änderung für „Skin Settings“.
+
+- **Gruppen nach Album (BUG-106):** Nach „Sortieren nach Album“ heißen die Gruppenköpfe der
+  Playlist „Interpret – Album“ (aus den Tags) statt des Ordners; ohne Album „Interpret –
+  (Ordner)“, ohne Interpret „(Ordner)“. Eine andere Sortierung kehrt zu den Ordnern zurück.
+- **Farbschemata der Skins (BUG-112):** Hell/Dunkel/Auto von Skins wie M5 und Messa wirken in
+  allen Fenstern des Skins (Hauptfenster, eingebettete Formulare, Bibliothek …), die Wahl wird
+  je Skin gespeichert. „Auto“ folgt dem Desktop: Bevorzugt er dunkles Aussehen (XDG-Portal
+  `color-scheme`), gilt `NightMode` = 1; Wechsel werden zur Laufzeit übernommen. Der
+  Farbschema-Knopf des Skins (M5) öffnet per Rechtsklick das Menü des Skins mit „(Auto)“,
+  „Light“, „Dark“ (gewählter Eintrag mit Punkt); der Linksklick behält seine eigene Aktion.
+- **Hervorhebung in der Bibliothek (BUG-107, BUG-108):** Die Zeile unter der Maus war in M5
+  weiß auf weiß, in Messa dunkelgrau auf dunkelgrau. Sie folgt jetzt den Farben des Skins für
+  Hintergrund und Text unter der Maus; durchsichtige Farben gelten als nicht gesetzt (in M5 und
+  Messa also keine Hervorhebung).
+- **Dialoge fester Größe (BUG-109):** behalten ihre Größe, wenn der Compositor sie verändert
+  (etwa beim Öffnen einer Ordnerauswahl); Knöpfe und Klickflächen passen dann zusammen. Unter
+  weston nicht nachgestellt, Bestätigung am echten System offen.
+- **Skin-Editor, Zoom der Vorschau (BUG-110):** Die Startstufe (z. B. 130 %) ist wieder
+  wählbar; bei jeder Stufe treffen Klicks, Rahmen und Ziehen die Elemente.
+- **Skin-Editor, verwendete Ressourcen (BUG-111):** folgen Verweisen über das
+  Ressourcenverzeichnis: Verzeichniseintrag, Bild, Bildsatz und DPI-Varianten, jeweils
+  anklickbar.
+- **Bibliotheksfilter als Aufklappfeld (BUG-113):** Text-, Jahres- und Datumsfilter öffnen
+  direkt unter dem Spaltenkopf ohne Rahmen und Titel und schließen wie ein Menü: erneuter Klick
+  auf den Filterknopf, Klick woanders (auch in ein anderes Fenster), Esc, Verschieben oder
+  Größenänderung des Fensters. Ohne OK bleibt der Filter unverändert.
+- **Farbschema-Menü lesbar (BUG-114):** Menüs folgen dem Menüstil des Skins vollständig, auch
+  der Grundfarbe der Einträge (`ColorItem`) und runden Ecken; im M5-Menü also dunkle Schrift
+  auf hellem Grund bzw. umgekehrt. Trennlinien („-“) und Häkchen-Einträge („Show more button“)
+  erscheinen wie vorgesehen.
+- **Knöpfe in Skin-Fenstern (BUG-118):** Die Radioknöpfe in M5 „Skin Settings“ (Layout,
+  Farbschema, Wiedergabe) wirken: Elemente, deren Bild nur an deckenden Stellen auf die Maus
+  reagieren soll (`HitTestMode`), lassen Klicks, Mausrad und Hover an durchsichtigen Stellen
+  an das Element darunter durch. Außerdem nehmen an eine Quelle gebundene Zähler des Skins
+  geschriebene Werte an.
+- **Größe und Lage der Skin-Fenster (BUG-116):** „Skin Settings“ in M5 öffnet in seiner
+  vorgesehenen Größe (der rollbare Inhalt zählt nicht mit), mittig über dem Hauptfenster und
+  ganz im Bildschirm, beim ersten Start sichtbar, sofern der Skin es nicht anders festlegt;
+  unter Wayland bleibt es über dem Hauptfenster.
+- **Keine schwarzen Symbole mehr (BUG-117):** Symbolzeichen aus Schriften, die nicht
+  installiert sind, werden nicht mehr durch andere Schriften ersetzt; die Deckkraft von
+  Elementen (`BlendingModeOpacity`) wirkt. Menüs zeichnen die Grundfarbe der Einträge über der
+  Textur und glätten die runden Ecken.
+- **Eigene Fenster der Skins (BUG-115):** Formulare wie „Skin Settings“ in M5 öffnen über ihren
+  Knopf als eigenes Fenster (mittig über dem Hauptfenster), schließen über ihren eigenen Knopf
+  und stehen, wenn der Skin es vorsieht, im Hauptmenü. Lage und Sichtbarkeit merkt sich
+  JamPlayer je Skin.
+
+### Neu
+
+- **JAM Dark: Aufnahmeanzeige (W-8):** Während einer Aufnahme blinkt unter der Zeitanzeige ein
+  rotes „recording“ – auch im ACS5-Export.
+- **Skin-Diagnose (`jam-theme layout`, `jam-theme res`):** Das Skin-Werkzeug listet die
+  Anordnung eines Formulars (Rechtecke, Sichtbarkeit mit Grund, Mindestgrößen) und den Weg
+  einer Verzeichnis-ID bis zum Bild samt Zeichenregel; für Fehlerberichte zu fremden Skins.
+  `--playing` zeigt den Zustand mit einem spielenden Testtitel, dazu Bindungen und Provider
+  mit ihren Werten.
+- **Playlist:** Kontextmenü „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“ (W-6).
+- **Bibliothek, Filter je Spaltenart (W-7):** Titel, Album und Interpret filtern über eine
+  Eingabezeile mit bis zu zehn Vorschlägen (Einträge mit ✕, „(leer)“, „alle“; getippter Text
+  gilt als „enthält“); Jahr und Zuletzt gespielt über einen Bereich von – bis (Jahr mit ↑/↓ und
+  Mausrad, Datum mit kleinem Kalender). Die Auswahlliste bleibt für Genre, Labels und
+  Bewertungen; „#“, Dateiname und Dauer haben keinen Filterknopf mehr. Der Zustand gilt je
+  Ansicht und wird gespeichert. „Zuletzt gespielt“ zeigt und filtert in Ortszeit. Die Listen
+  und Felder des Filterdialogs übernehmen die Farben der Filterliste des Skins (Hintergrund,
+  Zeilen, Hervorhebung beim Überfahren, Auswahl, Schrift), sonst die bisherigen.
+
 ## 0.14.2 – Testversion (2026-12-25)
 
 **Hinweis zum Update:** Lesezeichen speichern ihren Typ (`kind`, „podcast“ bzw. „radio“);

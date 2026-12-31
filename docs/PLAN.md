@@ -527,6 +527,13 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **J4** | Abnahme JAM Dark (Bericht 0 Warnungen, GUI-Tests; Spec-Team: ACS5-Export in der Referenzumgebung; Projektinhaber: Sichtprüfung) – *Implementierung erledigt (t13-j): Bericht ohne Warnungen, GUI-Test `jamdark_default_skin`; offen: ACS5-Export in der Referenzumgebung, Sichtprüfung* |
 | **D6** *(Tests erledigt, t13-d; Freigabe vorbereitet t13-rel, Prüfliste im README)* | Bildvergleich bei 100 % unverändert; Tests bei 125/130/150/200 %; Freigabe |
 
+## Meilenstein Testversion v0.14.3 (Freigabe vorbereitet t143-n2)
+
+| Schritt | Inhalt |
+|---|---|
+| **N1** *(erledigt, t143-n1)* | Prüfliste 0.14.2: BUG-106 (Gruppen nach Album), BUG-107/108 (Hervorhebung in der Bibliothek), BUG-109 abgesichert (Dialoge fester Größe), BUG-110/111 (Skin-Editor: Zoom der Vorschau, Ressourcenkette), W-6 (alle Gruppen ein-/ausklappen) |
+| **N2** *(erledigt, t143-n2)* | Antwort 545: `RowColorHovered`/`RowColorHoveredText` nur mit Alpha > 0 (`skin-list-controls.md` §3.1); Freigabe 0.14.3: Version, CHANGELOG, metainfo |
+
 ## Meilenstein Testversion v0.14.2 (Freigabe vorbereitet t142-n2)
 
 | Schritt | Inhalt |
@@ -554,3 +561,93 @@ Spec: `docs/spec/ui-scaling.md` v0.1 (2026-12-25).
 | **N4** *(erledigt, t13-fix)* | Ergebnisse der Prüfliste 0.13.0 des Projektinhabers |
 | **N9** | **Rückmeldungen zur Prüfliste 0.14.0** (vor der Freigabe): BUG-086 (M5 Playlist abdocken), BUG-087 (Bildlaufleisten Bibliothek), BUG-088 (Schrift Skin-Editor), BUG-089 (Wiederandocken durch Ziehen), BUG-090 (Spaltenbreiten), BUG-091 (Über-Dialog friert ein), BUG-092 (Wiederholen/Zufall sofort), BUG-093 (EQ-Vorgabename), BUG-094 (JAM Dark Spektrum) |
 | **N8** *(vorbereitet t14-rel)* | Freigabe 0.14.0: Version, CHANGELOG, Prüfliste (jetzt `docs/pruefliste.md`), Lizenzlisten, audit, msrv, `make dist` mit `JAMDark-0.14.0.jamps` |
+
+## Meilenstein Testversion v0.14.3 (ab 2026-12-25, Branch testversion-0.14.3)
+Rückmeldungen nach 0.14.2: BUG-106 bis BUG-111, W-6 (Auftrag 0.14.3/N1).
+Rückmeldungen Prüfliste 0.14.3: BUG-112 (Farbschemata, NightMode aus dem XDG-Portal), Nachtrag
+BUG-106 („Interpret – Album“), W-7 (Bibliotheksfilter je Spaltenart) (Auftrag 0.14.3/N3, t143-n3).
+Antworten 548/549: Farbschema-Menü (`CustomContextMenu` als Kontextmenü eines Knopfs), Farben
+der Filterliste (`StyleFilterBox`) im Filterdialog, „Zuletzt gespielt“ in Ortszeit (Auftrag
+0.14.3/N4, t143-n4).
+Prüfliste 0.14.3, zweite Runde: BUG-113 (Filter als Aufklappfeld), BUG-114 (Menüstil
+`ColorItem`, Trennlinie, Häkchen-Eintrag), BUG-115 (eigene Fenster des Skins) (Auftrag
+0.14.3/N5, t143-n5).
+Prüfung mit M5: BUG-116 (Anfangsgröße ohne ScrollView-Inhalt, Lage im Bildschirm,
+`InitialVisible`, Elternfenster unter Wayland), BUG-117 (Symbolzeichen ohne Ersatzschrift,
+`BlendingModeOpacity`), Antworten 550/551 (Auftrag 0.14.3/N6, t143-n6).
+BUG-118 (Knöpfe im ScrollView von „Skin Settings“, gebundene Zähler nehmen geschriebene
+Positionen an) (Auftrag 0.14.3/N7, t143-n7); Ursache mit echtem M5: `HitTestMode` 2 des
+Rahmen-Panels (Auftrag 0.14.3/N8, t143-n8).
+Prüfliste 0.14.3, dritte Runde: BUG-119 (getrennte Schnellsuchen), BUG-120 (Selawik für Segoe
+UI), BUG-121 (keine Doppeleinträge im Menü), BUG-122 (feste Formulare keine Fenster,
+Rechtsklick auf das Cover), BUG-123 (`BlendingModeOpacity` nur mit Modus), BUG-124 (ScrollView-
+Regel nur in eigenen Fenstern) (Auftrag 0.14.3/N9, t143-n9).
+BUG-123 Nachtrag (Deckkraft immer, `acPlayerStopAtEnd.Action` mit Titel), Kompatibilität Runde 1:
+BUG-127 (BB-Codes, Verweise), BUG-128 (`Theme:`-Objekte), Formatgrenzen aufgelistet; BUG-125/126
+offen (Auftrag 0.14.3/N10, t143-n10).
+BUG-125 (Startsichtbarkeit nach `InitialVisible`, `SizeMinimal` des Dock-Bereichs zählt),
+BUG-129 (`FindObject` über Formulargrenzen), BUG-131 (`TextFormat`, `%UserTemplate4/5`, Marquee);
+BUG-126/130 offen (Daten erfragt) (Auftrag 0.14.3/N11, t143-n11).
+BUG-130 (gleiche Zeilen nur mit Rändern), Nachträge 555/558, ACS3-Vergleichstest; BUG-126 mit
+Anhang A nicht nachgestellt (Rückfrage 566) (Auftrag 0.14.3/N12, t143-n12).
+Diagnosewerkzeug `jam-theme layout`/`res` für die Ist-Werte zu BUG-126/130 (mit `fram`/`ifam`),
+BUG-126 behoben (`SizeMaximal` 0 = frei auch bei `AllowResizeBy…` = False) (Auftrag 0.14.3/N13,
+t143-n13).
+BUG-130 (Farbfläche nur mit `ifam` X = Y, v1.12), BUG-132 (`%UserTemplate1–3`), BUG-133
+(Wellenform-Leiste als Fläche mit Fortschritt, Übergang), BUG-129 Rest (Layout-Elemente anderer
+Formulare, `Color.ID`); `layout --playing` mit Bindungen und Providern (Auftrag 0.14.3/N14,
+t143-n14).
+BUG-129 Rest 2 (Elementnamen ab dem Laden in jedem Formular), BUG-133 `Waveform.Offsets`
+geprüft, Umwandlung schreibt `ifam` wie die Referenz (Antwort 569) (Auftrag 0.14.3/N15, t143-n15).
+BUG-134 (Kontextmenü-Umschalter an den Eltern), BUG-135 (`ApplySkin` über den Namen), BUG-136
+(gemeinsame Bildlaufleiste `jam_ui::listbar` in fünf Listen), W-8 (JAM Dark „recording“) (Auftrag
+0.14.3/N16, t143-n16).
+BUG-137 Teil 1: Layout-Umschaltung per Skript (`Tag`, Zählerskript ohne Binding, Formular-Objekte
+mit `Visible`/`RegisterInMenu`/`Dock`/`Undock`, `Restriction`, `WindowState`, `Width`/`Height` = 1),
+`jam-theme layout --counter`; Teil 2: eigenes Fenster für per Skript abgedockte Formulare außer der
+Playlist (Auftrag 0.14.3/N17, t143-n17).
+BUG-137 Teil 2: eigenes Fenster für per Skript abgedockte Formulare (Größe Dock-Bereich +
+`ContentExtends`, mittig über dem Hauptfenster, Schließen blendet aus, gemerkt je Skin), `jam-theme
+layout` mit Fenstergröße (Auftrag 0.14.3/N18, t143-n18).
+BUG-137 Nachtrag: Mindestgröße bei der Zielgröße (AutoHide), abgedockte Bibliothek mit Daten und
+Bedienung (Auftrag 0.14.3/N19, t143-n19).
+BUG-139 (Zugriffe auf nil übergehen), BUG-138 nicht nachstellbar – `Switch` mit `OnClick` geht
+(Rückfrage 571), `jam-theme layout` mit Ereignis-Handlern (Auftrag 0.14.3/N20, t143-n20).
+BUG-140/141 und „erster Klick“ mit Mustern nicht nachgestellt, Tests als Absicherung, Ist-Werte
+erfragt (Rückfragen 572, 573) (Auftrag 0.14.3/N21, t143-n21).
+BUG-141 Rahmen-Panel mit Varianten/Einfärben und BUG-140 `Dock` auf angedockte Playlist im
+Muster ohne Fehler; `res` mit Deckkraft der 9-Slice-Mitte, `preview --hide` (Auftrag 0.14.3/N22,
+t143-n22).
+BUG-141 behoben: Zwischenspeicher skalierter Bildteile prüft den Inhalt (kurzlebige eingefärbte
+Kopien bekamen sonst fremde Teile), eingefärbte Bilder mit dpi-Variante (Auftrag 0.14.3/N23,
+t143-n23).
+BUG-142: nach der Layout-Umschaltung per Skript mindestens die Mindestgröße des neuen Layouts,
+auch ohne Größenwunsch des Skripts (Auftrag 0.14.3/N24, t143-n24).
+BUG-142 Nachtrag: Größe des Hauptfensters gegen die vom Fenstersystem bestätigte Größe
+(`WindowContent::surface_resized`), Anforderung bis zur Bestätigung wiederholt; X11-GUI-Test
+(Auftrag 0.14.3/N25, t143-n25).
+BUG-143: Equalizer-Fenster des Skins beim ersten Start nach `InitialVisible`, erste Lage nach
+`Placement` value 2; BUG-144 Einzelbildgruppen nach §5 v0.11 (Auftrag 0.14.3/N26, t143-n26).
+BUG-145: Dock-`SizeMinimal` zählt nicht (Regel aus N11 zurückgenommen, Antwort 559 berichtigt);
+`Placement` value 2 nach Messung (Auftrag 0.14.3/N27, t143-n27).
+BUG-146: abgedockte Bibliothek (Classic) ganz bedienbar – übrige Ereignisse an das abgedockte
+Formular (Auftrag 0.14.3/N28, t143-n28).
+
+## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
+Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor
+von AIMP 5 (aimp.ru/blogs/?p=1054, März 2021) beschreibt (nur als Funktionsliste, eigene Umsetzung,
+eigene Bedienung; was der Editor schon kann – Strukturfilter, ungenutzte Ressourcen, Duplizieren,
+Formulare klonen, Rückgängig – bleibt). Reihenfolge, Ressourcen zuerst (passt zu BUG-111):
+1. **Ressourcen:** Verweise verfolgen (Element → Verzeichniseintrag → Ressource → Bildsatz → DPI-
+   Varianten, ungenutzte grau), Abhängigkeiten einer Ressource suchen, Ressource ersetzen (in Skripten
+   nicht möglich, Hinweis), reine Verweis-Ressourcen ausblendbar.
+2. **Inspektor/Struktur:** Reiter „Eigenschaften“/„Ereignisse“; Hervorhebungsfarben für Einträge,
+   je Skin-Projekt gespeichert; „Spezial kopieren“ mit Auswahl der Eigenschaftsgruppen; Einfügen
+   benennt bei Namenskonflikten um und richtet Bindungen auf die Kopien aus.
+3. **Textur-Editor:** Textur skalieren; Transparenz der Hintergrundfarbe; aktuelles Vorschaubild in die
+   Zwischenablage; Umwandlung PARGB → ARGB für Bilder aus fremden Programmen; alle Auflösungen einer
+   Textur gemeinsam importieren/exportieren.
+4. **Sonstiges:** Bildschirmfoto der Vorschau als PNG (mit Transparenz); Arbeitsfläche mit
+   durchscheinender Farbe und Schachbrett; Gruppen für eigene Datenquellen; eingebaute Hilfe zu allen
+   Datenquellen, Zugriffspunkten und Skriptfunktionen (aus docs/spec, eigene Texte).
+Spec-Arbeit (Spec-Team) je Punkt vor der Umsetzung; Prüfliste je Runde.
