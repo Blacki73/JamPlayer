@@ -3,7 +3,7 @@
 **Zweck:** Befunde aus dem Vergleich JamPlayer ↔ Referenz mit den Standard-Skins der Skin-Editoren
 V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 
-**Stand:** 2026-12-31 · Spec-Team · Version 0.5 (v0.5: §3 Layout-Umschaltung per Skript; v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
+**Stand:** 2026-12-31 · Spec-Team · Version 0.6 (v0.6: §4 Aufrufe an nil, M5-Layoutschalter; v0.5: §3 Layout-Umschaltung per Skript; v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
 
 ## Quellen
 - Standard-Skins der Editoren V3 (`NewSkin`, `NewSkinAllInOne`, ACS3), V4 (`BlissLite`,
@@ -146,3 +146,18 @@ den Skin-Daten (Charm, Skriptquelle aus dem Editor-Export; M5 gleichartig):
   Transport/Lautstärke); Classic → Hauptfenster **416×506** (Kopf, Transport, Playlist angedockt),
   Bibliothek als eigenes Fenster **496×542** (`r-charm-modern.png`, `r-charm-classic.png`).
 - JamPlayer: In M5 ändert die Layout-Wahl bisher nur den Radioknopf (BUG-137).
+
+## 4. Nachträge (2026-12-31, nach N19)
+- **Charm Layout-Wahl:** mit echtem Charm im Player = Referenz (Modern 1018×626; Classic 416×506 und
+  Bibliothek als eigenes Fenster 496×542 mit Inhalt).
+- **M5 Layout-Wahl wirkt nicht:** Die Layout-Schalter in M5 `opt` sind **`Switch`**-Elemente
+  (`chModernLayout`, `chClassicLayout`, `chStandardLayout`) mit `Tag` 1/2/0 und
+  **`OnClick` = `ThemeClickHandler`**; Bindungen nur `Accessibility`/`State` an
+  `ThemeSettingLayout.Position`. Ein Klick muss den `OnClick`-Handler auch bei `Switch` auslösen
+  (`Sender` = der Schalter, `Get('Tag')`). Die Beschriftungen daneben (`modern1`, `classic`,
+  `standard`) sind `Button` ohne Handler.
+- **Aufrufe an `nil` (Vorschlag, ersetzt skin-script-runtime.md §… „Laufzeitfehler“ für diesen Fall):**
+  Mehrere mitgelieferte Skins rufen `FindObject('<Name>').Set(…)` für Elemente, die es im Skin nicht
+  gibt (Charm `pwbSeparator`; M5 `coverart`, `coverart2`, `ContainerS1/2`, `pwTabsArea1`), ohne dass
+  die Referenz eine Fehlermeldung zeigt. Regel [UNBESTÄTIGT]: `Set`/`Execute` an `nil` tun nichts,
+  `Get` an `nil` liefert `nil`/0; das Skript läuft weiter. Meldung nur mit `JAMPLAYER_DEBUG=1`.
