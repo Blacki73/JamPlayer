@@ -25,6 +25,14 @@
         <property name="AutoHideParentSizeThreshold" value="500"/>
       </properties>
       <controls>
+        <control class="TextDisplayEx" name="dmTitle">
+          <properties>
+            <property name="PlaceInfo" anchors="1,1,1,0" margins="30,4,4,0" Size="200,16"/>
+            <property name="Bindings">
+              <link Source="dmNotificator" SourcePin="Result" TargetPin="DisplayValue"/>
+            </property>
+          </properties>
+        </control>
         <control class="Button" name="dmWideButton">
           <properties>
             <property name="PlaceInfo" anchors="1,1,0,0" margins="4,4,0,0" Size="20,20"/>

@@ -153,32 +153,74 @@ fn size_maximal_centered_among_clients() {
     assert_eq!(rect(&f, "B"), Rect::new(150, 0, 150, 100));
 }
 
-/// `skin-image-formats.md` §4.5 v1.5: einfarbiges Einzelbild füllt das ganze Ziel, auch bei
-/// Streckmodus „mittig“; ein mehrfarbiges bleibt mittig.
+/// `skin-image-formats.md` §4.5 v1.5/v1.12 (BUG-130): ein einfarbiges Einzelbild füllt das
+/// ganze Ziel, auch bei Streckmodus „mittig“ – bei ACS5 nur mit `ifam` X = Y; ohne `ifam` oder
+/// mit X ≠ Y bleibt es mittig. Umgewandelte ACS3/ACS4-Skins (Stufe gesetzt) prüfen die Pixel
+/// (die Umwandlung setzt X = Y). Ein mehrfarbiges bleibt mittig.
 #[test]
 fn uniform_frame_fills_target() {
-    let render = |pixels: Vec<[u8; 4]>| {
+    let render = |pixels: Vec<[u8; 4]>, ifam: Option<(u32, u32)>, stage: Option<u8>| {
         let doc = layout(vec![client("T", &[("Texture", "Img")])]);
-        let s = skin(
-            vec![("Main", doc)],
-            vec![image_raw("Img", 4, 4, pixels, StretchMode::Center)],
-        );
+        let mut img = image_raw("Img", 4, 4, pixels, StretchMode::Center);
+        if let Some(xy) = ifam {
+            let mut i = jam_skin_format::image::read_image(&img.data).unwrap();
+            i.ifam = Some(jam_skin_format::image::FrameColors {
+                a: 0,
+                b: 1,
+                entries: vec![xy],
+            });
+            img.data = jam_skin_format::image::write_aclimg32(&i).unwrap();
+        }
+        let mut s = skin(vec![("Main", doc)], vec![img]);
+        s.compatibility_mode = stage;
         let mut f = Form::load(&s, "Main").unwrap();
         f.layout((16, 32));
         let mut sf = Surface::new(16, 32).unwrap();
         f.render(&mut sf);
         sf
     };
-    let sf = render(vec![RED; 16]);
-    for (x, y) in [(0, 0), (15, 31), (8, 2), (0, 31)] {
-        assert_eq!(pixel(&sf, x, y), RED, "({x},{y})");
-    }
+    let fills = |sf: &Surface| {
+        [(0, 0), (15, 31), (8, 2), (0, 31)]
+            .iter()
+            .all(|&(x, y)| pixel(sf, x, y) == RED)
+    };
+    let centred = |sf: &Surface| {
+        pixel(sf, 0, 0) == NONE && pixel(sf, 6, 14) == RED && pixel(sf, 15, 31) == NONE
+    };
+    // ACS5 mit ifam X = Y = Farbe: Fläche
+    let red = 0xFFFF_0000;
+    assert!(fills(&render(vec![RED; 16], Some((red, red)), None)));
+    // ACS5 mit X ≠ Y (Charm `Skin.Button.Delete.AccentResource`) oder ohne ifam: mittig
+    assert!(centred(&render(
+        vec![RED; 16],
+        Some((red, 0xFFFF_FFFF)),
+        None
+    )));
+    assert!(centred(&render(vec![RED; 16], None, None)));
+    // umgewandelt aus ACS4/ACS3 ohne ifam: Pixelprüfung → Fläche
+    assert!(fills(&render(vec![RED; 16], None, Some(4))));
+    assert!(fills(&render(vec![RED; 16], None, Some(2))));
     let mut mixed = vec![RED; 16];
     mixed[0] = [0, 255, 0, 255];
-    let sf = render(mixed);
+    let sf = render(mixed, None, Some(4));
     assert_eq!(pixel(&sf, 0, 0), NONE);
     assert_eq!(pixel(&sf, 6, 14), [0, 255, 0, 255]);
     assert_eq!(pixel(&sf, 7, 15), RED);
+}
+
+/// BUG-130: `legacy_ifam` setzt X = Y = Farbe (ARGB) nur für einfarbige Einzelbilder.
+#[test]
+fn legacy_ifam_marks_uniform_frames() {
+    let mut px = vec![RED; 16];
+    let img = |px: Vec<[u8; 4]>| {
+        jam_skin_format::image::read_image(&image_raw("I", 4, 4, px, StretchMode::Center).data)
+            .unwrap()
+    };
+    let f = jam_skin_engine::legacy_ifam(&img(px.clone()));
+    assert_eq!(f.entries, vec![(0xFFFF_0000, 0xFFFF_0000)]);
+    px[3] = [0, 0, 0, 0];
+    let f = jam_skin_engine::legacy_ifam(&img(px));
+    assert_ne!(f.entries[0].0, f.entries[0].1);
 }
 
 /// Bild w×h mit einem Einzelbild aus `pixels` (BGRA, zeilenweise) und Streckmodus `stretch`.

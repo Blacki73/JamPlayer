@@ -15,8 +15,8 @@ use std::fmt::Write as _;
 
 use jam_render::FillMode;
 use jam_skin_engine::{
-    draw_rule, load_schema, Alignment, DrawMethod, FillAxis, Form, FormLoader, HiddenReason,
-    LayoutDirection, NodeKind, ResourceClass, Resources, TextureRef,
+    draw_rule, legacy_ifam, load_schema, Alignment, DrawMethod, FillAxis, Form, FormLoader,
+    HiddenReason, LayoutDirection, NodeKind, ResourceClass, Resources, TextureRef,
 };
 use jam_skin_format::image::{read_image, Orientation, SkinImage, StretchMode};
 use jam_skin_format::xml::{read_any, Element, ImageSet};
@@ -54,11 +54,42 @@ fn quad(v: [i32; 4]) -> String {
     format!("{},{},{},{}", v[0], v[1], v[2], v[3])
 }
 
+/// N14 (`--playing`): eigener Testtitel, spielend bei 25 % (Jam Test Band – Morning Light,
+/// Album „First Album“, WAV 44,1 kHz, 16 bit, Stereo, 4:00).
+pub fn playing_state() -> jam_skin_engine::PlaybackState {
+    jam_skin_engine::PlaybackState {
+        status: jam_skin_engine::PlayStatus::Playing,
+        position_ms: 60_000,
+        track: Some(jam_skin_engine::TrackData {
+            path: "/own/audio/01 Morning Light.wav".into(),
+            title: Some("Morning Light".into()),
+            artist: Some("Jam Test Band".into()),
+            album: Some("First Album".into()),
+            duration_ms: 240_000,
+            sample_rate: 44_100,
+            channels: 2,
+            bit_depth: Some(16),
+            file_size: 42_336_044,
+            ..jam_skin_engine::TrackData::default()
+        }),
+        ..jam_skin_engine::PlaybackState::default()
+    }
+}
+
 /// Lädt das Formular `form` wie der Player (mit eingebetteten Formularen), ordnet es in
-/// `size` (Vorgabe: Anfangsgröße) an und lässt die Timer bis [`SETTLE_MS`] laufen.
-pub fn settled_form(skin: &Skin, form: &str, size: Option<(u32, u32)>) -> Result<Form, String> {
+/// `size` (Vorgabe: Anfangsgröße) an und lässt die Timer bis [`SETTLE_MS`] laufen;
+/// `playing`: mit [`playing_state`] statt der Ruhewerte.
+pub fn settled_form(
+    skin: &Skin,
+    form: &str,
+    size: Option<(u32, u32)>,
+    playing: bool,
+) -> Result<Form, String> {
     let mut loader = FormLoader::new(skin);
     let mut f = loader.load(form).map_err(|e| format!("{form}: {e}"))?;
+    if playing {
+        f.set_pin_source(std::sync::Arc::new(playing_state().pin_source()));
+    }
     let size = size.unwrap_or_else(|| f.initial_size());
     f.layout(size);
     for _ in 0..SETTLE_STEPS {
@@ -82,18 +113,34 @@ pub fn layout_report(
     size: Option<(u32, u32)>,
     pct: u16,
 ) -> Result<String, String> {
-    let f = settled_form(skin, form, size)?;
+    layout_report_with(skin, form, size, pct, false)
+}
+
+/// Wie [`layout_report`]; `playing` (`--playing`): Zustand mit [`playing_state`].
+pub fn layout_report_with(
+    skin: &Skin,
+    form: &str,
+    size: Option<(u32, u32)>,
+    pct: u16,
+    playing: bool,
+) -> Result<String, String> {
+    let f = settled_form(skin, form, size, playing)?;
     let size = size.unwrap_or_else(|| f.initial_size());
     let mut out = String::new();
     let min = f.min_size();
     let _ = writeln!(
         out,
-        "# Formular {} {}x{} (Mindestgröße {}x{}), Skalierung {pct} %, Ruhezustand, Uhr {} ms",
+        "# Formular {} {}x{} (Mindestgröße {}x{}), Skalierung {pct} %, {}, Uhr {} ms",
         f.name(),
         size.0,
         size.1,
         min.0,
         min.1,
+        if playing {
+            "Wiedergabe (Testtitel, 1:00 von 4:00)"
+        } else {
+            "Ruhezustand"
+        },
         f.clock_ms()
     );
     let _ = writeln!(
@@ -101,7 +148,56 @@ pub fn layout_report(
         "# Pfad | Klasse | x,y,B,H | sichtbar | min B,H (Steuerelemente: PlaceInfo-Größe) | Anordnung"
     );
     write_nodes(&f, "", pct, &mut out);
+    write_providers(&f, &mut out);
     Ok(out)
+}
+
+fn value_text(v: Option<jam_skin_engine::ExprValue>) -> String {
+    match v {
+        None => "-".into(),
+        Some(jam_skin_engine::ExprValue::Int(i)) => i.to_string(),
+        Some(jam_skin_engine::ExprValue::Float(x)) => format!("{x:.3}"),
+        Some(jam_skin_engine::ExprValue::Text(t)) => format!("„{t}“"),
+    }
+}
+
+/// N14: Provider des Formulars (Schema) mit Klasse, Eingängen (Quelle = Wert) und `Result`.
+fn write_providers(f: &Form, out: &mut String) {
+    for p in f.providers().iter() {
+        let inputs: Vec<String> = p
+            .inputs
+            .iter()
+            .map(|b| {
+                format!(
+                    "{} <- {}.{}{} = {}",
+                    b.target_pin,
+                    b.source,
+                    b.source_pin,
+                    b.expression
+                        .as_ref()
+                        .map(|e| format!(" [{}]", e.source()))
+                        .unwrap_or_default()
+                        + &b.text_format
+                            .as_ref()
+                            .map(|t| format!(" TextFormat {t}"))
+                            .unwrap_or_default(),
+                    value_text(f.pin_value(&b.source, &b.source_pin))
+                )
+            })
+            .collect();
+        let _ = writeln!(
+            out,
+            "Provider {} | {} | {} | Result = {}",
+            p.name,
+            p.class,
+            if inputs.is_empty() {
+                "-".to_owned()
+            } else {
+                inputs.join(" & ")
+            },
+            value_text(f.pin_value(&p.name, "Result"))
+        );
+    }
 }
 
 fn write_nodes(f: &Form, prefix: &str, pct: u16, out: &mut String) {
@@ -225,6 +321,32 @@ fn write_nodes(f: &Form, prefix: &str, pct: u16, out: &mut String) {
         if !vis.is_empty() {
             let _ = write!(line, " | Visibility {}", vis.join(" & "));
         }
+        // N14: übrige Bindungen mit dem aktuellen Wert der Quelle (vor dem Ausdruck)
+        let other: Vec<String> = n
+            .bindings
+            .iter()
+            .filter(|b| !b.target_pin.eq_ignore_ascii_case("Visibility"))
+            .map(|b| {
+                format!(
+                    "{} <- {}.{}{} = {}",
+                    b.target_pin,
+                    b.source,
+                    b.source_pin,
+                    b.expression
+                        .as_ref()
+                        .map(|e| format!(" [{}]", e.source()))
+                        .unwrap_or_default()
+                        + &b.text_format
+                            .as_ref()
+                            .map(|t| format!(" TextFormat {t}"))
+                            .unwrap_or_default(),
+                    value_text(f.pin_value(&b.source, &b.source_pin))
+                )
+            })
+            .collect();
+        if !other.is_empty() {
+            let _ = write!(line, " | Bindungen {}", other.join(" & "));
+        }
         out.push_str(&line);
         out.push('\n');
         if let Some(d) = f.docked_form(i) {
@@ -274,7 +396,7 @@ fn fill_name(m: FillMode) -> &'static str {
 
 fn method_name(m: DrawMethod) -> String {
     match m {
-        DrawMethod::Color => "Farbfläche (einfarbig)".into(),
+        DrawMethod::Color => "Farbfläche (einfarbig, ifam X = Y)".into(),
         DrawMethod::TileAreas => "Tile Areas".into(),
         DrawMethod::NineSlice(f) => format!("9-Slice ({})", fill_name(f)),
         DrawMethod::Whole(f) => format!("ganzes Einzelbild ({})", fill_name(f)),
@@ -335,9 +457,18 @@ fn find_refs<'a>(e: &'a Element, id: &str, stack: &mut Vec<&'a Element>, out: &m
 /// Bild `name` mit Bildsatz: (dpi, Ressourcenname, Bild) je Variante, Grundbild (96 dpi)
 /// zuerst; dazu die Zeile zum Bildsatz.
 fn image_variants(skin: &Skin, name: &str) -> (String, Vec<(u32, String, Option<SkinImage>)>) {
+    // BUG-130 (v1.12): wie die Engine – umgewandelte ACS3/ACS4-Skins ohne `ifam` bekommen es
+    // wie von der Umwandlung (X = Y bei einfarbigen Einzelbildern)
+    let legacy = skin.compatibility_mode.is_some();
     let load = |n: &str| {
         skin.resolve(Some(ResourceKind::Image), n)
             .and_then(|r| read_image(&r.data).ok())
+            .map(|mut i| {
+                if legacy && i.ifam.is_none() {
+                    i.ifam = Some(legacy_ifam(&i));
+                }
+                i
+            })
     };
     if let Some(set) = skin.resolve(Some(ResourceKind::ImageSet), name) {
         let parsed = read_any(&set.data)
@@ -482,7 +613,8 @@ fn write_image(
                 let yn = |b: bool| if b { "ja" } else { "nein" };
                 let _ = write!(
                     line,
-                    " | Zeilen gleich {} | Spalten gleich {} | Regel „gleiche Zeilen füllen“ {} | Ziel {}x{}: {}{}",
+                    " | einfarbig {} | Zeilen gleich {} | Spalten gleich {} | Regel „gleiche Zeilen füllen“ {} | Ziel {}x{}: {}{}",
+                    yn(r.uniform),
                     yn(r.rows_equal),
                     yn(r.cols_equal),
                     if r.equal_rule { "gilt" } else { "gilt nicht" },
@@ -528,6 +660,12 @@ pub fn res_report(skin: &Skin, id: &str, dst: Option<(i32, i32)>) -> Result<Stri
         .unwrap_or_default();
     let mut out = String::new();
     let _ = writeln!(out, "# Ressource {id}");
+    if let Some(stage) = skin.compatibility_mode {
+        let _ = writeln!(
+            out,
+            "Umwandlung | Stufe {stage}: fehlendes ifam ergänzt wie von der Umwandlung (X = Y bei einfarbigen Einzelbildern, v1.12)"
+        );
+    }
     // Verweise in allen Layout-Dokumenten (Schema eingeschlossen)
     for r in skin
         .resources

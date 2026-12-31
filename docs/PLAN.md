@@ -593,6 +593,10 @@ Anhang A nicht nachgestellt (Rückfrage 566) (Auftrag 0.14.3/N12, t143-n12).
 Diagnosewerkzeug `jam-theme layout`/`res` für die Ist-Werte zu BUG-126/130 (mit `fram`/`ifam`),
 BUG-126 behoben (`SizeMaximal` 0 = frei auch bei `AllowResizeBy…` = False) (Auftrag 0.14.3/N13,
 t143-n13).
+BUG-130 (Farbfläche nur mit `ifam` X = Y, v1.12), BUG-132 (`%UserTemplate1–3`), BUG-133
+(Wellenform-Leiste als Fläche mit Fortschritt, Übergang), BUG-129 Rest (Layout-Elemente anderer
+Formulare, `Color.ID`); `layout --playing` mit Bindungen und Providern (Auftrag 0.14.3/N14,
+t143-n14).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

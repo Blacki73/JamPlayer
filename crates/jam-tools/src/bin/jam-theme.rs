@@ -18,7 +18,7 @@ const HELP: &str = "\
 Aufruf:
   jam-theme build <ordner> <ziel.jamps|zielordner>
   jam-theme preview <skin> <formular> <bild.png> [breite höhe] [--scale=<Prozent>]
-  jam-theme layout <skin> <formular> [breite höhe] [--scale=<Prozent>]
+  jam-theme layout <skin> <formular> [breite höhe] [--scale=<Prozent>] [--playing]
   jam-theme res <skin> <ID> [breite höhe]
 
 build    theme.xml im Ordner → .jamps
@@ -30,7 +30,9 @@ layout   Diagnose: eine Zeile je Layout-Element und Steuerelement in Baumreihenf
          angegeben, „fest“ wie wirksam) | Visibility-Bindungen.
          Zustand wie beim Start: Ruhewerte (gestoppt, ohne Titel), Formularskript und
          Zähler gelaufen, Timer bis 2000 ms. Eingebettete Formulare folgen ihrem
-         Dock-Bereich (Pfad …/[Formular]/…). --scale ergänzt Gerätepixel.
+         Dock-Bereich (Pfad …/[Formular]/…). --scale ergänzt Gerätepixel. Danach
+         übrige Bindungen mit dem Wert der Quelle und je Provider Klasse, Eingänge und
+         Result. --playing: eigener Testtitel spielt (1:00 von 4:00) statt Ruhezustand.
 res      Diagnose: Verweise auf die Verzeichnis-ID, Kette link → … → Bild, Attribute
          (AllowColoration, Scalable, ColorMode, ColorID, HitTestMode), Bildsatz und
          dpi-Varianten, je Bild Format, Größe, Einzelbilder, Ausrichtung, Streckmodus,
@@ -83,6 +85,8 @@ fn main() -> ExitCode {
         print!("{HELP}");
         return ExitCode::SUCCESS;
     }
+    let playing = args.iter().any(|a| a == "--playing");
+    args.retain(|a| a != "--playing");
     let mut pct = 100u16;
     if let Some(k) = args.iter().position(|a| a.starts_with("--scale=")) {
         match args[k]["--scale=".len()..].parse() {
@@ -139,7 +143,7 @@ fn main() -> ExitCode {
             };
             load_skin(Path::new(&args[1])).and_then(|skin| {
                 let text = if cmd == "layout" {
-                    jam_tools::diag::layout_report(&skin, &args[2], size, pct)
+                    jam_tools::diag::layout_report_with(&skin, &args[2], size, pct, playing)
                 } else {
                     let dst = size.map(|(w, h)| (w as i32, h as i32));
                     jam_tools::diag::res_report(&skin, &args[2], dst)

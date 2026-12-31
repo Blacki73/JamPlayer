@@ -12,7 +12,13 @@ Versionen übergehen die Felder.
 - **Charm-Navigationsknöpfe (BUG-126):** Wiedergabe, Stopp, Vor und Zurück liegen mittig in
   der Kopfzeile des Hauptfensters statt oberhalb des Fensters.
 - **Charm-Symbole (BUG-130):** Die Symbole der unteren Leiste erscheinen als kleine Zeichen
-  statt als weiße Balken.
+  statt als weiße Balken, auch der Knopf „Entfernen“.
+- **Charm-Titelzeilen (BUG-132):** Titel, Interpret und Album erscheinen im Kopf des
+  Hauptfensters.
+- **Charm-Fortschrittsleiste (BUG-133):** Beim Abspielen erscheint die breite Leiste mit
+  Fortschritt statt einer dünnen Linie (vorläufig ohne Wellenform).
+- **Charm-Farben (BUG-129):** Skripte färben auch Werkzeugleisten anderer Fenster um, ohne
+  Skriptfehler.
 - **Verweise und Schnellsuche (Nachträge BUG-119/127):** Pfeiltasten im Suchfeld des Baums
   bewegen die Auswahl im Baum; Verweise in Skins öffnen keine Adresse, wenn der Skin das
   abfängt; Hintergrundfarben in formatiertem Text werden gezeichnet.
@@ -99,6 +105,8 @@ Versionen übergehen die Felder.
 - **Skin-Diagnose (`jam-theme layout`, `jam-theme res`):** Das Skin-Werkzeug listet die
   Anordnung eines Formulars (Rechtecke, Sichtbarkeit mit Grund, Mindestgrößen) und den Weg
   einer Verzeichnis-ID bis zum Bild samt Zeichenregel; für Fehlerberichte zu fremden Skins.
+  `--playing` zeigt den Zustand mit einem spielenden Testtitel, dazu Bindungen und Provider
+  mit ihren Werten.
 - **Playlist:** Kontextmenü „Alle Gruppen einklappen“ / „Alle Gruppen ausklappen“ (W-6).
 - **Bibliothek, Filter je Spaltenart (W-7):** Titel, Album und Interpret filtern über eine
   Eingabezeile mit bis zu zehn Vorschlägen (Einträge mit ✕, „(leer)“, „alle“; getippter Text

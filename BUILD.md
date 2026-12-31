@@ -213,7 +213,7 @@ anhalten, `m` Lesezeichen, `q` Ende. Alle Optionen: `jamplayer --help`.
 ```
 jam-theme build themes/jamdark target/themes                  # theme.xml → .jamps
 jam-theme preview SKIN FORMULAR bild.png [B H] [--scale=150]  # Formular als PNG
-jam-theme layout SKIN FORMULAR [B H] [--scale=150]            # Diagnose: Anordnung
+jam-theme layout SKIN FORMULAR [B H] [--scale=150] [--playing] # Diagnose: Anordnung
 jam-theme res SKIN ID [B H]                                   # Diagnose: Bild hinter einer ID
 jam-theme --help
 ```
@@ -232,6 +232,9 @@ Baumreihenfolge, Felder durch ` | ` getrennt (zum Kopieren in die Spec):
   `Visibility`-Bindungen.
   Zustand wie beim Start des Players: Ruhewerte (gestoppt, kein Titel), Formularskript und Zähler
   laufen beim Layout, Timer und Verzögerer bis 2000 ms; Größe ohne Angabe = Anfangsgröße.
+  Je Element zusätzlich die übrigen Bindungen (`Ziel <- Quelle.Pin [Ausdruck] TextFormat … = Wert
+  der Quelle`), am Ende je Provider Klasse, Eingänge mit Werten und `Result`. `--playing`: statt
+  der Ruhewerte spielt ein eigener Testtitel (Jam Test Band – Morning Light, 1:00 von 4:00).
 - **`res`**: Verweise auf die ID in allen Layouts (Element, Eigenschaft, Attribute an der
   Referenz), die Kette `link` → … → Bild mit den Attributen jeder Stufe, die zusammengeführten
   Attribute (`AllowColoration`, `Scalable`, `ColorMode`, `ColorID`, `HitTestMode`), Bildsatz mit
@@ -241,7 +244,9 @@ Baumreihenfolge, Felder durch ` | ` getrennt (zum Kopieren in die Spec):
   Zeichenregel (Farbfläche,
   füllt Höhe/Breite, 9-Slice, Tile Areas, ganzes Einzelbild nach Streckmodus) für die Zielgröße
   `B H` (Vorgabe: doppelte Größe des Einzelbilds). Dieselbe Entscheidung wie beim Zeichnen
-  (`jam_skin_engine::draw_rule`). Keine ID im Verzeichnis: die Angabe gilt als Bildname.
+  (`jam_skin_engine::draw_rule`): Farbfläche nur bei einfarbigem Einzelbild mit `ifam` X = Y
+  (v1.12); bei umgewandelten ACS3/ACS4-Skins ohne `ifam` wird es wie von der Umwandlung ergänzt
+  (Zeile „Umwandlung“). Keine ID im Verzeichnis: die Angabe gilt als Bildname.
 
 Golden-Tests: `crates/jam-tools/tests/diag_golden.rs` mit dem eigenen Muster
 `testdata/own/diagmuster`; nach gewollten Änderungen der Ausgabe neu schreiben mit

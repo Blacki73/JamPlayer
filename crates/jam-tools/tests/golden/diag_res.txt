@@ -6,18 +6,18 @@ Aufgelöst | Bild Btn.Delete | AllowColoration=1 ColorMode=1 ColorID=Skin.Color.
 Attribute der Kette | AllowColoration=1 Scalable=- ColorMode=1 ColorID=Skin.Color.Accent HitTestMode=1
 Bildsatz Btn.Delete | 96 dpi Btn.Delete@96, 192 dpi Btn.Delete@192
 Bild Btn.Delete@96 (96 dpi) | Aclimg32 | 26x3 | 2 Einzelbilder nebeneinander | Streckmodus Center | A 0,0,0,0 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000001 | XDPI 96 | fram - | ifam -
-  Einzelbild 0 | 0,0,13,3 | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
-  Einzelbild 1 | 13,0,13,3 | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+  Einzelbild 0 | 0,0,13,3 | einfarbig nein | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+  Einzelbild 1 | 13,0,13,3 | einfarbig nein | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
 Bild Btn.Delete@192 (192 dpi) | Aclimg32 | 52x6 | 2 Einzelbilder nebeneinander | Streckmodus Center | A 0,0,0,0 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000001 | XDPI 192 | fram - | ifam -
-  Einzelbild 0 | 0,0,26,6 | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
-  Einzelbild 1 | 26,0,26,6 | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+  Einzelbild 0 | 0,0,26,6 | einfarbig nein | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+  Einzelbild 1 | 26,0,26,6 | einfarbig nein | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
 # Ressource Frame.Box
 Kette | keine Verzeichnis-ID, als Bildname gelesen
 Bildsatz Frame.Box | 96 dpi Frame.Box@96, 192 dpi Frame.Box@192
 Bild Frame.Box@96 (96 dpi) | Aclimg32 | 24x24 | 1 Einzelbilder nebeneinander | Streckmodus Strecken | A 4,4,4,4 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000003 | XDPI 96 | fram - | ifam -
-  Einzelbild 0 | 0,0,24,24 | Zeilen gleich nein | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt | Ziel 48x48: 9-Slice (Strecken)
+  Einzelbild 0 | 0,0,24,24 | einfarbig nein | Zeilen gleich nein | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt | Ziel 48x48: 9-Slice (Strecken)
 Bild Frame.Box@192 (192 dpi) | Aclimg32 | 48x48 | 1 Einzelbilder nebeneinander | Streckmodus Strecken | A 8,8,8,8 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000003 | XDPI 192 | fram - | ifam -
-  Einzelbild 0 | 0,0,48,48 | Zeilen gleich nein | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt | Ziel 96x96: 9-Slice (Strecken)
+  Einzelbild 0 | 0,0,48,48 | einfarbig nein | Zeilen gleich nein | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt | Ziel 96x96: 9-Slice (Strecken)
 # Ressource Skin.Color.Accent
 Kette | Skin.Color.Accent (TACLResourceColor) | Value=4294271533
 Farbe | #FFF5622D
@@ -29,8 +29,27 @@ Aufgelöst | Bild Btn.Delete | AllowColoration=1 ColorMode=1 ColorID=Skin.Color.
 Attribute der Kette | AllowColoration=1 Scalable=- ColorMode=1 ColorID=Skin.Color.Accent HitTestMode=1
 Bildsatz Btn.Delete | 96 dpi Btn.Delete@96, 192 dpi Btn.Delete@192
 Bild Btn.Delete@96 (96 dpi) | Aclimg32 | 26x3 | 2 Einzelbilder nebeneinander | Streckmodus Center | A 0,0,0,0 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000001 | XDPI 96 | fram A 1 B 0 (2 Werte) | ifam A 0 B 2 (2 Paare)
-  Einzelbild 0 | 0,0,13,3 | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center) | fram 2 | ifam X #FFF5622D Y #FFF5622D
-  Einzelbild 1 | 13,0,13,3 | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center) | fram 1 | ifam X Code 1 Y Code 2
+  Einzelbild 0 | 0,0,13,3 | einfarbig nein | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center) | fram 2 | ifam X #FFF5622D Y #FFF5622D
+  Einzelbild 1 | 13,0,13,3 | einfarbig nein | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center) | fram 1 | ifam X Code 1 Y Code 2
 Bild Btn.Delete@192 (192 dpi) | Aclimg32 | 52x6 | 2 Einzelbilder nebeneinander | Streckmodus Center | A 0,0,0,0 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000001 | XDPI 192 | fram - | ifam -
-  Einzelbild 0 | 0,0,26,6 | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
-  Einzelbild 1 | 26,0,26,6 | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+  Einzelbild 0 | 0,0,26,6 | einfarbig nein | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+  Einzelbild 1 | 26,0,26,6 | einfarbig nein | Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+# Ressource Btn.Uni
+Kette | keine Verzeichnis-ID, als Bildname gelesen
+kein Bildsatz | Bild Btn.Uni
+Bild Btn.Uni (96 dpi) | Aclimg32 | 13x6 | 2 Einzelbilder untereinander | Streckmodus Center | A 0,0,0,0 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000001 | XDPI 96 | fram - | ifam A 0 B 2 (2 Paare)
+  Einzelbild 0 | 0,0,13,3 | einfarbig ja | Zeilen gleich ja | Spalten gleich ja | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center) | ifam X #DCFCFCFC Y #FFFFFFFF
+  Einzelbild 1 | 0,3,13,3 | einfarbig ja | Zeilen gleich ja | Spalten gleich ja | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: Farbfläche (einfarbig, ifam X = Y) | ifam X #DCFCFCFC Y #DCFCFCFC
+# Ressource Btn.Uni
+Kette | keine Verzeichnis-ID, als Bildname gelesen
+kein Bildsatz | Bild Btn.Uni
+Bild Btn.Uni (96 dpi) | Aclimg32 | 13x6 | 2 Einzelbilder untereinander | Streckmodus Center | A 0,0,0,0 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000001 | XDPI 96 | fram - | ifam -
+  Einzelbild 0 | 0,0,13,3 | einfarbig ja | Zeilen gleich ja | Spalten gleich ja | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+  Einzelbild 1 | 0,3,13,3 | einfarbig ja | Zeilen gleich ja | Spalten gleich ja | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)
+# Ressource Btn.Uni
+Umwandlung | Stufe 4: fehlendes ifam ergänzt wie von der Umwandlung (X = Y bei einfarbigen Einzelbildern, v1.12)
+Kette | keine Verzeichnis-ID, als Bildname gelesen
+kein Bildsatz | Bild Btn.Uni
+Bild Btn.Uni (96 dpi) | Aclimg32 | 13x6 | 2 Einzelbilder untereinander | Streckmodus Center | A 0,0,0,0 | D 0,0,0,0 | Tile Areas aus | Flags 0x00000001 | XDPI 96 | fram - | ifam A 0 B 2 (2 Paare)
+  Einzelbild 0 | 0,0,13,3 | einfarbig ja | Zeilen gleich ja | Spalten gleich ja | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: Farbfläche (einfarbig, ifam X = Y) | ifam X #DCFCFCFC Y #DCFCFCFC
+  Einzelbild 1 | 0,3,13,3 | einfarbig ja | Zeilen gleich ja | Spalten gleich ja | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: Farbfläche (einfarbig, ifam X = Y) | ifam X #DCFCFCFC Y #DCFCFCFC

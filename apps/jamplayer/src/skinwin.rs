@@ -1303,18 +1303,20 @@ impl FormWindow {
             ab: extractl::AbRepeat::default(),
             addon_pending: None,
         }
-        .with_shared_element_names())
+        .with_shared_element_names(skin))
     }
 
     /// BUG-129: Elementnamen aller Formulare des Skins an jedes Formular (für `FindObject`
-    /// aus Skripten der Schema-Provider über Fenstergrenzen).
-    fn with_shared_element_names(mut self) -> Self {
-        let mut names: std::collections::HashSet<String> = self
-            .form
-            .element_names()
-            .into_iter()
-            .map(|n| n.to_ascii_lowercase())
-            .collect();
+    /// aus Skripten der Schema-Provider über Fenstergrenzen). Rest (K11): auch Layout-Elemente
+    /// und Formulare, die nicht geladen sind ([`jam_skin_engine::skin_element_names`]).
+    fn with_shared_element_names(mut self, skin: &Skin) -> Self {
+        let mut names = jam_skin_engine::skin_element_names(skin);
+        names.extend(
+            self.form
+                .element_names()
+                .into_iter()
+                .map(|n| n.to_ascii_lowercase()),
+        );
         if let Some(e) = &self.eq {
             names.extend(
                 e.form

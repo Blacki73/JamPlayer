@@ -759,6 +759,36 @@ impl FormHost<'_> {
                 bg.size_max = Some(max);
             }
             set_prop(&mut n.properties, prop, &x.to_string());
+        } else if is("Color") || is("Color.Value") || is("Color.ID") {
+            // BUG-129 Rest (K11): Farbe des Elements – `Color.ID` als Verweis ins Verzeichnis,
+            // `Color`/`Color.Value` als eigener Wert; danach die Farbe neu lesen
+            let text = v.to_text();
+            if !n.properties.iter().any(|p| {
+                p.get_attr("name")
+                    .is_some_and(|x| x.eq_ignore_ascii_case("Color"))
+            }) {
+                n.properties
+                    .push(Element::new("property").attr("name", "Color"));
+            }
+            let c = n
+                .properties
+                .iter_mut()
+                .find(|p| {
+                    p.get_attr("name")
+                        .is_some_and(|x| x.eq_ignore_ascii_case("Color"))
+                })
+                .expect("eben angelegt");
+            if is("Color.ID") {
+                set_prop(&mut c.children, "ID", &text);
+            } else {
+                c.attributes.retain(|(k, _)| k != "value");
+                c.children.retain(|e| {
+                    !e.get_attr("name")
+                        .is_some_and(|x| x.eq_ignore_ascii_case("ID"))
+                });
+                set_prop(&mut c.children, "Value", &text);
+            }
+            n.color = crate::resources::ColorRef::parse_property(c, &mut Vec::new());
         } else {
             // übrige Eigenschaften (u. a. `Template`, `Caption`) werden beim Zeichnen gelesen
             let text = match v {
