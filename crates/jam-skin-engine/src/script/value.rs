@@ -44,9 +44,9 @@ pub struct VisData {
 pub enum Obj {
     /// Objekt des Hosts.
     Host(HostRef),
-    /// Zusatzdaten eines Ereignisses (`Arguments.Get(…)`), Namen ohne Beachtung der
-    /// Groß-/Kleinschreibung.
-    Args(Rc<Vec<(String, Value)>>),
+    /// Zusatzdaten eines Ereignisses (`Arguments.Get(…)`, BUG-127: auch `Set`, etwa
+    /// `Handled`), Namen ohne Beachtung der Groß-/Kleinschreibung.
+    Args(Rc<std::cell::RefCell<Vec<(String, Value)>>>),
     /// Visualisierungsdaten.
     Vis(Rc<VisData>),
     /// Freistehender Verknüpfungssatz (`TASEBindings.Create`), Index im Interpreter.

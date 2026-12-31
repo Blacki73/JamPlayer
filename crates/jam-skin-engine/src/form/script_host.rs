@@ -186,6 +186,22 @@ impl Form {
         event: &str,
         arguments: Vec<(String, Value)>,
     ) -> Result<bool, String> {
+        let args = if arguments.is_empty() {
+            Value::Nil
+        } else {
+            args_object(arguments)
+        };
+        self.run_element_event_value(element, event, args)
+    }
+
+    /// Wie [`Form::run_element_event`] mit fertigem `Arguments`-Objekt (BUG-127: der Aufrufer
+    /// liest danach z. B. `Handled`).
+    pub(super) fn run_element_event_value(
+        &mut self,
+        element: &str,
+        event: &str,
+        args: Value,
+    ) -> Result<bool, String> {
         let k = self
             .local_index(element)
             .ok_or_else(|| format!("Element „{element}“ fehlt"))?;
@@ -202,11 +218,6 @@ impl Form {
             kind: HostKind::Element,
             name: name.clone(),
         }));
-        let args = if arguments.is_empty() {
-            Value::Nil
-        } else {
-            args_object(arguments)
-        };
         if let Some(prog) = self.program(&handler) {
             let label = format!("Skript „{handler}“ ({name}.On{event})");
             self.run_program(

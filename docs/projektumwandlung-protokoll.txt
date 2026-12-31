@@ -6572,3 +6572,20 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Testskins (Grund-Testskin Dock SizeMinimal 120,8; Bibliothek InitialVisible =
             False); neu: winvis.rs bliss_structure_same_in_acs4_and_acs5, themectl.rs
             find_object_reaches_other_forms, title_b131.rs m5_title_lines.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N12 (t143-n12 ab 2a63ae4, skin-image-formats.md
+            v1.11, skin-kompatibilitaet.md v0.3 Anhang A, Antworten 562–565). BUG-126:
+            Anhang A nachgebaut (charm_b126.rs) – Knöpfe liegen bei uns in der Zeile,
+            Selbstausblenden wirkt; Ursache nicht gefunden, Rückfrage 566. BUG-130: Regel
+            „gleiche Zeilen füllen“ nur mit Rändern A bzw. ohne Center. Nachträge: Pfeiltasten
+            im Baum-Suchfeld bewegen die Baumauswahl; Arguments veränderbar (Obj::Args mit
+            RefCell, Arguments.Set), Handled unterdrückt das Öffnen der Adresse;
+            HitTestByText = False → ganzes Rechteck; [backcolor] gezeichnet. ACS3 Variante B
+            im Vergleichstest der BlissLite-Struktur (ASEIMG32, ControlName): gleiches Bild wie
+            ACS4/ACS5. Rückfrage 566. Version bleibt 0.14.3, keine neuen Systempakete.
+            Angepasste Tests: image_v16.rs equal_rows_other_direction_keeps_mode (mit Rändern
+            A), winvis.rs bliss_structure_same_in_acs4_and_acs5 (um ACS3 erweitert); neu:
+            charm_b126.rs charm_navigation_inside_controls_row, image_v16.rs
+            center_without_margins_keeps_equal_rows_small, mlwin.rs
+            tree_search_arrows_move_tree_selection, runtime_t6.rs
+            hyperlink_handled_hit_area_and_backcolor.

@@ -2154,6 +2154,24 @@ impl FormWindow {
             Key::Backspace => e.backspace(),
             Key::Delete => e.delete(),
             Key::Char('a') if m.ctrl => e.select_all(),
+            // Antwort 555: im Suchfeld des Baums bewegen die Pfeiltasten die Baumauswahl
+            Key::Up | Key::Down | Key::PageUp | Key::PageDown if target == SearchTarget::Tree => {
+                let ml = &mut self.forms.ml;
+                let n = ml.nodes.len();
+                if n > 0 {
+                    let step: i64 = match k {
+                        Key::Up => -1,
+                        Key::Down => 1,
+                        Key::PageUp => -10,
+                        _ => 10,
+                    };
+                    let cur = ml.node.map_or(-1, |c| c as i64);
+                    let next = (cur + step).clamp(0, n as i64 - 1) as usize;
+                    ml.select_node(Some(next));
+                    self.update();
+                }
+                return redraw;
+            }
             Key::Enter | Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
                 return self.ml_list_key(k);
             }
@@ -4664,5 +4682,49 @@ mod tests {
         win.ml_search_key(SearchTarget::Tree, Some(Key::Escape), None);
         type_in(win, "xyz");
         assert_eq!(tree(win), [all]);
+    }
+
+    /// Antwort 555: Im Suchfeld des Baums bewegen ↑/↓ die Baumauswahl (nicht die Tabelle).
+    #[test]
+    fn tree_search_arrows_move_tree_selection() {
+        let mut fx = fixture_skin(
+            "b119-keys",
+            &[
+                ("Stone", "Rock", "Granite"),
+                ("River Band", "Flow", "Delta"),
+            ],
+            &testskin::acs5_three_searches(),
+            false,
+        );
+        let win = &mut fx.win;
+        win.moved((100, 100));
+        let size = win.initial_size();
+        win.render(size).unwrap();
+        win.run_menu_command("ml.group:2");
+        win.update();
+        win.render(size).unwrap();
+        let r = win
+            .form
+            .docked_form_named("ml")
+            .unwrap()
+            .find("MLTreeSearch")
+            .unwrap()
+            .rect;
+        let (x, y) = (r.x + r.w / 2, r.y + r.h / 2);
+        win.pointer(PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.pointer(PointerEvent::Released(x, y, PointerButton::Left));
+        win.update();
+        assert_eq!(
+            win.form.focused_search(),
+            Some(jam_skin_engine::SearchTarget::Tree)
+        );
+        let focus_before = win.ml().view.focus;
+        win.text_key(Some(Key::Down), None);
+        assert_eq!(win.ml().view.tree_selected, Some(0));
+        win.text_key(Some(Key::Down), None);
+        assert_eq!(win.ml().view.tree_selected, Some(1));
+        win.text_key(Some(Key::Up), None);
+        assert_eq!(win.ml().view.tree_selected, Some(0));
+        assert_eq!(win.ml().view.focus, focus_before, "Tabelle unberührt");
     }
 }

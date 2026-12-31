@@ -3092,6 +3092,9 @@ pub fn acs4_frames_variant(variant: FramesVariant) -> Vec<u8> {
 /// BUG-125: Containerformat für [`bliss_like`] (§1 Formatgrenzen: gleiche Struktur).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlissFormat {
+    /// ACS3 Variante B (BXML-Layouts, Bilder ASEIMG32, Dock-Bereich mit `ControlName`,
+    /// `skin-migration.md` §1/§4.6)
+    Acs3B,
     /// ACS4 (BXML-Layouts, Dock-Bereich mit `ControlName`)
     Acs4,
     /// ACS5 (SXML, Dock-Bereich mit `AllowedForms`, wie nach der Umwandlung)
@@ -3108,8 +3111,9 @@ pub const BLISS_SIZE: (u32, u32) = (450, 607);
 /// Playlist eingebettet); dazu `MusicLibraryFrame` als eigenes Fenster (kein Dock-Bereich).
 /// Keine Angabe `InitialVisible`: alles beim ersten Start sichtbar.
 pub fn bliss_like(format: BlissFormat) -> Vec<u8> {
-    use crate::skin_bytes::{acs3_file, archive, info_block, zlib, Variant};
-    let acs4 = format == BlissFormat::Acs4;
+    use crate::skin_bytes::{acs3_file, archive, info_block, legacy_img, zlib, Variant};
+    let acs3 = format == BlissFormat::Acs3B;
+    let acs4 = format == BlissFormat::Acs4 || acs3;
     let tex = |name: &str| {
         if acs4 {
             format!("{name}.img")
@@ -3208,7 +3212,32 @@ pub fn bliss_like(format: BlissFormat) -> Vec<u8> {
             ));
         }
         for r in images {
-            entries.push((format!("{}.img", r.name), r.data));
+            let data = if acs3 {
+                // gleiche (einfarbige) Bilder als ASEIMG32, 40×40, ein Einzelbild
+                let c = match r.name.as_str() {
+                    "Shadow" => px(20, 20, 20),
+                    "Caption" => px(60, 60, 90),
+                    "PLBody" => px(0, 0, 200),
+                    _ => px(0, 160, 0),
+                };
+                let pixels: Vec<u8> = (0..40 * 40).flat_map(|_| c).collect();
+                legacy_img(
+                    b"ASEIMG32",
+                    40,
+                    40,
+                    1,
+                    0,
+                    [0; 4],
+                    0,
+                    [0; 4],
+                    1,
+                    &pixels,
+                    &[1],
+                )
+            } else {
+                r.data
+            };
+            entries.push((format!("{}.img", r.name), data));
         }
         let mut area = Vec::new();
         let mut toc = Vec::new();
@@ -3218,7 +3247,8 @@ pub fn bliss_like(format: BlissFormat) -> Vec<u8> {
         }
         let arc = archive(&toc, &area);
         let info = info_block("BlissNachbau", "Test", "", None);
-        acs3_file(Variant::Acs4, 9, Some(&info), arc.len() as u32, &zlib(&arc))
+        let v = if acs3 { Variant::B } else { Variant::Acs4 };
+        acs3_file(v, 9, Some(&info), arc.len() as u32, &zlib(&arc))
     } else {
         let mut s = Skin::new(None);
         for (name, doc) in docs {

@@ -30,6 +30,8 @@ pub struct RichSeg {
     pub color: Option<u32>,
     /// Verweis (`[url=…]`), auch leer
     pub link: Option<String>,
+    /// Hintergrundfarbe (`[backcolor=…]`, Antwort 558)
+    pub backcolor: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -40,6 +42,7 @@ struct State {
     strike: bool,
     color: Option<u32>,
     link: Option<String>,
+    backcolor: Option<u32>,
 }
 
 fn parse_color(v: &str) -> Option<u32> {
@@ -72,6 +75,7 @@ pub fn parse_bb(text: &str) -> Option<Vec<RichSeg>> {
                 strike: cur.strike,
                 color: cur.color,
                 link: cur.link.clone(),
+                backcolor: cur.backcolor,
             });
         }
     };
@@ -118,6 +122,11 @@ pub fn parse_bb(text: &str) -> Option<Vec<RichSeg>> {
                     }
                 }
                 "url" => cur.link = Some(value.unwrap_or_default().trim().to_owned()),
+                "backcolor" => {
+                    if let Some(c) = value.and_then(parse_color) {
+                        cur.backcolor = Some(c);
+                    }
+                }
                 _ => {}
             }
         }
@@ -134,6 +143,8 @@ pub(crate) struct RichPiece {
     pub layout: TextLayout,
     pub link: Option<String>,
     pub rect: Rect,
+    /// Hintergrundfarbe des Abschnitts (`[backcolor]`)
+    pub backcolor: Option<u32>,
 }
 
 impl Form {
@@ -290,6 +301,7 @@ impl Form {
                             layout: l,
                             link: segs[*k].link.clone(),
                             rect: Rect::new(x, y, *tw, lh),
+                            backcolor: segs[*k].backcolor,
                         });
                     }
                 }
@@ -325,10 +337,34 @@ impl Form {
         Some(lh * rows as i32)
     }
 
-    /// Verweis unter (`x`, `y`) in der Textanzeige `i` (`HitTestByText`); `None` sonst.
+    /// Flächen der Abschnitte mit `[backcolor]` (Rechteck, Farbe) in Objekt `i`.
+    pub(crate) fn rich_backgrounds(&self, i: usize) -> Vec<(Rect, u32)> {
+        let Some(txt) = self.text_of(i) else {
+            return Vec::new();
+        };
+        self.rich_pieces(i, &txt, self.text_rect(i))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| p.backcolor.map(|c| (p.rect, c)))
+            .collect()
+    }
+
+    /// Verweis unter (`x`, `y`) in der Textanzeige `i`; `None` sonst. `HitTestByText` = True
+    /// (bzw. ohne Angabe): nur der Text des Verweises; False (Antwort 558): das ganze Rechteck
+    /// des Elements nimmt den Klick für den ersten Verweis an.
     pub fn hyperlink_at(&self, i: usize, x: i32, y: i32) -> Option<String> {
         let txt = self.text_of(i)?;
         let pieces = self.rich_pieces(i, &txt, self.text_rect(i))?;
+        let by_text = props::value(&self.nodes[i].properties, "HitTestByText")
+            .and_then(props::parse_bool)
+            .unwrap_or(true);
+        if !by_text {
+            return self.nodes[i]
+                .rect
+                .contains(x, y)
+                .then(|| pieces.into_iter().find_map(|p| p.link))
+                .flatten();
+        }
         pieces
             .into_iter()
             .find(|p| p.link.is_some() && p.rect.contains(x, y))
@@ -342,14 +378,32 @@ impl Form {
         let has_handler = props::value(&self.nodes[i].properties, "OnHyperlinkClick")
             .is_some_and(|h| !h.trim().is_empty());
         if has_handler {
-            let args = vec![("URL".to_owned(), crate::script::Value::Str(link.to_owned()))];
-            return match self.fire_event(&name, "HyperlinkClick", args) {
+            use crate::script::{Obj, Value};
+            let args = crate::script::args_object(vec![
+                ("URL".to_owned(), Value::Str(link.to_owned())),
+                ("Handled".to_owned(), Value::Bool(false)),
+            ]);
+            let ran = match self.run_element_event_value(&name, "HyperlinkClick", args.clone()) {
                 Ok(ran) => ran,
                 Err(e) => {
                     self.report_runtime(e);
                     false
                 }
             };
+            if ran {
+                self.relayout();
+            }
+            // Antwort 558: `Arguments.Set('Handled', True)` unterdrückt das Öffnen der Adresse
+            let handled = match &args {
+                Value::Obj(Obj::Args(l)) => l.borrow().iter().any(|(n, v)| {
+                    n.eq_ignore_ascii_case("Handled") && v.to_bool().unwrap_or(false)
+                }),
+                _ => false,
+            };
+            if handled || link.is_empty() {
+                return ran;
+            }
+            return self.actions.as_ref().is_some_and(|a| a.open_url(link)) || ran;
         }
         if link.is_empty() {
             return false;
