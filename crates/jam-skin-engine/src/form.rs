@@ -2745,7 +2745,18 @@ impl Form {
 
     /// Platzbedarf der sichtbaren Hintergrund-Kinder (§2.3 v0.4): von innen nach außen, also in
     /// umgekehrter Reihenfolge von §2.2 Schritt 2. Objekte mit `AutoHide` zählen nicht (§7.5).
+    /// BUG-116 (`skin-data-providers.md` v0.8): Ein `LayoutScrollView` trägt seinen Inhalt
+    /// nicht bei (er wird gerollt).
     fn children_size(&self, i: usize) -> (i32, i32) {
+        if self.is_scroll_view(i) {
+            return (0, 0);
+        }
+        self.content_size(i)
+    }
+
+    /// Platzbedarf der Kinder wie [`Form::children_size`], auch in einem `LayoutScrollView`
+    /// (dort die Höhe seines Inhalts).
+    fn content_size(&self, i: usize) -> (i32, i32) {
         if self.is_tabbed_group(i) {
             // Platzbedarf der aktiven Seite (§7.6 [UNBESTÄTIGT]); ohne Ränder, wie im Layout
             return self
@@ -2909,6 +2920,10 @@ impl Form {
         }
         sort_for_layout(&self.nodes, &mut items);
         let mut r = rect;
+        // BUG-116: Inhalt eines `LayoutScrollView` in seiner eigenen Höhe (wird gerollt)
+        if self.is_scroll_view(i) {
+            r.h = r.h.max(self.content_size(i).1);
+        }
         let mut clients = Vec::new();
         let mut placed = Vec::new();
         for &c in &items {
@@ -3398,8 +3413,25 @@ impl Form {
         }
     }
 
-    /// Zeichnet Objekt `i` selbst (ohne Kinder): Farbe, Bild, klassenabhängige Inhalte, Text.
+    /// Zeichnet Objekt `i` selbst (ohne Kinder) mit seiner Deckkraft `BlendingModeOpacity`
+    /// (BUG-117, `skin-text.md` v0.25: 0–255, Vorgabe 255; `BlendingMode` ≠ `bmNormal` wie
+    /// `bmNormal` [UNBESTÄTIGT]).
     fn paint_node(&self, i: usize, s: &mut Surface, clip: &Rect) {
+        let alpha = props::value(&self.nodes[i].properties, "BlendingModeOpacity")
+            .and_then(props::parse_int)
+            .map_or(255, |v| v.clamp(0, 255) as u8);
+        match alpha {
+            255 => self.paint_node_inner(i, s, clip),
+            0 => {}
+            a => {
+                let area = self.nodes[i].rect.intersect(clip);
+                s.with_opacity(area, a, |s| self.paint_node_inner(i, s, clip));
+            }
+        }
+    }
+
+    /// Zeichnet Objekt `i` selbst (ohne Kinder): Farbe, Bild, klassenabhängige Inhalte, Text.
+    fn paint_node_inner(&self, i: usize, s: &mut Surface, clip: &Rect) {
         let n = &self.nodes[i];
         // Steuerelemente zeichnen ihre Farbe ebenfalls als Fläche (belegt für `Panel`,
         // `skin-layout.md` §7.1; übrige Klassen: Übergangslösung zu Rückfrage 35)

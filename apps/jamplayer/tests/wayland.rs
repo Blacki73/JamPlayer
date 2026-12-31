@@ -1618,10 +1618,12 @@ fn wayland_filter_dropdown_and_skin_window() {
         h: testskin::ML_SIZE.1,
     });
     st.save(&session).unwrap();
+    let forms = dir.join("formulare.acs5");
+    std::fs::write(&forms, testskin::acs5_forms()).unwrap();
     let (log, exited) = run_commands_logged(
         &dir,
         "filter",
-        &skin,
+        &forms,
         &session,
         "wait;wait;wait;wait;ml.filter:any;sleep:1500;click:5,5;sleep:1000;wait",
         &|l| {
@@ -1683,7 +1685,8 @@ fn wayland_filter_dropdown_and_skin_window() {
         "opt",
         &skin,
         &session,
-        "wait;wait;skinwin:opt;sleep:1000;skinwin:opt;sleep:1000;skinwin:opt;sleep:1000;wait",
+        // ohne `InitialVisible` beim Start offen: schließen, wieder öffnen
+        "wait;wait;sleep:1000;skinwin:opt;sleep:1000;skinwin:opt;sleep:1000;wait",
         &|l| sent(l, ".get_toplevel(") >= 3,
     );
     let plain: Vec<&str> = log.lines().filter(|l| !l.contains("] ")).collect();
@@ -1701,6 +1704,13 @@ fn wayland_filter_dropdown_and_skin_window() {
         }
         if sent(&log, "xdg_toplevel") > 0 && sent(&log, ".destroy(") == 0 {
             failed.push("opt: Fenster nicht geschlossen".to_owned());
+        }
+        // BUG-116 (Antwort 551): Hauptfenster als Elternfenster
+        if sent(&log, ".set_parent(xdg_toplevel") < 2 {
+            failed.push(format!(
+                "opt: set_parent fehlt ({}×)",
+                sent(&log, ".set_parent(xdg_toplevel")
+            ));
         }
         if log.contains("wird noch nicht unterstützt") {
             failed.push(format!(

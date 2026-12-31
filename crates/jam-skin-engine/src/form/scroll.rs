@@ -124,7 +124,8 @@ impl Form {
 
     /// Inhaltshöhe eines `LayoutScrollView` (V5, Antwort 212): größte Unterkante der
     /// sichtbaren Texte relativ zur Oberkante der Ansicht; ein Text zählt mit seinen Zeilen zu
-    /// je einer Zeilenhöhe der Schrift. Leerer Text zählt nicht. Unabhängig vom Bildlauf.
+    /// je einer Zeilenhöhe der Schrift. Leerer Text zählt nicht, Hintergrundobjekte mit ihrer
+    /// Fläche (BUG-116). Unabhängig vom Bildlauf.
     pub fn scroll_view_content_height(&self, i: usize) -> i32 {
         self.content_height_at(i, self.scroll_view_offset(i))
     }
@@ -145,10 +146,14 @@ impl Form {
                 continue;
             }
             stack.extend(n.items.iter().chain(&n.controls).copied());
+            let y = n.rect.y + off - top;
             let Some((_, lines, line_h)) = self.text_lines(k) else {
+                // BUG-116: Hintergrundobjekte (Container im Inhalt) zählen mit ihrer Fläche
+                if n.kind == NodeKind::Background {
+                    h = h.max(y + n.rect.h);
+                }
                 continue;
             };
-            let y = n.rect.y + off - top;
             h = h.max(y + lines * line_h).max(y + n.rect.h);
         }
         h

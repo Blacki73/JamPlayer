@@ -6492,10 +6492,11 @@ fn library_filter_is_dropdown_x11() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-115 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“): Das eigene
-/// Formular `opt` öffnet als Fenster „Skin Settings“ in seiner Größe und Farbe mittig über
-/// dem Hauptfenster; sein Schließen-Knopf (`opt.Visible`, per XTEST) verbirgt es, erneut
-/// geöffnet liegt es an derselben Stelle.
+/// BUG-115/116 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“ v0.8): Das
+/// eigene Formular `opt` (ohne `InitialVisible`) erscheint beim ersten Start als Fenster
+/// „Skin Settings“ in seiner Größe und Farbe mittig über dem Hauptfenster, ganz im
+/// Bildschirm; sein Schließen-Knopf (`opt.Visible`, per XTEST) verbirgt es, erneut geöffnet
+/// (Menübefehl) liegt es an derselben Stelle.
 #[test]
 #[ignore = "braucht einen X-Server (make test-gui startet Xvfb)"]
 fn skin_owned_window_x11() {
@@ -6516,7 +6517,7 @@ fn skin_owned_window_x11() {
         &dir,
         &skin,
         &session,
-        "wait;wait;wait;skinwin:opt;sleep:6000;skinwin:opt",
+        "wait;wait;wait;sleep:6000;skinwin:opt",
     );
     let (conn, screen) = RustConnection::connect(None).unwrap();
     let root = conn.setup().roots[screen].root;
@@ -6532,9 +6533,14 @@ fn skin_owned_window_x11() {
     eprintln!("test-gui: Hauptfenster ({mx}, {my}) {mw}×{mh}, opt ({x}, {y}) {w}×{h}");
     assert_eq!((w, h), testskin::SKINWIN_SIZE);
     let centre = |a: i32, l: u32| a + l as i32 / 2;
+    // mittig über dem Hauptfenster, aber ganz im Bildschirm (Hauptfenster oben links)
+    let g = conn.get_geometry(root).unwrap().reply().unwrap();
+    let want = |m: i32, ml: u32, l: u32, span: u16| {
+        (centre(m, ml) - l as i32 / 2).clamp(0, i32::from(span) - l as i32)
+    };
     assert!(
-        (centre(x, w) - centre(mx, mw)).abs() <= 2 && (centre(y, h) - centre(my, mh)).abs() <= 2,
-        "mittig über dem Hauptfenster"
+        (x - want(mx, mw, w, g.width)).abs() <= 2 && (y - want(my, mh, h, g.height)).abs() <= 2,
+        "mittig über dem Hauptfenster, im Bildschirm"
     );
     let bg = testskin::SKINWIN_BG;
     let shot = win_shot(&conn, opt, (10, 40, 1, 1));

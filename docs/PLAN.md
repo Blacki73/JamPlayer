@@ -572,6 +572,9 @@ der Filterliste (`StyleFilterBox`) im Filterdialog, „Zuletzt gespielt“ in Or
 Prüfliste 0.14.3, zweite Runde: BUG-113 (Filter als Aufklappfeld), BUG-114 (Menüstil
 `ColorItem`, Trennlinie, Häkchen-Eintrag), BUG-115 (eigene Fenster des Skins) (Auftrag
 0.14.3/N5, t143-n5).
+Prüfung mit M5: BUG-116 (Anfangsgröße ohne ScrollView-Inhalt, Lage im Bildschirm,
+`InitialVisible`, Elternfenster unter Wayland), BUG-117 (Symbolzeichen ohne Ersatzschrift,
+`BlendingModeOpacity`), Antworten 550/551 (Auftrag 0.14.3/N6, t143-n6).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

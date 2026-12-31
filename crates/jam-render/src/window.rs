@@ -283,6 +283,9 @@ pub struct ExtraSpec {
     /// Angebunden an ein Elternfenster (V6: Schnellinfo); unter Wayland ein `xdg_popup` ohne
     /// Grab, sonst wie ohne
     pub anchor: Option<Anchor>,
+    /// BUG-116 (Antwort 551): unter Wayland das Hauptfenster als Elternfenster
+    /// (`xdg_toplevel.set_parent`, bleibt darüber); unter X11 ohne Wirkung
+    pub transient: bool,
 }
 
 /// Inhalt eines Fensters (z. B. ein Formular der Skin-Engine).
@@ -1717,6 +1720,10 @@ impl<C: WindowContent> App<C> {
                 .win_of(a.parent)
                 .ok_or_else(|| WindowError("Fenster ohne Elternfenster".into()))?;
             attrs = as_popup(attrs, &*parent, a.rect, a.side, false);
+        } else if self.wayland && spec.transient {
+            if let Some(parent) = self.win_of(None) {
+                attrs = crate::wl_parent::with_parent(attrs, &*parent);
+            }
         }
         let window: Rc<dyn Window> = Rc::from(
             el.create_window(attrs)
