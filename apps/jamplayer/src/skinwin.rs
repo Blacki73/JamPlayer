@@ -1220,6 +1220,11 @@ pub struct FormWindow {
     /// BUG-142: Layout per Skript geändert (Zähler, Ab-/Andocken) – beim nächsten Takt prüfen,
     /// ob das Fenster kleiner als die neue Mindestgröße ist
     min_check: bool,
+    /// BUG-142 (Antwort 578): Größe des Hauptfensters laut Fenstersystem (`None` ohne
+    /// Fensterschicht, etwa in Tests: dann gilt die zuletzt gezeichnete Größe)
+    confirmed_size: Option<(u32, u32)>,
+    /// BUG-142: angeforderte Größe, noch nicht bestätigt (Größe, Takte seit der Anforderung)
+    resize_wait: Option<((u32, u32), u32)>,
     /// BUG-137 Teil 2: Fenster der per Skript abgedockten Formulare (außer der Playlist)
     undock_wins: Vec<undockwin::UndockWin>,
     /// Musikbibliothek (W1)
@@ -1315,6 +1320,8 @@ impl FormWindow {
             pending_on_top: None,
             pending_resize: None,
             min_check: false,
+            confirmed_size: None,
+            resize_wait: None,
             undock_wins: Vec::new(),
             library: None,
             covers: Arc::default(),
@@ -2077,6 +2084,10 @@ impl WindowContent for FormWindow {
         self.form.max_size()
     }
 
+    fn surface_resized(&mut self, size: (u32, u32)) {
+        self.confirmed_size = Some(size);
+    }
+
     fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
         self.rendered = true;
         // BUG-113: Größenänderung schließt das Aufklappfeld am Hauptfenster
@@ -2103,6 +2114,7 @@ impl WindowContent for FormWindow {
             || self.form.has_size_request()
             || self.pending_resize.is_some()
             || self.min_check
+            || self.resize_wait.is_some()
             || self.chooser.is_some()
             || self.qfi_waiting()
             || self.tip_waiting()

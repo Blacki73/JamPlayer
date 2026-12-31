@@ -623,6 +623,9 @@ Kopien bekamen sonst fremde Teile), eingefärbte Bilder mit dpi-Variante (Auftra
 t143-n23).
 BUG-142: nach der Layout-Umschaltung per Skript mindestens die Mindestgröße des neuen Layouts,
 auch ohne Größenwunsch des Skripts (Auftrag 0.14.3/N24, t143-n24).
+BUG-142 Nachtrag: Größe des Hauptfensters gegen die vom Fenstersystem bestätigte Größe
+(`WindowContent::surface_resized`), Anforderung bis zur Bestätigung wiederholt; X11-GUI-Test
+(Auftrag 0.14.3/N25, t143-n25).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

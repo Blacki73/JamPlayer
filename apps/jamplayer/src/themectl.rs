@@ -16,6 +16,11 @@ use super::FormWindow;
 /// BUG-137 Nachtrag (a): höchstens so viele Runden für die Mindestgröße bei der Zielgröße.
 const MIN_SIZE_ROUNDS: usize = 6;
 
+/// BUG-142 (Antwort 578): Unbestätigte Größenanforderung nach so vielen Takten wiederholen …
+const RESIZE_RETRY_TICKS: u32 = 10;
+/// … und nach so vielen Takten aufgeben (die Fensterverwaltung setzt eine andere Größe).
+const RESIZE_GIVE_UP_TICKS: u32 = 60;
+
 /// Zählerpositionen je Skin (Dateiname klein → Zähler → Position).
 pub type SkinCounters = BTreeMap<String, BTreeMap<String, i64>>;
 
@@ -143,9 +148,19 @@ impl FormWindow {
     /// Layout-Umschaltung wird das Fenster mindestens auf die Mindestgröße des neuen Layouts
     /// vergrößert, auch wenn das Skript keine Größe setzt (z. B. weil es `WindowState` anders
     /// liest); verkleinert wird nur auf Wunsch des Skripts, maximierte Fenster bleiben.
+    ///
+    /// BUG-142 (Antwort 578): Verglichen wird mit der Größe, die das Fenstersystem bestätigt
+    /// hat, nicht mit der zuletzt gezeichneten (die beim Zeichnen schon auf die neue
+    /// Mindestgröße wächst, während das Fenster noch klein ist). Die Anforderung geht immer an
+    /// das Hauptfenster und gilt erst mit der Bestätigung als erledigt; bis dahin wird sie
+    /// wiederholt.
     pub(super) fn take_script_resize(&mut self) -> Option<jam_render::window::Reaction> {
+        if let Some(r) = self.retry_resize() {
+            return Some(r);
+        }
         // maximiert: Größe bestimmt die Fensterverwaltung
         let check = std::mem::take(&mut self.min_check) && !self.form.is_maximized();
+        let current = self.window_size_now();
         if self.form.has_size_request() {
             // erst die Skripte des neuen Layouts (laufen beim Layout) und ihr Ab-/Andocken
             self.form.layout(self.size);
@@ -153,7 +168,7 @@ impl FormWindow {
         }
         let mut size = self.pending_resize.take();
         if let Some((w, h)) = self.form.take_size_request() {
-            let (cw, ch) = size.unwrap_or(self.size);
+            let (cw, ch) = size.unwrap_or(current);
             let pick = |v: Option<u32>, cur: u32, lo: u32| match v {
                 Some(1) => lo,
                 Some(v) => v,
@@ -179,11 +194,13 @@ impl FormWindow {
             size = Some(want);
         }
         if check || size.is_some() {
-            size = Some(self.grown_to_min(size.unwrap_or(self.size)));
+            size = Some(self.grown_to_min(size.unwrap_or(current)));
             // BUG-142: Entscheidung nachvollziehbar (Rückfrage 578)
             if super::debug_enabled() {
                 eprintln!(
-                    "JamPlayer: Layout-Größe: Fenster {:?}, Mindestgröße {:?}, neu {:?} ({})",
+                    "JamPlayer: Layout-Größe: Fenster {:?} (gezeichnet {:?}), Mindestgröße {:?}, \
+                     neu {:?} ({})",
+                    current,
                     self.size,
                     self.form.min_size(),
                     size,
@@ -191,9 +208,46 @@ impl FormWindow {
                 );
             }
         }
-        let s = size.filter(|&s| s != self.size)?;
+        let s = size.filter(|&s| s != current)?;
+        if self.confirmed_size.is_some() {
+            self.resize_wait = Some((s, 0));
+        }
         Some(jam_render::window::Reaction {
             resize: Some(s),
+            redraw: true,
+            ..jam_render::window::Reaction::default()
+        })
+    }
+
+    /// BUG-142: Größe des Hauptfensters laut Fenstersystem (ohne Fensterschicht die zuletzt
+    /// gezeichnete).
+    pub(super) fn window_size_now(&self) -> (u32, u32) {
+        self.confirmed_size.unwrap_or(self.size)
+    }
+
+    /// BUG-142: Wartet eine Größenanforderung auf die Bestätigung? Bestätigt → erledigt;
+    /// sonst alle [`RESIZE_RETRY_TICKS`] Takte erneut anfordern, nach
+    /// [`RESIZE_GIVE_UP_TICKS`] aufgeben.
+    fn retry_resize(&mut self) -> Option<jam_render::window::Reaction> {
+        let (want, n) = self.resize_wait?;
+        if self.confirmed_size.is_none_or(|c| c == want) {
+            self.resize_wait = None;
+            return None;
+        }
+        let n = n + 1;
+        if n >= RESIZE_GIVE_UP_TICKS {
+            self.resize_wait = None;
+            if super::debug_enabled() {
+                eprintln!(
+                    "JamPlayer: Fenstergröße {want:?} nicht bestätigt (Fenster {:?}), aufgegeben",
+                    self.confirmed_size
+                );
+            }
+            return None;
+        }
+        self.resize_wait = Some((want, n));
+        (n % RESIZE_RETRY_TICKS == 0).then(|| jam_render::window::Reaction {
+            resize: Some(want),
             redraw: true,
             ..jam_render::window::Reaction::default()
         })

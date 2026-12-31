@@ -6756,3 +6756,13 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             layout_switch_grows_window_to_min_without_script_size (Muster
             testskin::acs5_layout_switch_no_resize).
 
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N25 (t143-n25 ab cadbd60, Antwort 578).
+            BUG-142 Nachtrag: Der Player verglich die Wunschgröße mit der gezeichneten Größe,
+            die die Fensterschicht schon auf die neue Mindestgröße begrenzt; das X-Fenster
+            blieb klein. Neu: WindowContent::surface_resized (Öffnen, Größenereignis,
+            sofort übernommene Anforderung) liefert die bestätigte Größe; verglichen wird
+            damit, die Anforderung wird bis zur Bestätigung wiederholt. X11 und Wayland gleich.
+            Rückfrage 579. Keine neuen Systempakete.
+            Angepasste Tests: keine; neu: skinforms.rs layout_resize_waits_for_window_system,
+            gui.rs layout_switch_resizes_real_main_window.
+

@@ -789,6 +789,60 @@ mod tests {
         assert_eq!(w.size, (200, 150), "maximiert: Fensterverwaltung bestimmt");
     }
 
+    /// BUG-142 (Antwort 578): Nach der Layout-Wahl zeichnet die Fensterschicht schon mit der
+    /// neuen Mindestgröße (450×278), während das Fenster laut Fenstersystem noch 320×240 ist.
+    /// Die Anforderung muss trotzdem kommen, bis zur Bestätigung wiederholt werden und mit
+    /// der Bestätigung erledigt sein.
+    #[test]
+    fn layout_resize_waits_for_window_system() {
+        use jam_render::window::WindowContent;
+        let path = std::path::Path::new("/nirgends/Wechsel.acs5");
+        let (skin, _) = super::super::load_skin(&testskin::acs5_layout_switch_no_resize()).unwrap();
+        let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(path, None);
+        w.surface_resized((320, 240));
+        w.render((320, 240));
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        w.render_extra(key_of(k), (120, 40));
+        w.extra_pointer(
+            key_of(k),
+            PointerEvent::Pressed(60, 20, PointerButton::Left),
+        );
+        w.extra_pointer(
+            key_of(k),
+            PointerEvent::Released(60, 20, PointerButton::Left),
+        );
+        w.update();
+        // wie `draw` der Fensterschicht: Fenstergröße auf die Mindestgröße begrenzt
+        let drawn = jam_render::window::clamp_size((320, 240), w.min_size(), w.max_size());
+        assert_ne!(
+            drawn,
+            (320, 240),
+            "Muster: neue Mindestgröße größer als das Fenster"
+        );
+        w.render(drawn);
+        let r = w.external();
+        assert_eq!(
+            r.resize,
+            Some((450, 278)),
+            "Anforderung trotz gezeichneter Größe"
+        );
+        // nicht bestätigt: nach einigen Takten erneut
+        let again = (0..30)
+            .filter_map(|_| w.external().resize)
+            .collect::<Vec<_>>();
+        assert!(
+            !again.is_empty() && again.iter().all(|&s| s == (450, 278)),
+            "{again:?}"
+        );
+        // bestätigt: erledigt
+        w.surface_resized((450, 278));
+        w.render((450, 278));
+        assert!((0..30).all(|_| w.external().resize.is_none()));
+        assert_eq!(w.size, (450, 278));
+    }
+
     /// BUG-137 (`skin-kompatibilitaet.md` §3): Layout-Umschaltung per Skript wie Charm/M5 –
     /// Klick im Fenster „Skin Settings“ (`Tag`, `ThemeClickHandler`) stellt
     /// `ThemeSettingLayout`, dessen Skript (`Execute(var ALayout)`) läuft im Hauptformular:
