@@ -3,7 +3,7 @@
 **Zweck:** Befunde aus dem Vergleich JamPlayer ↔ Referenz mit den Standard-Skins der Skin-Editoren
 V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 
-**Stand:** 2026-12-31 · Spec-Team · Version 0.2 (v0.2: K2 Ursache, K7, K8)
+**Stand:** 2026-12-31 · Spec-Team · Version 0.3 (v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
 
 ## Quellen
 - Standard-Skins der Editoren V3 (`NewSkin`, `NewSkinAllInOne`, ACS3), V4 (`BlissLite`,
@@ -43,3 +43,73 @@ V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 | K2b | Messa (ACS4) frisch | Referenz ohne gespeicherten Zustand: 562×247 kompakt. Messa hat `InitialVisible` = False an `PlaylistFrame`/`MusicLibraryFrame`; BlissLite nicht. → Startsichtbarkeit nach `InitialVisible`, nicht nach Format (Antwort 560). | BUG-125 |
 | K7 | Charm | Skriptfehler „Zugriff auf nil“ bei `FindObject('mlTreeToolbar')`, `('pwToolbar')` usw.: Objekte aus **anderen** Formularen (`MusicLibraryWindow`, `PlaylistWindow`). Ein Skript eines Schema-Providers findet mit `FindObject` Elemente aller Formulare des Skins [Vorschlag: erst das eigene Formular, dann die übrigen]. | BUG-129 |
 | K8 | Charm | Untere Leiste rechts: weiße Rechtecke/Streifen statt Symbolen (Referenz: „−“, „···“, Raster, Pfeile, Lupe, Menü). | BUG-130 |
+
+## Anhang A: Charm-Hauptfenster, Kopfbereich (Daten zu Rückfrage 564)
+```
+== Eltern von mwCaption (von der Wurzel)
+item LayoutContainer mwShadow [SizeMinimal=72,72; Alignment=laClient]
+  item LayoutTexture mwFrame [SizeMinimal=0,0; Alignment=laClient; AlignmentMargins=7,7,7,7]
+    item LayoutTexture mwContent [SizeMinimal=16,16; Alignment=laClient; AlignmentMargins=1,1,1,1]
+== mwCaption mit Inhalt
+item LayoutContainer mwCaption [Visibility<-ThemeSettingLayout.Position Value <> 1]
+  item LayoutContainer mwControls [SizeMinimal=0,117]
+    item LayoutContainer mwTrackInfo [SizeMinimal=200,0; Alignment=laClient]
+      control Panel mwiTrackAlbumArtFrame [Visibility<-prvPlayingFileInfo.CoverArt  NOT Value; PlaceInfo anchors=1,1,0,0 margins=8,32,0,-28 Size=80,80]
+      control CoverArtDisplay mwiTrackAlbumArt [PlaceInfo anchors=1,1,0,0 margins=8,32,346,11 Size=80,80]
+      control TextDisplayEx mwiTrackTitle [PlaceInfo anchors=1,1,1,0 margins=96,32,0,67 Size=199,20]
+      control TextDisplay mwtTrackArtist [Visibility<-prvPlayerState.State; PlaceInfo anchors=1,1,1,0 margins=96,53,0,27 Size=114,18]
+      control TextDisplay mwtTrackAlbum [Visibility<-prvPlayerState.State; PlaceInfo anchors=1,1,1,0 margins=96,72,0,46 Size=114,18]
+      control TextDisplay mwtTrackQuality [Visibility<-prvPlayerState.State; PlaceInfo anchors=1,1,1,0 margins=96,91,0,8 Size=199,18]
+    item LayoutContainer mwNavigation [SizeMaximal=310,0; SizeMinimal=310,0; Alignment=laClient; AlignmentLevel=1; AutoHide=True; AutoHideParentSizeThreshold=720]
+      control Button mwbPrevTrack [PlaceInfo anchors=1,0,0,0 margins=15,0,276,20 Size=24,24]
+      control Button mwbStop [PlaceInfo anchors=1,0,0,0 margins=76,0,212,20 Size=24,24]
+      control Button mwbPlay [PlaceInfo anchors=0,0,0,0 margins=135,0,135,20 Size=40,40]
+      control Button mwbPause [PlaceInfo anchors=0,0,1,0 margins=210,0,76,20 Size=24,24]
+      control Button mwbNextTrack [PlaceInfo anchors=0,0,1,0 margins=271,0,15,20 Size=24,24]
+      control Switch mwbShuffle [PlaceInfo anchors=0,0,1,1 margins=212,86,78,7 Size=20,20]
+      control Switch mwbRepeatTrack [PlaceInfo anchors=1,0,0,1 margins=78,86,212,7 Size=20,20]
+      control Button mwbRepeatTrackPart [PlaceInfo anchors=0,0,0,1 margins=143,89,143,10 Size=24,14]
+    item LayoutContainer mwControlPanel [Visibility<-mwControlPanelCompact.Visibility  not Value; SizeMinimal=200,0; Alignment=laClient; AlignmentLevel=2]
+      control Slider mwsVolume [PlaceInfo anchors=0,1,1,0 margins=148,42,48,64 Size=100,11]
+      control Button mwbMute [PlaceInfo anchors=0,1,1,0 margins=69,38,158,59 Size=20,20]
+      control Button mwbScheduler [PlaceInfo anchors=0,1,1,0 margins=264,66,12,31 Size=20,20]
+      control TextDisplay mwbSchedulerTimer [Visibility<-prvScheduler.State; PlaceInfo anchors=1,1,1,0 margins=16,66,50,31 Size=167,20; Alignment=taRightJustify]
+      control TextDisplay mwbRadioCapTimer [Visibility<-acPlayerRadioCapture.State; PlaceInfo anchors=1,1,1,0 margins=16,90,50,7 Size=230,20; Alignment=taRightJustify]
+      control Button mwbRadioCap [PlaceInfo anchors=0,1,1,0 margins=264,91,12,5 Size=20,20]
+      control Button mwbEqualizer [PlaceInfo anchors=0,1,1,0 margins=116,38,12,32 Size=20,20]
+    item LayoutContainer mwControlPanelCompact [Visibility<-mwCompactNavigationHost.Visibility; SizeMinimal=32,0; Alignment=laClient; AlignmentLevel=3]
+      control Slider mwsVolume1 [PlaceInfo anchors=0,1,1,0 margins=184,42,6,9 Size=10,64]
+      control Button mwbScheduler1 [PlaceInfo anchors=0,1,1,0 margins=15,66,23,31 Size=20,20]
+      control Button mwbRadioCap1 [PlaceInfo anchors=0,1,1,0 margins=160,91,24,6 Size=20,20]
+      control Button mwbEqualizer1 [PlaceInfo anchors=0,1,1,0 margins=168,38,24,59 Size=20,20]
+    control Button mwbMenu [PlaceInfo anchors=1,1,0,0 margins=8,8,1129,85 Size=52,16]
+    control Button mwbMenuSys [Visibility<-AIMPMainForm.Maximize; PlaceInfo anchors=1,1,0,0 margins=0,0,1000,113 Size=4,24]
+    control Switch mwbTheme [PlaceInfo anchors=1,1,0,0 margins=74,9,1098,128 Size=16,16]
+    control Button mwbMinimize [PlaceInfo anchors=0,1,1,0 margins=1056,0,88,127 Size=44,30]
+    control Button mwbMaximize [PlaceInfo anchors=0,1,1,0 margins=1116,0,44,127 Size=44,30]
+    control Button mwbClose [PlaceInfo anchors=0,1,1,0 margins=1148,0,0,123 Size=44,30]
+  item LayoutContainer mwCompactNavigationHost [Visibility<-mwNavigation.Visibility  NOT Value; SizeMinimal=400,48; AlignmentLevel=1]
+    item LayoutItem mwCompactNavigationFiller1 [Alignment=laClient]
+    item LayoutContainer mwCompactNavigation [SizeMaximal=310,0; SizeMinimal=310,0; Alignment=laClient; AlignmentLevel=1; AutoHideParentSizeThreshold=800]
+      control Button mwbPrevTrack2 [PlaceInfo anchors=1,0,0,0 margins=42,47,276,47 Size=24,24]
+      control Button mwbStop2 [PlaceInfo anchors=1,0,0,0 margins=88,8,198,8 Size=24,24]
+      control Button mwbPlay2 [PlaceInfo anchors=0,0,0,0 margins=135,0,135,0 Size=40,40]
+      control Button mwbPause2 [PlaceInfo anchors=0,0,1,0 margins=198,8,88,8 Size=24,24]
+      control Button mwbNextTrack2 [PlaceInfo anchors=0,0,1,0 margins=266,47,42,47 Size=24,24]
+      control Switch mwbShuffle2 [PlaceInfo anchors=0,0,1,0 margins=290,0,0,0 Size=20,20]
+      control Switch mwbRepeatTrack2 [PlaceInfo anchors=1,0,0,0 margins=0,0,325,0 Size=20,20]
+    item LayoutItem mwCompactNavigationFiller2 [Alignment=laClient; AlignmentLevel=2]
+  item LayoutContainer mwSeekBar [SizeMinimal=0,35; AlignmentLevel=2; AlignmentMargins=8,0,8,0]
+    control Gauge mwSeekBarBufferingProgress [Visibility<-prvPlayerState.TrackBuffering Value < 100; PlaceInfo anchors=1,0,1,0 margins=0,0,0,0 Size=886,1]
+    control SeekBar mwSeekBarSlider [Visibility<-SeekBarSliderDisplayHelper.Result; PlaceInfo anchors=1,1,1,0 margins=0,8,0,7 Size=885,19]
+    control SeekBar mwSeekBarWaveform [Visibility<-SeekBarWaveformDisplayHelper.Result; PlaceInfo anchors=1,1,1,1 margins=0,0,0,0 Size=886,35]
+    control WaveformDisplay mwSeekBarWaveformDisplay [Visibility<-WaveformVisualizationDisplayHelper.Result; PlaceInfo anchors=1,1,1,1 margins=0,0,0,0 Size=802,35]
+  item LayoutContainer mwSeekBarLabels [SizeMinimal=0,15; AlignmentLevel=3; AlignmentMargins=8,0,8,0]
+    control TextDisplay mwPlaybackPosition [PlaceInfo anchors=1,1,0,0 margins=2,-4,835,7 Size=50,12]
+    control TextDisplay mwPlaybackDuration [PlaceInfo anchors=0,1,1,0 margins=835,-4,2,7 Size=50,12; Alignment=taRightJustify]
+  item LayoutTexture mwSeparator [AutoSize=False; SizeMinimal=0,1; AlignmentLevel=4]
+== Formular {'BorderWidth': '3', 'CaptionAreaHeight': '30', 'MagnetRectOffsets': '7,7,7,7', 'SizingHitTestAreaWidth': '6', 'InitialSize': '920,640', 'OnLoaded': 'AIMPMainForm'}
+```
+- Referenz: Fenster 920×640; die Knöpfe `mwbPrevTrack`…`mwbNextTrack` (24×24, Play 40×40) liegen etwa 40 px unter der Oberkante des Inhalts, mittig in `mwNavigation`. JamPlayer: dieselben Knöpfe oberhalb der Fensterkante (abgeschnitten).
+- Ankerrechnung (§3 skin-layout.md, „0,0 = symmetrisch“): `mwbPrevTrack` anchors `1,0,0,0`, margins o=0,u=20, H=24 → y = (Höhe(mwNavigation) − 44)/2; bei Höhe 117 (aus `mwControls` SizeMinimal 0,117) y ≈ 36. Ein negativer Wert entsteht nur, wenn `mwNavigation` bei uns niedriger als 44 ist.
+- **Vermutung:** `SizeMaximal` = `310,0` – die **0 bedeutet „keine Grenze“** in dieser Richtung, nicht Höhe 0 [UNBESTÄTIGT, aus den Daten abgeleitet: sonst wäre `mwNavigation` nie sichtbar]. Gleiches für `SizeMinimal` 310,0 (0 = keine Untergrenze).
