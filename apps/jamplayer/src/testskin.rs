@@ -3525,6 +3525,8 @@ pub fn acs5_r2() -> Vec<u8> {
 /// Hauptformular: Kopf (200×30), `ModernPane` (links, 150 breit, nur Layout 1), `ClassicBar`
 /// (unten, 40 hoch, nur Layout 2), Dock-Bereich `LibSite` mit `Lib` (300×200). Eigenes Fenster
 /// `opt` mit drei Knöpfen (`Tag` 0/1/2, `OnClick` = `ThemeClickHandler`). Zähler
+/// Der Dock-Bereich hat `ContentExtends` 9,9,9,9, die Bibliothek einen 9-px-Rahmen
+/// (`AlignmentMargins`) – abgedockt ist ihr Fenster Dock-Bereich + 18 (wie Charm).
 /// `ThemeSettingLayout` (Module 3, ohne Binding) mit Skript `Execute(var ALayout)`: Layout 1 –
 /// kein Abdocken (`Restriction`), Layout 2 – Bibliothek abgedockt und im Menü. Der Handler
 /// setzt die Position und verkleinert das Hauptfenster auf die Mindestgröße (`Width`/`Height`
@@ -3541,7 +3543,7 @@ pub fn acs5_layout_switch() -> Vec<u8> {
   </providers>
   <forms>
     <form name="AIMPMainForm"><properties><property name="InitialSize" value="500,400"/></properties></form>
-    <form name="Lib"/>
+    <form name="Lib"><properties><property name="DisplayName" value="Library"/></properties></form>
     <form name="opt" master="AIMPMainForm">
       <properties><property name="InitialSize" value="120,40"/><property name="DisplayName" value="Skin Settings"/></properties>
     </form>
@@ -3557,14 +3559,17 @@ pub fn acs5_layout_switch() -> Vec<u8> {
   <item class="LayoutContainer" name="Head"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="200,30"/></properties></item>
   <item class="LayoutContainer" name="ModernPane"><properties><property name="Alignment" value="laLeft"/><property name="SizeMinimal" value="150,0"/>{}</properties></item>
   <item class="LayoutContainer" name="ClassicBar"><properties><property name="Alignment" value="laBottom"/><property name="SizeMinimal" value="0,40"/>{}</properties></item>
-  <item class="LayoutDockSite" name="LibSite"><properties><property name="Alignment" value="laClient"/>
+  <item class="LayoutDockSite" name="LibSite"><properties><property name="Alignment" value="laClient"/><property name="ContentExtends" value="9,9,9,9"/>
     <property name="AllowedForms" value="Lib" default="Lib"><form name="Lib"/></property></properties></item>
 </items></layout>"#,
         vis("Value = 1"),
         vis("Value = 2")
     );
+    // Bibliothek mit 9 px Rahmen um den Inhalt (angedockt durch ContentExtends verdeckt)
     let lib = r#"<layout><items>
-  <item class="LayoutContainer" name="LibBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="300,200"/></properties></item>
+  <item class="LayoutContainer" name="LibFrame"><properties><property name="Alignment" value="laClient"/><property name="AlignmentMargins" value="9,9,9,9"/></properties>
+    <items><item class="LayoutContainer" name="LibBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="300,200"/></properties>
+      <controls><control link="MLTable" name="LibTable"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="10,10"/></properties></control></controls></item></items></item>
 </items></layout>"#;
     let button = |k: i32| {
         format!(

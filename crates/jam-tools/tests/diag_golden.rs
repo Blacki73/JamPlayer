@@ -273,3 +273,75 @@ fn layout_with_counter_position() {
     assert_eq!(bad.status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// BUG-137 Teil 2: `layout --counter` mit einem Zählerskript, das ein Formular abdockt – die
+/// Ausgabe nennt die Größe seines eigenen Fensters (Dock-Bereich + `ContentExtends`, wie im
+/// Player) und listet es unter `(abgedockt)`.
+#[test]
+fn layout_lists_undocked_window_size() {
+    use jam_skin_format::xml::{read_text_xml, write_sxml};
+    use jam_skin_format::{Resource, ResourceKind};
+    let docs = [
+        (
+            "Schema",
+            r#"<skin><providers><provider name="Mode" class="ScriptableOperatorCounter"><properties>
+<property name="Module" value="2"/><property name="Script" value="sMode"/></properties></provider></providers>
+<forms><form name="Main"><properties><property name="InitialSize" value="400,300"/></properties></form>
+<form name="Lib"/></forms></skin>"#,
+        ),
+        (
+            "Main",
+            r#"<layout><items><item class="LayoutDockSite" name="LibSite"><properties>
+<property name="Alignment" value="laClient"/><property name="ContentExtends" value="9,9,9,9"/>
+<property name="AllowedForms" value="Lib" default="Lib"><form name="Lib"/></property></properties></item></items></layout>"#,
+        ),
+        (
+            "Lib",
+            r#"<layout><items><item class="LayoutContainer" name="LibFrame"><properties>
+<property name="Alignment" value="laClient"/><property name="AlignmentMargins" value="9,9,9,9"/></properties>
+<items><item class="LayoutContainer" name="LibBody"><properties><property name="Alignment" value="laClient"/>
+<property name="SizeMinimal" value="300,200"/></properties></item></items></item></items></layout>"#,
+        ),
+    ];
+    let mut skin = Skin::new(None);
+    for (name, text) in docs {
+        let doc = read_text_xml(text).unwrap();
+        skin.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&doc.roots[0]).unwrap(),
+        });
+    }
+    let script = "procedure Execute(var ALayout: Integer);
+begin
+  if ALayout = 1 then FindObject('Lib').Undock else FindObject('Lib').Dock;
+end;";
+    skin.resources.push(Resource {
+        kind: ResourceKind::Script,
+        name: "sMode".into(),
+        data: jam_skin_format::script::write_fsxml(
+            &jam_skin_format::script::source::compile(script).unwrap(),
+        )
+        .unwrap(),
+    });
+    let docked =
+        jam_tools::diag::layout_report_counters(&skin, "Main", None, 100, false, &[]).unwrap();
+    assert!(!docked.contains("# Fenster"), "{docked}");
+    let out = jam_tools::diag::layout_report_counters(
+        &skin,
+        "Main",
+        None,
+        100,
+        false,
+        &[("Mode".into(), 1)],
+    )
+    .unwrap();
+    assert!(
+        out.contains("# Fenster Lib 418x318 (abgedockt, eigenes Fenster)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("(abgedockt)/[Lib]/LibFrame | LayoutContainer | 9,9,400,300"),
+        "{out}"
+    );
+}

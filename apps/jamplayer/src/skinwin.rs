@@ -57,6 +57,8 @@ pub mod smartctl;
 pub mod themectl;
 #[path = "tipctl.rs"]
 pub mod tipctl;
+#[path = "undockwin.rs"]
+pub mod undockwin;
 #[path = "winlayout.rs"]
 pub mod winlayout;
 #[path = "winvis.rs"]
@@ -1215,6 +1217,8 @@ pub struct FormWindow {
     pending_on_top: Option<bool>,
     /// BUG-137: Größe des Hauptfensters nach Ab-/Andocken per Skript (beim nächsten Takt)
     pending_resize: Option<(u32, u32)>,
+    /// BUG-137 Teil 2: Fenster der per Skript abgedockten Formulare (außer der Playlist)
+    undock_wins: Vec<undockwin::UndockWin>,
     /// Musikbibliothek (W1)
     library: Option<Arc<jam_library::LibraryService>>,
     /// Zählt Wiedergaben für die Bibliothek (W1)
@@ -1307,6 +1311,7 @@ impl FormWindow {
             tips: tipctl::TipState::default(),
             pending_on_top: None,
             pending_resize: None,
+            undock_wins: Vec::new(),
             library: None,
             covers: Arc::default(),
             plays: jam_library::PlayTracker::default(),
@@ -1996,6 +2001,7 @@ impl FormWindow {
             crate::pcwin::PC_KEY => self.pc_pointer(event),
             crate::pcsearch::PCS_KEY => self.pcs_pointer(event),
             mlwin::ML_KEY => self.ml_pointer(event),
+            k if undockwin::is_undock_key(k) => self.undock_pointer(k, event),
             k => self.forms_pointer(k, event),
         }
     }
@@ -2290,6 +2296,7 @@ impl WindowContent for FormWindow {
         v.extend(self.pcs_specs(env));
         v.extend(self.forms_specs(env));
         v.extend(self.ml_spec(env.screen));
+        v.extend(self.undock_specs());
         v.extend(self.tip_specs());
         v
     }
@@ -2310,6 +2317,7 @@ impl WindowContent for FormWindow {
             crate::pcsearch::PCS_KEY => self.pcs_render(size),
             tipctl::TIP_KEY => self.tip_render(size),
             mlwin::ML_KEY => self.ml_render(size),
+            k if undockwin::is_undock_key(k) => self.undock_render(k, size),
             k => self.forms_render(k, size),
         }
     }
@@ -2424,6 +2432,7 @@ impl WindowContent for FormWindow {
                 redraw: self.set_library_open(false),
                 ..Reaction::default()
             },
+            k if undockwin::is_undock_key(k) => self.undock_window_closed(k),
             k => self.forms_closed(k),
         }
     }
@@ -2446,6 +2455,7 @@ impl WindowContent for FormWindow {
             crate::rbwin::RB_KEY => self.rb_moved(pos),
             crate::pcwin::PC_KEY => self.pc_moved(pos),
             crate::pcsearch::PCS_KEY => self.pcs_moved(pos),
+            k if undockwin::is_undock_key(k) => self.undock_moved(k, pos),
             k => self.forms_moved(k, pos),
         }
     }

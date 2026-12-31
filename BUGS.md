@@ -1559,3 +1559,13 @@ Nach `theme-jamdark.md` v0.7 §5 Nr. 1: `TextDisplay` `mfRecording` (13, 42, 80 
 - Dock-Bereich `Set('Restriction', 'NoUndocking')`: kein Abdocken per Ziehen.
 - `jam-theme layout --counter Name=Wert` für die Ist-Werte je Layout.
 **Tests:** `skinforms.rs` `layout_switch_by_script` (neu: Muster `testskin::acs5_layout_switch` – Klick im Fenster „Skin Settings“, Wechsel der sichtbaren Teile, Modern ohne Abdocken, Classic ab-, Standard angedockt, Mindestgröße je Layout, gespeicherter Zustand nach Neustart, maximiert kein Verkleinern), `diag_golden.rs` `layout_with_counter_position` (neu), `providers_v12.rs` `script_calls_are_logged` (angepasst: Zähler ohne Binding läuft einmal beim Laden).
+
+## BUG-137 – Teil 2: eigenes Fenster für per Skript abgedockte Formulare – behoben (t143-n18)
+
+**Status:** behoben in 0.14.3 (t143-n18); BUG-137 damit vollständig.
+**Lösung (Antwort 570):** Ein per Skript (`Undock`) abgedocktes Formular außer der ablösbaren Playlist bekommt ein eigenes Fenster (`undockwin.rs`, gleiche Mechanik wie das abgelöste Playlist-Fenster: das Formular bleibt Teil des Hauptformulars).
+- Größe: Dock-Bereich + `ContentExtends` aus dem letzten fertigen Layout (`Form::undocked_window_size`; das Skript dockt während des Layouts nach dem Wechsel ab, die Referenz nimmt den Dock-Bereich des vorigen Layouts: Charm Modern 478×524 → 496×542), mindestens die Mindestgröße des Formulars.
+- Lage: mittig über dem Hauptfenster, ganz im Arbeitsbereich; gemerkte Lage und Größe haben Vorrang [Vorschlag].
+- Schließen (Fensterverwaltung, `<Formular>.Visible`) blendet nur aus, das Formular bleibt abgedockt; mit `RegisterInMenu` = True steht es im Hauptmenü. `Dock` schließt das Fenster und merkt Lage und Größe. Gemerkt je Skin (`skin_windows`, neu mit Größe).
+- `jam-theme layout`: abgedockte Formulare in der Größe ihres Fensters, Kopfzeile `# Fenster …`.
+**Tests:** `skinforms.rs` `classic_library_gets_own_window` (neu: Muster mit Dock-Bereich `ContentExtends` 9 und 9-px-Rahmen; Classic → Fenster 318×218 mittig, Schließen/Menü, Neustart mit gemerkter Lage/Größe, Standard → angedockt, Fenster weg, erneut Classic an gemerkter Lage), `diag_golden.rs` `layout_lists_undocked_window_size` (neu); `layout_switch_by_script` (Muster erweitert, unverändert grün).

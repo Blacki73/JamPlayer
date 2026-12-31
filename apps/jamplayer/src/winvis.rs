@@ -116,6 +116,11 @@ impl FormWindow {
                 return true;
             }
         }
+        // BUG-137 Teil 2: Fenster eines per Skript abgedockten Formulars – nur ein-/ausblenden
+        if let Some(open) = self.undock_open(form) {
+            r.redraw |= self.set_undock_open(form, !open);
+            return true;
+        }
         // Visible: zuerst ein eingebettetes Formular (Dock-Bereich)
         if self.form.toggle_docked(form).is_some() {
             r.redraw = true;

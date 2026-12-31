@@ -517,6 +517,9 @@ impl FormWindow {
         if self.menu.is_some() {
             return None;
         }
+        if let Some(k) = key.filter(|&k| super::undockwin::is_undock_key(k)) {
+            return self.undock_edge_hit(k, x, y);
+        }
         let (size, insets, min, max) = match key {
             None => (
                 self.size,
@@ -557,6 +560,7 @@ impl FormWindow {
             None => self.insets,
             Some(PL_KEY) => self.pl.as_ref().map(|p| p.insets).unwrap_or_default(),
             Some(super::eqwin::EQ_KEY) => self.eq.as_ref().map(|e| e.insets).unwrap_or_default(),
+            Some(k) if super::undockwin::is_undock_key(k) => self.undock_insets(k),
             Some(_) => Insets::default(),
         }
     }

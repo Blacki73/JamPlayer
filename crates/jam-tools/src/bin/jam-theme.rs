@@ -35,7 +35,8 @@ layout   Diagnose: eine Zeile je Layout-Element und Steuerelement in Baumreihenf
          übrige Bindungen mit dem Wert der Quelle und je Provider Klasse, Eingänge und
          Result. --playing: eigener Testtitel spielt (1:00 von 4:00) statt Ruhezustand.
          --counter Name=Wert: Zähler des Skins vor dem Layout stellen (wie gespeichert,
-         z. B. ThemeSettingLayout=1); per Skript abgedockte Formulare folgen am Ende.
+         z. B. ThemeSettingLayout=1); per Skript abgedockte Formulare folgen am Ende
+         in der Größe ihres eigenen Fensters (Zeile „# Fenster …“).
 res      Diagnose: Verweise auf die Verzeichnis-ID, Kette link → … → Bild, Attribute
          (AllowColoration, Scalable, ColorMode, ColorID, HitTestMode), Bildsatz und
          dpi-Varianten, je Bild Format, Größe, Einzelbilder, Ausrichtung, Streckmodus,
