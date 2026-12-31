@@ -3876,6 +3876,84 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// BUG-140 (Antwort 573): Wie M5 liegt die Playlist in Standard und Modern im selben
+    /// Dock-Bereich; das Layout-Skript ruft für das schon angedockte Formular `Dock`,
+    /// `Set('Visible', True)` und `Set('RegisterInMenu', True)`. Danach zeigt die Playlist alle
+    /// Einträge und zählt sie (Statuszeile).
+    #[test]
+    fn m5_dock_on_docked_playlist_keeps_entries() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+        let dir = std::env::temp_dir().join(format!("jam-b140b-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lieder")).unwrap();
+        for (n, t) in ["Eins", "Zwei", "Drei", "Vier", "Fünf"].iter().enumerate() {
+            wav(&dir.join(format!("lieder/{}.wav", n + 1)), 8000, 5, t);
+        }
+        let (skin, _) = load_skin(&testskin::acs5_m5_dock_on_docked()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_skin(std::path::Path::new("/nirgends/M5.acs5"), None);
+        let alive = std::sync::Arc::new(());
+        let a2 = alive.clone();
+        win.set_opener(Box::new(move || {
+            let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+            idle_output(pipe, std::sync::Arc::downgrade(&a2));
+            Ok(Session::new(p, 1))
+        }));
+        win.dropped(vec![dir.join("lieder")]);
+        win.render(win.size);
+        win.update();
+        let entries = |w: &FormWindow| {
+            let f = w
+                .form
+                .docked_form_named("playlistframe")
+                .expect("Playlist angedockt");
+            let i = f
+                .nodes()
+                .iter()
+                .position(|n| n.name.as_deref() == Some("PLList"))
+                .unwrap();
+            let rows = f
+                .playlist_rows(i)
+                .0
+                .iter()
+                .filter(|r| matches!(r.kind, jam_skin_engine::PlRowKind::Item(_)))
+                .count();
+            let info = f
+                .nodes()
+                .iter()
+                .position(|n| n.name.as_deref() == Some("PLInfo"))
+                .and_then(|k| f.text_of(k))
+                .unwrap_or_default();
+            (rows, info)
+        };
+        let (rows, info) = entries(&win);
+        assert_eq!(rows, 5, "Standard");
+        assert!(info.starts_with('5'), "Standard: {info}");
+        assert!(!win.playlist_detached());
+        let k = win.skin_window_index("opt").unwrap();
+        win.set_skin_window_open(k, true);
+        let key = skinforms::key_of(k);
+        win.render_extra(key, (80, 40));
+        for (x, y) in [(60, 20), (20, 20), (60, 20)] {
+            win.extra_pointer(key, PointerEvent::Moved(x, y));
+            win.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+            win.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+            win.update();
+            let r = win.external();
+            win.render(r.resize.unwrap_or(win.size));
+            win.update();
+            win.render(win.size);
+            let (rows, info) = entries(&win);
+            assert_eq!(rows, 5, "nach Klick bei x {x}");
+            assert!(info.starts_with('5'), "nach Klick bei x {x}: {info}");
+            assert!(!win.playlist_detached(), "bleibt angedockt");
+        }
+        assert!(win.form.undock_restricted("playlistframe"), "Modern");
+        drop(alive);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// N4: Ausgabe ohne Gerät, die nichts abspielt, aber wie ein Gerät die nach Laden/Spulen/
     /// Weiter veralteten Samples verwirft. Ohne sie wird nach dem ersten vollen Puffer kein
     /// neuer Titel mehr hörbar (`TrackStarted`), und ob ein Sprung ankommt, hinge davon ab,

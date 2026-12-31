@@ -684,6 +684,30 @@ fn write_image(
             "  Einzelbild {k} | {},{},{},{}",
             fr.x, fr.y, fr.width, fr.height
         );
+        // BUG-141 (Antwort 572): Deckkraft der Mitte eines 9-Slice (innerhalb der Ränder A)
+        if !m.is_zero() {
+            let (l, t) = (m.left.min(fr.width), m.top.min(fr.height));
+            let w = fr.width.saturating_sub(m.left + m.right);
+            let h = fr.height.saturating_sub(m.top + m.bottom);
+            let alpha = img.pixels.as_ref().and_then(|px| {
+                let mut lo = u8::MAX;
+                let mut hi = 0u8;
+                for y in fr.y + t..fr.y + t + h {
+                    for x in fr.x + l..fr.x + l + w {
+                        let a = px.pixel(x, y)?[3];
+                        lo = lo.min(a);
+                        hi = hi.max(a);
+                    }
+                }
+                (w > 0 && h > 0).then_some((lo, hi))
+            });
+            match alpha {
+                Some((lo, hi)) => {
+                    let _ = write!(line, " | Mitte {w}x{h} Alpha {lo}..{hi}");
+                }
+                None => line.push_str(" | Mitte leer"),
+            }
+        }
         match draw_rule(img, k, target) {
             Some(r) => {
                 let yn = |b: bool| if b { "ja" } else { "nein" };

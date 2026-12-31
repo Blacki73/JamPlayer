@@ -212,7 +212,7 @@ anhalten, `m` Lesezeichen, `q` Ende. Alle Optionen: `jamplayer --help`.
 
 ```
 jam-theme build themes/jamdark target/themes                  # theme.xml → .jamps
-jam-theme preview SKIN FORMULAR bild.png [B H] [--scale=150]  # Formular als PNG
+jam-theme preview SKIN FORMULAR bild.png [B H] [--scale=150] [--hide Name] # Formular als PNG
 jam-theme layout SKIN FORMULAR [B H] [--scale=150] [--playing] [--counter Name=Wert]
 jam-theme res SKIN ID [B H]                                   # Diagnose: Bild hinter einer ID
 jam-theme --help
@@ -245,13 +245,17 @@ Baumreihenfolge, Felder durch ` | ` getrennt (zum Kopieren in die Spec):
   Attribute (`AllowColoration`, `Scalable`, `ColorMode`, `ColorID`, `HitTestMode`), Bildsatz mit
   dpi-Varianten und je Bild Format, Größe, Einzelbilder, Ausrichtung, Streckmodus, Ränder A und D,
   Tile Areas, Flags, Kopf von `fram`/`ifam` (A, B oder `-`); je Einzelbild „Zeilen/Spalten
-  gleich“, die Werte aus `fram` bzw. `ifam` (X, Y: Code ≤ 4 oder Farbe `#AARRGGBB`) und die
+  gleich“, bei Rändern A die Deckkraft der Mitte (`Mitte BxH Alpha min..max`), die Werte aus
+  `fram` bzw. `ifam` (X, Y: Code ≤ 4 oder Farbe `#AARRGGBB`) und die
   Zeichenregel (Farbfläche,
   füllt Höhe/Breite, 9-Slice, Tile Areas, ganzes Einzelbild nach Streckmodus) für die Zielgröße
   `B H` (Vorgabe: doppelte Größe des Einzelbilds). Dieselbe Entscheidung wie beim Zeichnen
   (`jam_skin_engine::draw_rule`): Farbfläche nur bei einfarbigem Einzelbild mit `ifam` X = Y
   (v1.12); umgewandelte ACS3/ACS4-Skins haben `ifam` aus der Umwandlung. Keine ID im Verzeichnis:
   die Angabe gilt als Bildname.
+
+`preview --hide Name` (mehrfach) verbirgt einzelne Elemente vor dem Zeichnen – um etwa ein
+Panel zu finden, das andere zudeckt.
 
 Golden-Tests: `crates/jam-tools/tests/diag_golden.rs` mit dem eigenen Muster
 `testdata/own/diagmuster`; nach gewollten Änderungen der Ausgabe neu schreiben mit

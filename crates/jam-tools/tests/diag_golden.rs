@@ -197,6 +197,9 @@ fn res_golden() {
     assert!(out.contains("Verweis | Main | dmTop (LayoutContainer)/dmDelete (Button) | Skin |"));
     assert!(out.contains("Zeilen gleich ja | Spalten gleich nein | Regel „gleiche Zeilen füllen“ gilt nicht | Ziel 34x34: ganzes Einzelbild (Center)"));
     assert!(out.contains("Ziel 48x48: 9-Slice (Strecken)"));
+    // BUG-141: Deckkraft der Mitte eines 9-Slice je Variante
+    assert!(out.contains("| Mitte 16x16 Alpha 255..255 |"), "{out}");
+    assert!(out.contains("| Mitte 32x32 Alpha 255..255 |"), "{out}");
 }
 
 #[test]
@@ -349,4 +352,40 @@ end;";
         out.contains("(abgedockt)/[Lib]/LibFrame | LayoutContainer | 9,9,400,300"),
         "{out}"
     );
+}
+
+/// BUG-141: `preview --hide Name` verbirgt ein Element (Ursache eingrenzen); ein unbekannter
+/// Name wird gemeldet.
+#[test]
+fn preview_hides_elements() {
+    let exe = env!("CARGO_BIN_EXE_jam-theme");
+    let dir = std::env::temp_dir().join(format!("jam-diag-h-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("DiagMuster.jamps");
+    jam_tools::theme::build_to(&root().join("testdata/own/diagmuster"), &file).unwrap();
+    let f = file.to_str().unwrap();
+    let png = |name: &str, hide: &[&str]| {
+        let out = dir.join(name);
+        let mut args = vec!["preview", f, "Main", out.to_str().unwrap()];
+        for h in hide {
+            args.push("--hide");
+            args.push(h);
+        }
+        let o = std::process::Command::new(exe)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        (
+            std::fs::read(&out).unwrap(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )
+    };
+    let (full, _) = png("full.png", &[]);
+    let (hidden, warn) = png("hidden.png", &["dmTop"]);
+    assert_ne!(full, hidden, "dmTop verborgen ändert das Bild");
+    assert!(warn.is_empty(), "{warn}");
+    let (_, warn) = png("none.png", &["gibtsnicht"]);
+    assert!(warn.contains("„gibtsnicht“ nicht gefunden"), "{warn}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

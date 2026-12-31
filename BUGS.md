@@ -1608,3 +1608,16 @@ Nach `theme-jamdark.md` v0.7 §5 Nr. 1: `TextDisplay` `mfRecording` (13, 42, 80 
 
 ## Hinweis – erster Klick in „Skin Settings“ (t143-n21, [UNBESTÄTIGT])
 Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit dem Fokus erst danach (`skinforms.rs` `first_click_in_settings_window_acts`, neu); die Fensterschicht (`jam-render`) verschluckt keinen Druck in weiteren Fenstern. Bleibt es beim Projektinhaber, liegt es an der Fensterverwaltung bzw. am Testablauf (`xdotool click`, vgl. Antwort 571).
+
+## BUG-141 Nachtrag (Antwort 572) – t143-n22
+
+**Status:** offen (Rückfrage 574).
+**Befund:** Muster wie M5 – Block (grau) mit Kind, darüber das gleich große Geschwister-Panel „…line“ mit 9-Slice-Rahmen 30×30, A 8, durchsichtiger Mitte, `ifam` Code 1/0, Bildsatz 96/120/144/192 dpi (38×38 A 10, 45×45 A 12, 60×60 A 16), `HitTestMode` 2, `ColorMode` 0 mit auflösbarer bzw. nicht auflösbarer `ColorID` (eingefärbt ohne Varianten bzw. mit Variantenweg): Bei 100, 110, 125, 130, 150 und 200 % bleiben Kind und Block sichtbar, der Rahmen wird gezeichnet. Die Vermutung „Rahmen deckt zu“ trifft auf diese Daten nicht zu.
+**Werkzeug:** `jam-theme res` gibt je Einzelbild mit Rändern A die Deckkraft der Mitte aus (`Mitte BxH Alpha min..max`); `jam-theme preview … --hide Name` verbirgt Elemente vor dem Zeichnen (z. B. `--hide Panellayout1line`), um den Verursacher einzugrenzen.
+**Tests:** `scale_b141.rs` `frame_panel_keeps_children_visible_at_scale` (neu), `diag_golden.rs` `res_golden` (erweitert: Deckkraft der Mitte; Golden-Datei angepasst), `preview_hides_elements` (neu).
+
+## BUG-140 Nachtrag (Antwort 573) – t143-n22
+
+**Status:** offen (Rückfrage 575).
+**Befund:** Genau der vermutete Fall – `playlistframe` bleibt in beiden Layouts in `LayoutDockSite`, das Skript ruft `Dock`, `Set('Visible', True)` und `Set('RegisterInMenu', True)` für das schon angedockte Formular (auch `ml`) – zeigt nach jedem Wechsel alle 5 Einträge, die Statuszeile zählt sie, die Playlist bleibt angedockt. `Dock` auf ein angedocktes Formular ändert nichts (`script_dock`), `Visible` zeigt nur den Dock-Bereich. Da die M5-Statuszeile über `FormatterPlaylistInfo` (`Playlist.Count/Duration/Size`) „0 / … / 0 B“ zeigt, hat das sichtbare Formular offenbar leere Quellen – ein Formular, das die Daten nicht bekommt.
+**Tests:** `skinwin.rs` `m5_dock_on_docked_playlist_keeps_entries` (neu; Muster `testskin::acs5_m5_dock_on_docked`).

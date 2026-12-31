@@ -615,6 +615,9 @@ BUG-139 (Zugriffe auf nil übergehen), BUG-138 nicht nachstellbar – `Switch` m
 (Rückfrage 571), `jam-theme layout` mit Ereignis-Handlern (Auftrag 0.14.3/N20, t143-n20).
 BUG-140/141 und „erster Klick“ mit Mustern nicht nachgestellt, Tests als Absicherung, Ist-Werte
 erfragt (Rückfragen 572, 573) (Auftrag 0.14.3/N21, t143-n21).
+BUG-141 Rahmen-Panel mit Varianten/Einfärben und BUG-140 `Dock` auf angedockte Playlist im
+Muster ohne Fehler; `res` mit Deckkraft der 9-Slice-Mitte, `preview --hide` (Auftrag 0.14.3/N22,
+t143-n22).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor
