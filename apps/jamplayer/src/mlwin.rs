@@ -1178,9 +1178,38 @@ impl FormWindow {
             .to_owned()
     }
 
-    /// Bibliothek sichtbar (eigenes Fenster oder eingebettet).
+    /// Bibliothek sichtbar (eigenes Fenster, eingebettet oder per Skript abgedockt).
     pub fn ml_visible(&self) -> bool {
-        self.library_open() || self.ml_embedded()
+        self.library_open() || self.ml_embedded() || self.ml_undocked_name().is_some()
+    }
+
+    /// BUG-137 Nachtrag (b): per Skript abgedocktes Bibliotheksformular mit offenem eigenem
+    /// Fenster (Charm Classic: `MusicLibraryWindow`), erkannt an `MLTable`/`MLGroupingTree`.
+    pub(super) fn ml_undocked_name(&self) -> Option<String> {
+        if self.library_open() || self.ml_embedded() {
+            return None;
+        }
+        self.undock_wins
+            .iter()
+            .filter(|u| u.open)
+            .find(|u| {
+                self.form
+                    .undocked_form(&u.name)
+                    .is_some_and(|f| f.has_library_lists())
+            })
+            .map(|u| u.name.clone())
+    }
+
+    /// Fenster, das die Bibliothek zeigt: `None` = Hauptfenster (eingebettet), sonst das
+    /// Fenster der per Skript abgedockten Bibliothek bzw. das Bibliotheksfenster.
+    pub(super) fn ml_window_key(&self) -> Option<u64> {
+        if self.ml_embedded() {
+            return None;
+        }
+        if let Some(k) = self.ml_undocked_name().and_then(|n| self.undock_index(&n)) {
+            return Some(super::undockwin::UNDOCK_KEY0 + k as u64);
+        }
+        Some(ML_KEY)
     }
 
     /// Formular, das die Bibliothek zeigt: das des Bibliotheksfensters bzw. (eingebettet) das
@@ -1188,6 +1217,9 @@ impl FormWindow {
     pub(super) fn ml_host(&self) -> Option<&jam_skin_engine::Form> {
         if self.ml_embedded() {
             self.form.docked_form_named(&self.ml_docked_name())
+        } else if let Some(n) = self.ml_undocked_name() {
+            // BUG-137 Nachtrag (b): per Skript abgedockt, im eigenen Fenster
+            self.form.undocked_form(&n)
         } else {
             self.forms.library.as_ref().map(|p| &p.form)
         }
@@ -1198,6 +1230,8 @@ impl FormWindow {
         if self.ml_embedded() {
             let name = self.ml_docked_name();
             self.form.docked_form_named_mut(&name)
+        } else if let Some(n) = self.ml_undocked_name() {
+            self.form.undocked_form_mut(&n)
         } else {
             self.forms.library.as_mut().map(|p| &mut p.form)
         }
@@ -1207,6 +1241,8 @@ impl FormWindow {
     pub(super) fn ml_origin(&self) -> Option<(i32, i32)> {
         if self.ml_embedded() {
             self.main_pos
+        } else if let Some(n) = self.ml_undocked_name() {
+            self.undock_index(&n).and_then(|k| self.undock_wins[k].pos)
         } else {
             self.forms.library.as_ref().and_then(|p| p.pos)
         }
@@ -1373,6 +1409,7 @@ impl FormWindow {
         if let Some(p) = self.forms.library.as_mut() {
             p.generation += 1;
         }
+        self.undock_touch();
         true
     }
 
@@ -1620,7 +1657,9 @@ impl FormWindow {
                 MenuRequest::Button(PopupMenu::GroupingPresets, x, y) => {
                     self.forms.ml.menu_request = Some((MlMenu::Grouping, (x, y)));
                 }
-                req => self.menu_request = Some((req, Some(ML_KEY))),
+                req => {
+                    self.menu_request = Some((req, Some(self.ml_window_key().unwrap_or(ML_KEY))))
+                }
             }
             r.start_drag = false;
         }
@@ -1790,11 +1829,7 @@ impl FormWindow {
         x: i32,
         y: i32,
     ) -> Option<jam_render::window::CursorHint> {
-        let mine = match key {
-            Some(ML_KEY) => !self.ml_embedded(),
-            None => self.ml_embedded(),
-            _ => false,
-        };
+        let mine = key == self.ml_window_key();
         if !mine {
             return None;
         }
@@ -2395,8 +2430,8 @@ impl FormWindow {
             MlMenu::AskRemove(p) => Some(p),
             _ => None,
         };
-        // N0: eingebettet gehört das Menü zum Hauptfenster
-        self.menu_parent = (!self.ml_embedded()).then_some(ML_KEY);
+        // N0: eingebettet gehört das Menü zum Hauptfenster; BUG-137: abgedockt seinem Fenster
+        self.menu_parent = self.ml_window_key();
         self.menu = Some(MenuStack::open(
             self.form.menu_look(),
             items,
@@ -4726,5 +4761,67 @@ mod tests {
         win.text_key(Some(Key::Up), None);
         assert_eq!(win.ml().view.tree_selected, Some(0));
         assert_eq!(win.ml().view.focus, focus_before, "Tabelle unberührt");
+    }
+
+    /// BUG-137 Nachtrag (b): Die per Skript abgedockte Bibliothek (Classic) zeigt im eigenen
+    /// Fenster die Titel der Bibliothek (vorher „0 / 00:00:00:00 / 0 B“, leerer Baum) und
+    /// lässt sich dort bedienen (Klick wählt eine Zeile).
+    #[test]
+    fn script_undocked_library_shows_titles() {
+        use super::super::undockwin::UNDOCK_KEY0;
+        let tracks = [
+            ("Ann", "Erste", "One"),
+            ("Ann", "Erste", "Two"),
+            ("Ben", "Zweite", "Three"),
+            ("Ben", "Zweite", "Four"),
+            ("Cid", "Dritte", "Five"),
+        ];
+        let mut fx = fixture_skin("b137", &tracks, &testskin::acs5_layout_switch(), false);
+        let w = &mut fx.win;
+        w.set_skin(std::path::Path::new("/nirgends/Wechsel.acs5"), None);
+        w.moved((300, 200));
+        w.extra_windows(&ENV);
+        w.render(w.size);
+        w.update();
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        let key = super::super::skinforms::key_of(k);
+        w.render_extra(key, (120, 40));
+        let (x, y) = (2 * 40 + 20, 20);
+        w.extra_pointer(key, PointerEvent::Moved(x, y));
+        w.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+        w.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+        w.update();
+        let r = w.external();
+        w.render(r.resize.unwrap_or(w.size));
+        w.update();
+        let spec = w
+            .extra_windows(&ENV)
+            .into_iter()
+            .find(|s| s.key == UNDOCK_KEY0)
+            .expect("Fenster der Bibliothek");
+        assert!(w.ml_visible(), "abgedockte Bibliothek gilt als sichtbar");
+        assert_eq!(w.ml_window_key(), Some(UNDOCK_KEY0));
+        assert!(w.render_extra(UNDOCK_KEY0, spec.size).is_some());
+        let f = w.ml_host().expect("Bibliothek im eigenen Fenster");
+        assert!(
+            w.ml().view.content_info().starts_with('5'),
+            "{}",
+            w.ml().view.content_info()
+        );
+        let (rx, ry) = point_of(f, LibraryHit::Row(1));
+        w.extra_pointer(UNDOCK_KEY0, PointerEvent::Moved(rx, ry));
+        w.extra_pointer(
+            UNDOCK_KEY0,
+            PointerEvent::Pressed(rx, ry, PointerButton::Left),
+        );
+        w.extra_pointer(
+            UNDOCK_KEY0,
+            PointerEvent::Released(rx, ry, PointerButton::Left),
+        );
+        w.update();
+        assert!(w.render_extra(UNDOCK_KEY0, spec.size).is_some());
+        let view = w.ml_view().expect("Ansicht");
+        assert!(view.is_selected(1), "Klick wählt Zeile 2");
     }
 }

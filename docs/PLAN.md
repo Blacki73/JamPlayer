@@ -609,6 +609,8 @@ Playlist (Auftrag 0.14.3/N17, t143-n17).
 BUG-137 Teil 2: eigenes Fenster für per Skript abgedockte Formulare (Größe Dock-Bereich +
 `ContentExtends`, mittig über dem Hauptfenster, Schließen blendet aus, gemerkt je Skin), `jam-theme
 layout` mit Fenstergröße (Auftrag 0.14.3/N18, t143-n18).
+BUG-137 Nachtrag: Mindestgröße bei der Zielgröße (AutoHide), abgedockte Bibliothek mit Daten und
+Bedienung (Auftrag 0.14.3/N19, t143-n19).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

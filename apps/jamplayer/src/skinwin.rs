@@ -2359,6 +2359,8 @@ impl WindowContent for FormWindow {
             || (key == formwins::TRAY_KEY && self.has_tray_control())
             // Musikbibliothek (W2): Tabelle und Schnellsuche
             || (key == mlwin::ML_KEY && self.library_open())
+            // BUG-137 Nachtrag (b): per Skript abgedockte Bibliothek
+            || (undockwin::is_undock_key(key) && self.ml_window_key() == Some(key))
             // Liedtext der Infobox nach Klick hinein (W4)
             || self.forms_wants_keys(key)
     }
@@ -2398,7 +2400,9 @@ impl WindowContent for FormWindow {
         if key == crate::pcsearch::PCS_KEY {
             return self.pcs_key(k, text);
         }
-        if key == mlwin::ML_KEY {
+        if key == mlwin::ML_KEY
+            || (undockwin::is_undock_key(key) && self.ml_window_key() == Some(key))
+        {
             return self.ml_key(k, text);
         }
         if let Some(r) = self.forms_key(key, k) {
