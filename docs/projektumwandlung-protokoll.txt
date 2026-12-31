@@ -6631,3 +6631,4 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             layout_v12.rs legacy_ifam_marks_uniform_frames, title_b131.rs
             charm_user_templates_1_to_3, waveform_b133.rs waveform_seekbar_area_with_progress,
             themectl.rs find_object_sets_color_of_layout_elements_elsewhere.
+2026-12-31 Spec-Team: N13 (Diagnosewerkzeug jam-theme layout/res) und N14 übernommen; mit echtem Charm/M5 geprüft. Antworten 567–569. Prüfliste 0.14.3 vierte Runde, Pakete neu gebaut.

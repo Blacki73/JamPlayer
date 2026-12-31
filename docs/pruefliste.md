@@ -7,6 +7,21 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.3 (vierte Runde)
+
+Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut). Seit der dritten Runde: getrennte Suchfelder, Selawik, Skin-Fenster, Kompatibilität.
+
+- [ ] **Suchfelder (BUG-119):** Suche unter Baum, Tabelle und Playlist filtert nur die jeweilige Liste; ✕/Esc leert nur das eigene Feld; ↑/↓ im Baum-Suchfeld bewegt die Baumauswahl; Playlist ohne Treffer zeigt einen Hinweis.
+- [ ] **Schrift (BUG-120):** Skins mit Segoe UI (M5, Charm) – Beschriftungen nicht mehr abgeschnitten (Ersatz Selawik).
+- [ ] **M5 Hauptmenü (BUG-121):** „Equalizer“ nur einmal, öffnet den Equalizer von M5.
+- [ ] **M5 Visualisierung (BUG-122):** beim Start zu; Rechtsklick auf das Cover öffnet/schließt das Visualisierungsfenster.
+- [ ] **M5 beim Abspielen (BUG-123/131):** Cover, Titel, „Interpret - Album“, Technikzeile und Fortschrittsleiste mit Zeiten sichtbar; Symbole in Skin Settings nur ganz schwach.
+- [ ] **M5 Hauptfenster (BUG-124):** Aufteilung/Visualisierung nicht mehr verschoben.
+- [ ] **Bliss 4K / Messa (BUG-125):** Bliss 4K startet groß mit Bibliothek und Playlist, Messa kompakt (wie AIMP). Bei schon benutztem Skin gilt der gespeicherte Zustand.
+- [ ] **Skins mit Link-Text (BUG-127):** z. B. Charm „Skin Settings“ – „old skin“ als Link, Klick wechselt zu Bliss 4K (falls installiert).
+- [ ] **Optional, eigene Skins:** auffällige Unterschiede zum Original notieren (Fenstergröße beim ersten Start, fehlende Texte/Symbole).
+- [ ] **Bekannt offen:** M5 Layout-Wahl Modern/Classic wirkt noch nicht aufs Hauptfenster.
+
 ## Prüfliste 0.14.3 (dritte Runde)
 
 Rückmeldungen zur zweiten Runde und neue Skin-Fenster. Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
