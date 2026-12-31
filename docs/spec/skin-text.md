@@ -505,8 +505,13 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
   in M5 „Skin Settings“ an diesen Stellen nichts; JamPlayer zeichnete große schwarze Symbole aus
   einer Ersatzschrift über die Beschriftungen.
 - `BlendingModeOpacity` (0–255, Vorgabe 255) an Elementen (TextDisplay, Panel, Button …):
-  Deckkraft des ganzen Elements = Wert/255 (M5: 10 bei großen Hintergrundsymbolen). Mit
-  `BlendingMode` ≠ `bmNormal` [UNBESTÄTIGT]: wie `bmNormal` mit dieser Deckkraft.
+  **Berichtigung v0.27 (2026-12-31):** Die Deckkraft wirkt **nur zusammen mit einem
+  `BlendingMode` ≠ `bmNormal`** (M5: `bmGrayscale`, `bmScreen`, `bmAddition`) [UNBESTÄTIGT: genaue
+  Mischung je Modus; vorerst Deckkraft = Wert/255 mit normaler Mischung]. Fehlt `BlendingMode` oder
+  ist es `bmNormal`, wird `BlendingModeOpacity` **ignoriert**. Beleg: M5-Hauptfenster hat
+  `SeekBar`-Elemente mit `BlendingModeOpacity` 10 bzw. 0 ohne `BlendingMode`; die Fortschritts-
+  leiste ist im Original sichtbar, in JamPlayer seit v0.25 verschwunden (BUG-123). Die
+  Symbole in „Skin Settings“ (BUG-117) bleiben unsichtbar, weil ihre Schrift fehlt (PUA-Regel).
 
 ## Nachtrag v0.26 (2026-12-31): Ersatz für Segoe UI = Selawik (Entscheidung Projektinhaber/Spec-Team)
 - Für die Familien `Segoe UI`, `Segoe UI Light`, `Segoe UI Semilight`, `Segoe UI Semibold`,
