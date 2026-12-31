@@ -3675,3 +3675,107 @@ end;";
 /// unter 400 Pixeln Breite aus, dann erscheint `CompactHost` (48 hoch) – in Standard (300) und
 /// Classic (200), nicht in Modern (450).
 pub const LAYOUT_SWITCH_MIN: [(u32, u32); 3] = [(300, 278), (450, 230), (200, 118)];
+
+/// BUG-140 (M5 Modern): Muster wie M5 – Hauptformular mit zwei Dock-Bereichen nebeneinander,
+/// `LayoutDockSite1` (Bibliothek `ml`, mit `MLTable`) und `LayoutDockSite` (`playlistframe`,
+/// Playlist `PLList` und Zähler `PLInfo`). Das Zählerskript von `ThemeSettingLayout` docht
+/// in Standard (0) die Playlist ab (eigenes Fenster) und in Modern (1) beide wieder an, mit
+/// `Restriction` `NoUndocking`; Fenster `opt` mit den Schaltern (`Switch`, `Tag`, `OnClick`).
+pub fn acs5_m5_dock_switch() -> Vec<u8> {
+    let schema = r#"<skin>
+  <providers>
+    <provider name="ThemeSettingLayout" class="ScriptableOperatorCounter">
+      <properties><property name="Module" value="2"/><property name="Script" value="sLayout"/></properties>
+    </provider>
+    <provider name="ThemeClickHandler" class="ScriptableEventHandler">
+      <properties><property name="Script" value="sClick"/></properties>
+    </provider>
+  </providers>
+  <forms>
+    <form name="AIMPMainForm"><properties><property name="InitialSize" value="600,300"/></properties></form>
+    <form name="ml"/>
+    <form name="playlistframe"/>
+    <form name="opt" master="AIMPMainForm"><properties><property name="InitialSize" value="80,40"/></properties></form>
+  </forms>
+</skin>"#;
+    let main = r#"<layout><items>
+  <item class="LayoutContainer" name="Row"><properties><property name="Alignment" value="laClient"/><property name="LayoutDirection" value="ldHorizontal"/></properties>
+    <items>
+      <item class="LayoutDockSite" name="LayoutDockSite1"><properties><property name="Alignment" value="laClient"/>
+        <property name="AllowedForms" value="ml" default="ml"><form name="ml"/></property></properties></item>
+      <item class="LayoutDockSite" name="LayoutDockSite"><properties><property name="Alignment" value="laClient"/><property name="AlignmentLevel" value="1"/>
+        <property name="AllowedForms" value="playlistframe" default="playlistframe"><form name="playlistframe"/></property></properties></item>
+    </items></item>
+</items></layout>"#;
+    let ml = r#"<layout><items>
+  <item class="LayoutContainer" name="mlBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="200,200"/></properties>
+    <controls><control link="MLTable" name="mlTable"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="10,10"/></properties></control></controls></item>
+</items></layout>"#;
+    let pl = r#"<layout><items>
+  <item class="LayoutContainer" name="plBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="200,200"/></properties>
+    <controls>
+      <control link="Playlist" name="PLList"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,20" Size="10,10"/></properties></control>
+      <control class="TextDisplay" name="PLInfo"><properties><property name="PlaceInfo" anchors="1,0,1,1" margins="0,0,0,0" Size="10,20"/>
+        <property name="Bindings"><link Source="Playlist" SourcePin="ContentInfo" TargetPin="DisplayValue"/></property></properties></control>
+    </controls></item>
+</items></layout>"#;
+    let switch = |k: i32| {
+        format!(
+            r#"<control class="Switch" name="ch{k}"><properties>
+  <property name="PlaceInfo" anchors="1,1,0,0" margins="{x},0,0,0" Size="40,40"/>
+  <property name="Tag" value="{k}"/><property name="OnClick" value="ThemeClickHandler"/>
+  <property name="Bindings"><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="State" Expression="Value = {k}"/></property></properties></control>"#,
+            x = k * 40
+        )
+    };
+    let opt = format!(
+        "<layout><controls>{}{}</controls></layout>",
+        switch(0),
+        switch(1)
+    );
+    let click = "procedure Execute(Sender, Arguments: TComponent);
+begin
+  if Sender.Get('Tag') <> FindObject('ThemeSettingLayout').Get('Position') then
+    FindObject('ThemeSettingLayout').Set('Position', Sender.Get('Tag'));
+end;";
+    let layout = "procedure Execute(var ALayout: Integer);
+begin
+  if ALayout = 1 then
+  begin
+    FindObject('LayoutDockSite').Set('Restriction', 'NoUndocking');
+    FindObject('playlistframe').Dock;
+    FindObject('ml').Dock;
+  end
+  else
+  begin
+    FindObject('LayoutDockSite').Set('Restriction', 'None');
+    FindObject('playlistframe').Undock;
+  end;
+end;";
+    let mut s = Skin::new(None);
+    for (name, text) in [
+        ("Schema", schema.to_owned()),
+        ("AIMPMainForm", main.to_owned()),
+        ("ml", ml.to_owned()),
+        ("playlistframe", pl.to_owned()),
+        ("opt", opt),
+    ] {
+        let doc = jam_skin_format::xml::read_text_xml(&text).unwrap();
+        s.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&doc.roots[0]).unwrap(),
+        });
+    }
+    for (name, src) in [("sClick", click), ("sLayout", layout)] {
+        s.resources.push(Resource {
+            kind: ResourceKind::Script,
+            name: name.into(),
+            data: jam_skin_format::script::write_fsxml(
+                &jam_skin_format::script::source::compile(src).unwrap(),
+            )
+            .unwrap(),
+        });
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
