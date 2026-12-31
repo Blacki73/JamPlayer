@@ -3,8 +3,9 @@
 ## 0.14.3 – Testversion (2026-12-25)
 
 **Hinweis zum Update:** Playlists speichern „Gruppen nach Album“ (`group_by_album`), der
-Fensterzustand die Zähler je Skin (`skin_counters`) und die Text- und Bereichsfilter der
-Bibliothek (`text`, `ranges`); ältere Versionen übergehen die Felder.
+Fensterzustand die Zähler je Skin (`skin_counters`), die eigenen Fenster der Skins je Skin
+(`skin_windows`) und die Text- und Bereichsfilter der Bibliothek (`text`, `ranges`); ältere
+Versionen übergehen die Felder.
 
 ### Behoben
 
@@ -29,6 +30,18 @@ Bibliothek (`text`, `ranges`); ältere Versionen übergehen die Felder.
 - **Skin-Editor, verwendete Ressourcen (BUG-111):** folgen Verweisen über das
   Ressourcenverzeichnis: Verzeichniseintrag, Bild, Bildsatz und DPI-Varianten, jeweils
   anklickbar.
+- **Bibliotheksfilter als Aufklappfeld (BUG-113):** Text-, Jahres- und Datumsfilter öffnen
+  direkt unter dem Spaltenkopf ohne Rahmen und Titel und schließen wie ein Menü: erneuter Klick
+  auf den Filterknopf, Klick woanders (auch in ein anderes Fenster), Esc, Verschieben oder
+  Größenänderung des Fensters. Ohne OK bleibt der Filter unverändert.
+- **Farbschema-Menü lesbar (BUG-114):** Menüs folgen dem Menüstil des Skins vollständig, auch
+  der Grundfarbe der Einträge (`ColorItem`) und runden Ecken; im M5-Menü also dunkle Schrift
+  auf hellem Grund bzw. umgekehrt. Trennlinien („-“) und Häkchen-Einträge („Show more button“)
+  erscheinen wie vorgesehen.
+- **Eigene Fenster der Skins (BUG-115):** Formulare wie „Skin Settings“ in M5 öffnen über ihren
+  Knopf als eigenes Fenster (mittig über dem Hauptfenster), schließen über ihren eigenen Knopf
+  und stehen, wenn der Skin es vorsieht, im Hauptmenü. Lage und Sichtbarkeit merkt sich
+  JamPlayer je Skin; beim ersten Start sind sie verborgen.
 
 ### Neu
 

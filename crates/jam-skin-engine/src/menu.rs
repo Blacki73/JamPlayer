@@ -198,6 +198,9 @@ pub struct MenuLook {
     pub highlight: u32,
     /// Linie der Trennlinie ohne `TextureSeparator` (ARGB).
     pub separator_color: u32,
+    /// BUG-114: `CornerRadius` – runde Ecken des Menüs (Pixel außerhalb durchsichtig); 0 =
+    /// eckig.
+    pub corner_radius: i32,
 }
 
 /// Schrift der Vorgabe: Tahoma 13 in `color` (§1 Vorschlag).
@@ -239,6 +242,7 @@ impl MenuLook {
             background: 0xFFF0_F0F0,
             highlight: 0xFF91_C9F7,
             separator_color: 0xFFD7_D7D7,
+            corner_radius: 0,
         }
     }
 
@@ -566,7 +570,34 @@ pub fn render(items: &[MenuItem], look: &MenuLook, hover: Option<usize>) -> Opti
             draw_arrow(&mut s, w, y + rh / 2, style.color);
         }
     }
+    round_corners(&mut s, w, h, look.corner_radius);
     Some(s)
+}
+
+/// BUG-114 (`CornerRadius`): Pixel außerhalb eines Viertelkreises mit Radius `r` in den vier
+/// Ecken durchsichtig machen [UNBESTÄTIGT: genaue Kantenform].
+fn round_corners(s: &mut Surface, w: i32, h: i32, r: i32) {
+    let r = r.min(w / 2).min(h / 2);
+    if r <= 0 {
+        return;
+    }
+    for dy in 0..r {
+        for dx in 0..r {
+            // Mittelpunkt des Pixels zum Kreismittelpunkt (r, r)
+            let (fx, fy) = (r as f64 - dx as f64 - 0.5, r as f64 - dy as f64 - 0.5);
+            if fx * fx + fy * fy <= (r * r) as f64 {
+                continue;
+            }
+            for (x, y) in [
+                (dx, dy),
+                (w - 1 - dx, dy),
+                (dx, h - 1 - dy),
+                (w - 1 - dx, h - 1 - dy),
+            ] {
+                s.set_pixel(x, y, [0, 0, 0, 0]);
+            }
+        }
+    }
 }
 
 /// Lage eines Menüs mit linker oberer Ecke bei `at` (Kontextmenü: Mausposition, Knopf: unter

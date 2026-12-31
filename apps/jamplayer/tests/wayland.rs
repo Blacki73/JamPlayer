@@ -1532,3 +1532,183 @@ fn wayland_settings_folder_field_keeps_dialog_usable() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Programm mit dem Skin `skin` und der Sitzung `session` unter dem laufenden Compositor
+/// starten, Testbefehle `command` abarbeiten lassen (bis `done` im Protokoll steht oder 20 s
+/// vergangen sind), beenden; Rückgabe: Protokoll mit `WAYLAND_DEBUG` und ob das Programm
+/// vorzeitig endete.
+fn run_commands_logged(
+    dir: &std::path::Path,
+    name: &str,
+    skin: &std::path::Path,
+    session: &std::path::Path,
+    command: &str,
+    done: &dyn Fn(&str) -> bool,
+) -> (String, bool) {
+    let log = dir.join(format!("{name}.txt"));
+    let cfg = dir.join(format!("{name}-cfg"));
+    let child = Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+        .arg("--new-instance")
+        .arg("--session")
+        .arg(session)
+        .arg("--skin")
+        .arg(skin)
+        .env_remove("DISPLAY")
+        .env("XDG_CONFIG_HOME", cfg.join("config"))
+        .env("XDG_DATA_HOME", cfg.join("data"))
+        .env("XDG_CACHE_HOME", cfg.join("cache"))
+        .env("WAYLAND_DEBUG", "1")
+        .env("JAMPLAYER_TEST_COMMAND", command)
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut child = Kill(child);
+    let read = || std::fs::read_to_string(&log).unwrap_or_default();
+    let start = Instant::now();
+    let mut exited = false;
+    while !done(&read()) && start.elapsed() < Duration::from_secs(20) {
+        if child.0.try_wait().unwrap().is_some() {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Zeit für die letzten Anfragen
+    std::thread::sleep(Duration::from_millis(500));
+    exited |= child.0.try_wait().unwrap().is_some();
+    drop(child);
+    (read(), exited)
+}
+
+/// Anzahl der gesendeten Anfragen mit `what` im Protokoll von `WAYLAND_DEBUG`.
+fn sent(log: &str, what: &str) -> usize {
+    log.lines()
+        .filter(|l| l.contains("-> ") && l.contains(what))
+        .count()
+}
+
+/// BUG-113 (`skin-library.md` v0.4 §3c „Darstellung“) und BUG-115 (`skin-data-providers.md`
+/// „Eigene Formulare des Skins als Fenster“) unter Wayland, ohne Eingabegerät über Testbefehle:
+/// Der Textfilter der Bibliothek ist ein `xdg_popup` am Bibliotheksfenster (Anker unter dem
+/// Spaltenkopf), ein Klick ins Hauptfenster schließt ihn
+/// (`xdg_popup.destroy`). Das eigene Fenster `opt` des Skins öffnet als weiteres
+/// `xdg_toplevel`, schließt und öffnet erneut. Jeweils ohne Protokollfehler.
+#[test]
+#[ignore = "braucht einen Wayland-Compositor (make test-wayland startet weston)"]
+fn wayland_filter_dropdown_and_skin_window() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("test-wayland: kein WAYLAND_DISPLAY, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-n5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = dir.join("fenster.acs5");
+    std::fs::write(&skin, testskin::acs5_skin_window()).unwrap();
+    let mut failed = Vec::new();
+    // 1. Filter als Aufklappfeld der offenen Bibliothek
+    let session = dir.join("sitzung-filter.json");
+    let mut st = jam_session::state::SessionState::default();
+    st.windows.library_open = true;
+    // breiter als die Anfangsgröße: Spalte „Title“ (Textfilter) sichtbar
+    st.windows.library = Some(jam_session::state::WindowGeom {
+        x: 0,
+        y: 0,
+        w: 700,
+        h: testskin::ML_SIZE.1,
+    });
+    st.save(&session).unwrap();
+    let (log, exited) = run_commands_logged(
+        &dir,
+        "filter",
+        &skin,
+        &session,
+        "wait;wait;wait;wait;ml.filter:any;sleep:1500;click:5,5;sleep:1000;wait",
+        &|l| {
+            l.lines()
+                .any(|l| l.contains("-> ") && l.contains("xdg_popup") && l.contains(".destroy("))
+        },
+    );
+    let plain: Vec<&str> = log.lines().filter(|l| !l.contains("] ")).collect();
+    let popups = sent(&log, ".get_popup(");
+    let anchor: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("-> ") && l.contains("xdg_positioner") && l.contains("anchor_rect"))
+        .collect();
+    eprintln!(
+        "test-wayland: Filter: {} Fenster, {popups} Popups, {anchor:?}",
+        sent(&log, ".get_toplevel(")
+    );
+    if exited || log.contains("Protocol error") || log.contains("panicked") {
+        failed.push(format!("Filter: beendet\n{}", plain.join("\n")));
+    } else {
+        if !log.contains("Filter der Spalte") {
+            failed.push(format!("Filter: nicht geöffnet\n{}", plain.join("\n")));
+        }
+        if sent(&log, ".get_toplevel(") != 2 {
+            failed.push("Filter: Haupt- und Bibliotheksfenster erwartet".to_owned());
+        }
+        // (ohne Eingabegerät gibt es keine Seriennummer für einen Grab)
+        if popups != 1 {
+            failed.push(format!("Filter: {popups} Popups (erwartet 1)"));
+        }
+        // Anker: links am Spaltenkopf, Unterkante der Kopfzeile (innerhalb des Fensters)
+        let ok = anchor.iter().any(|l| {
+            l.split("anchor_rect(").nth(1).is_some_and(|r| {
+                let v: Vec<i64> = r
+                    .trim_end_matches(')')
+                    .split(',')
+                    .filter_map(|x| x.trim().parse().ok())
+                    .collect();
+                v.len() == 4 && v[1] > 0 && v[1] < testskin::ML_SIZE.1 as i64
+            })
+        });
+        if !ok {
+            failed.push(format!("Filter: Anker nicht unter dem Kopf: {anchor:?}"));
+        }
+        if !log
+            .lines()
+            .any(|l| l.contains("-> ") && l.contains("xdg_popup") && l.contains(".destroy("))
+        {
+            failed.push("Filter: Klick ins Hauptfenster schließt nicht".to_owned());
+        }
+    }
+    // 2. eigenes Fenster `opt`: öffnen, schließen, wieder öffnen (Menübefehl)
+    let session = dir.join("sitzung-opt.json");
+    jam_session::state::SessionState::default()
+        .save(&session)
+        .unwrap();
+    let (log, exited) = run_commands_logged(
+        &dir,
+        "opt",
+        &skin,
+        &session,
+        "wait;wait;skinwin:opt;sleep:1000;skinwin:opt;sleep:1000;skinwin:opt;sleep:1000;wait",
+        &|l| sent(l, ".get_toplevel(") >= 3,
+    );
+    let plain: Vec<&str> = log.lines().filter(|l| !l.contains("] ")).collect();
+    let toplevels = sent(&log, ".get_toplevel(");
+    let titles = sent(&log, "Skin Settings");
+    eprintln!("test-wayland: opt: {toplevels} Fenster, Titel {titles}×");
+    if exited || log.contains("Protocol error") || log.contains("panicked") {
+        failed.push(format!("opt: beendet\n{}", plain.join("\n")));
+    } else {
+        if toplevels != 3 || titles < 2 {
+            failed.push(format!(
+                "opt: {toplevels} Fenster (erwartet Haupt + 2 × opt), Titel {titles}×\n{}",
+                plain.join("\n")
+            ));
+        }
+        if sent(&log, "xdg_toplevel") > 0 && sent(&log, ".destroy(") == 0 {
+            failed.push("opt: Fenster nicht geschlossen".to_owned());
+        }
+        if log.contains("wird noch nicht unterstützt") {
+            failed.push(format!(
+                "opt: Hinweis „nicht unterstützt“\n{}",
+                plain.join("\n")
+            ));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}

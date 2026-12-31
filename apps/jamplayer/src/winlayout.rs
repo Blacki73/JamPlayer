@@ -640,6 +640,7 @@ impl FormWindow {
             l.skin_frames.insert(k, e);
         }
         l.skin_counters = self.skin_counters_now();
+        l.skin_windows = self.skin_windows_now();
         self.forms.save(&mut l);
         // D2 (`ui-scaling.md` §4): Lagen logisch, dazu Faktor und Gerätelage
         let pct = jam_render::ui_scale_pct();
@@ -731,6 +732,8 @@ impl FormWindow {
         // BUG-112: gemerkte Zähler des Skins (Farbschema)
         self.skin_counters = l.skin_counters.clone();
         self.restore_skin_counters();
+        self.skin_windows = l.skin_windows.clone();
+        self.restore_skin_windows();
         if let Some(s) = self.apply_frame_state() {
             self.saved_size = Some(s);
         }

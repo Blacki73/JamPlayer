@@ -7,7 +7,8 @@
 //!   2. sonst die Fenster, die JamPlayer kennt: Equalizer (`EqualizerFrame`, `EQUALIZER`, jeder
 //!      Name mit „Equalizer“), Infobox (`InfoBoxWindow`, `Info`), Musikbibliothek
 //!      (`MusicLibraryFrame`, jeder Name mit „Library“);
-//!   3. sonst bleibt der Befehl ohne Wirkung und wird einmal gemeldet.
+//!   3. BUG-115: sonst ein eigenes Fenster des Skins ([`super::skinforms`]); geprüft vor 2.;
+//!   4. sonst bleibt der Befehl ohne Wirkung und wird einmal gemeldet.
 //! - `<Formular>.Pin` (Andocken bzw. Anheften) [UNBESTÄTIGT, Rückfrage 477]: beim Hauptformular
 //!   „Immer im Vordergrund“ (`acMainStayOnTop`), bei der Playlist Andocken bzw. Ablösen (U6).
 //! - `TrayControl.PinChildren` [UNBESTÄTIGT, Rückfrage 477]: „Immer im Vordergrund“ der
@@ -118,6 +119,12 @@ impl FormWindow {
         // Visible: zuerst ein eingebettetes Formular (Dock-Bereich)
         if self.form.toggle_docked(form).is_some() {
             r.redraw = true;
+            return true;
+        }
+        // BUG-115: eigenes Fenster des Skins umschalten
+        if let Some(k) = self.skin_window_index(form) {
+            let open = !self.skin_window_open(k);
+            r.redraw |= self.set_skin_window_open(k, open);
             return true;
         }
         match known_window(form) {

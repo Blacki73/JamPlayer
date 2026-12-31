@@ -28,6 +28,8 @@ pub struct CustomMenuEntry {
     pub enabled: bool,
     /// `Glyph` (Bildname)
     pub glyph: Option<String>,
+    /// BUG-114: `Caption` = `-` ist eine Trennlinie
+    pub separator: bool,
 }
 
 impl Form {
@@ -85,6 +87,7 @@ impl Form {
                     .item_bool(&it.bindings, "Accessibility")
                     .unwrap_or(true),
                 glyph: it.glyph.clone(),
+                separator: it.caption.trim() == "-",
             })
             .collect()
     }
@@ -111,9 +114,10 @@ impl Form {
         else {
             return false;
         };
-        if !self
-            .item_bool(&it.bindings, "Accessibility")
-            .unwrap_or(true)
+        if it.caption.trim() == "-"
+            || !self
+                .item_bool(&it.bindings, "Accessibility")
+                .unwrap_or(true)
         {
             return false;
         }

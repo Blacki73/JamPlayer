@@ -637,6 +637,33 @@ impl<'a> FormLoader<'a> {
             .or_insert_with(|| Some(RestForm::of(form.clone())));
         Ok(form)
     }
+
+    /// Der Skin dieses Laders.
+    pub fn skin(&self) -> &'a Skin {
+        self.skin
+    }
+}
+
+/// BUG-115 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“): Formulare aus
+/// `<forms>` mit `master` und eigener Layoutdatei, in Reihenfolge des Schemas. Ob ein
+/// Dock-Bereich sie zeigt, prüft der Aufrufer.
+pub fn skin_window_forms(skin: &Skin) -> Vec<String> {
+    let Some(schema) = load_schema(skin) else {
+        return Vec::new();
+    };
+    let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+    schema
+        .children_named("forms")
+        .flat_map(|f| f.children_named("form"))
+        .filter(|f| f.get_attr("master").is_some_and(|m| !m.trim().is_empty()))
+        .filter_map(|f| f.get_attr("name"))
+        .filter(|n| {
+            skin.resources
+                .iter()
+                .any(|r| r.kind == ResourceKind::Layout && stem(&r.name) == stem(n))
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Ein in einen Dock-Bereich eingebettetes Formular (`skin-layout.md` §7.12).
@@ -2142,6 +2169,11 @@ impl Form {
     /// `InitialVisible`, `DisplayName`; Antwort 532).
     pub fn form_property(&self, name: &str) -> Option<&str> {
         props::value(&self.form_props, name)
+    }
+
+    /// Text mit `@Lng:N;` in der Sprache des Skins (BUG-115: `DisplayName`).
+    pub fn localize(&self, text: &str) -> String {
+        self.localization.localize(text)
     }
 
     /// Anfangsgröße (`skin-layout.md` §7.3): `InitialSize` aus dem Schema, begrenzt auf

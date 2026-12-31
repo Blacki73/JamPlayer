@@ -1,20 +1,35 @@
-//! W-7 (`skin-library.md` v0.3 §3c): Filterknopf eines Spaltenkopfs der Bibliothek je
-//! Spaltenart – Auswahlliste (Menü, wie N6) für Genre, Labels und Bewertungen, sonst der Dialog
-//! [`crate::filterwin`] als weiteres Fenster (Textfilter bzw. Bereichsfilter).
+//! W-7 (`skin-library.md` v0.4 §3c): Filterknopf eines Spaltenkopfs der Bibliothek je
+//! Spaltenart – Auswahlliste (Menü, wie N6) für Genre, Labels und Bewertungen, sonst das
+//! Aufklappfeld [`crate::filterwin`] (Textfilter bzw. Bereichsfilter). BUG-113: Beides sind
+//! Menüfenster (Popups) direkt unter dem Spaltenkopf, links an ihm ausgerichtet; sie schließen
+//! bei erneutem Klick auf den Filterknopf, Klick irgendwo außerhalb (auch in dieselbe Tabelle
+//! oder ein anderes Fenster), Esc sowie beim Verschieben oder Größenändern des Fensters.
+//! Schließen ohne OK verwirft die Änderung.
 
-use jam_render::window::{ExtraSpec, Key, PointerEvent, PopupEnv, Reaction};
+use jam_render::window::{Anchor, AnchorSide, Key, PointerEvent, PopupEnv, PopupSpec, Reaction};
 use jam_render::Surface;
 
-use super::mlwin::{filter_kind, FilterKind};
+use super::mlwin::{filter_kind, FilterKind, ML_KEY};
 use super::FormWindow;
-use crate::filterwin::{Action, Filter, FilterPane, Kind, FILTER_KEY};
-use crate::i18n::trf;
-
-/// Abstand zum Hauptfenster beim ersten Öffnen.
-const FILTER_OFFSET: (i32, i32) = (120, 80);
+use crate::filterwin::{Action, Filter, FilterPane, Kind};
 
 impl FormWindow {
-    /// Dialog für Spalte `c` öffnen (Text- bzw. Bereichsfilter). `false` bei anderen Spalten.
+    /// Aufklappfeld für Spalte `c` an der Stelle `at` (relativ zum Inhalt des Fensters der
+    /// Bibliothek: linke Kante des Kopfs, Unterkante der Kopfzeile) öffnen.
+    pub fn ml_filter_open_at(&mut self, c: usize, at: (i32, i32)) -> bool {
+        if !self.ml_filter_open(c) {
+            return false;
+        }
+        let parent = (!self.ml_embedded()).then_some(ML_KEY);
+        if let Some(p) = self.forms.ml.filter_pane.as_mut() {
+            p.at = at;
+            p.parent = parent;
+        }
+        true
+    }
+
+    /// Aufklappfeld für Spalte `c` öffnen (Text- bzw. Bereichsfilter). `false` bei anderen
+    /// Spalten.
     pub fn ml_filter_open(&mut self, c: usize) -> bool {
         let kind = match filter_kind(c) {
             FilterKind::Text => Kind::Text,
@@ -22,15 +37,10 @@ impl FormWindow {
             FilterKind::Date => Kind::Date,
             FilterKind::Choice | FilterKind::None => return false,
         };
-        let title = crate::i18n::engine_texts(crate::i18n::lang())
-            .columns
-            .get(c)
-            .cloned()
-            .unwrap_or_default();
         let look = self.form.menu_look();
         let ml = &self.forms.ml;
         let st = ml.column_state();
-        let pos = ml.filter_pane.as_ref().and_then(|p| p.pos);
+        let at = ml.filter_pane.as_ref().map(|p| (p.at, p.parent));
         let generation = ml.filter_pane.as_ref().map_or(0, |p| p.generation + 1);
         let mut pane = match kind {
             Kind::Text => {
@@ -38,7 +48,6 @@ impl FormWindow {
                 FilterPane::text(
                     look,
                     c,
-                    &title,
                     &values,
                     &st.text.get(&c).cloned().unwrap_or_default(),
                 )
@@ -46,41 +55,41 @@ impl FormWindow {
             _ => FilterPane::range(
                 look,
                 c,
-                &title,
                 kind,
                 &st.ranges.get(&c).copied().unwrap_or_default(),
                 crate::filterwin::today(),
             ),
         };
-        pane.pos = pos;
+        if let Some((a, p)) = at {
+            pane.at = a;
+            pane.parent = p;
+        }
         pane.generation = generation;
         pane.set_skin_colors(self.filter_box_colors());
         self.forms.ml.filter_pane = Some(pane);
         true
     }
 
-    pub(super) fn filter_specs(&self, env: &PopupEnv) -> Vec<ExtraSpec> {
-        let Some(p) = self.forms.ml.filter_pane.as_ref() else {
-            return Vec::new();
+    /// Menüfenster des Aufklappfelds (unter X11 in Bildschirmkoordinaten, unter Wayland
+    /// als `xdg_popup` mit Grab am Fenster der Bibliothek).
+    pub(super) fn filter_popup_spec(&self, env: &PopupEnv) -> Option<PopupSpec> {
+        let p = self.forms.ml.filter_pane.as_ref()?;
+        let origin = if env.positions {
+            self.ml_origin().unwrap_or(env.origin)
+        } else {
+            env.origin
         };
-        let origin = self.main_pos.unwrap_or(env.origin);
-        let pos = p
-            .pos
-            .unwrap_or((origin.0 + FILTER_OFFSET.0, origin.1 + FILTER_OFFSET.1));
         let size = p.size();
-        vec![ExtraSpec {
-            key: FILTER_KEY,
-            title: format!(
-                "{} – JAM|Player",
-                trf("ml.filter.title", &[("col", &p.title)])
-            ),
+        Some(PopupSpec {
+            pos: (origin.0 + p.at.0, origin.1 + p.at.1),
             size,
-            pos: Some(pos),
             generation: p.generation,
-            min_size: size,
-            max_size: (Some(size.0), Some(size.1)),
-            ..ExtraSpec::default()
-        }]
+            anchor: Anchor {
+                parent: p.parent,
+                rect: (p.at.0, p.at.1, 0, 0),
+                side: AnchorSide::Below,
+            },
+        })
     }
 
     pub(super) fn filter_render(&mut self) -> Option<Surface> {
@@ -104,10 +113,20 @@ impl FormWindow {
         self.filter_action(a)
     }
 
-    pub(super) fn filter_moved(&mut self, pos: (i32, i32)) {
-        if let Some(p) = self.forms.ml.filter_pane.as_mut() {
-            p.pos = Some(pos);
-        }
+    /// Elternfenster des offenen Aufklappfelds (`None` = keins offen).
+    pub(super) fn filter_parent(&self) -> Option<Option<u64>> {
+        self.forms.ml.filter_pane.as_ref().map(|p| p.parent)
+    }
+
+    /// BUG-113: Druck irgendwo außerhalb des Aufklappfelds (eigene Fenster; unter Wayland
+    /// schließt der Compositor das Popup selbst) schließt es ohne weitere Wirkung – auch der
+    /// erneute Klick auf den Filterknopf. `None`: kein Druck oder nichts offen.
+    pub(super) fn filter_close_on(&mut self, event: PointerEvent) -> Option<Reaction> {
+        let press = matches!(
+            event,
+            PointerEvent::Pressed(..) | PointerEvent::DoubleClicked(..)
+        );
+        (press && self.filter_open_now()).then(|| self.filter_close())
     }
 
     pub(super) fn filter_open_now(&self) -> bool {
@@ -147,10 +166,6 @@ impl FormWindow {
             Action::None => Reaction::default(),
             Action::Redraw => Reaction {
                 redraw: true,
-                ..Reaction::default()
-            },
-            Action::Drag => Reaction {
-                start_drag: true,
                 ..Reaction::default()
             },
             Action::Close => self.filter_close(),

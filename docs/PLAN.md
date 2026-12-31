@@ -569,6 +569,9 @@ BUG-106 („Interpret – Album“), W-7 (Bibliotheksfilter je Spaltenart) (Auft
 Antworten 548/549: Farbschema-Menü (`CustomContextMenu` als Kontextmenü eines Knopfs), Farben
 der Filterliste (`StyleFilterBox`) im Filterdialog, „Zuletzt gespielt“ in Ortszeit (Auftrag
 0.14.3/N4, t143-n4).
+Prüfliste 0.14.3, zweite Runde: BUG-113 (Filter als Aufklappfeld), BUG-114 (Menüstil
+`ColorItem`, Trennlinie, Häkchen-Eintrag), BUG-115 (eigene Fenster des Skins) (Auftrag
+0.14.3/N5, t143-n5).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

@@ -47,6 +47,8 @@ pub mod schedctl;
 pub mod scrobctl;
 #[path = "settingsctl.rs"]
 pub mod settingsctl;
+#[path = "skinforms.rs"]
+pub mod skinforms;
 #[path = "skinreport.rs"]
 pub mod skinreport;
 #[path = "smartctl.rs"]
@@ -1086,8 +1088,11 @@ pub struct FormWindow {
     /// BUG-091: Testzugang – Menübefehl nach dem ersten Bild (`JAMPLAYER_TEST_COMMAND`,
     /// z. B. `about` oder `settings.about`; ohne Eingabegerät unter weston). BUG-099: mehrere
     /// durch `;` getrennt, je Takt einer; `click:x,y` klickt ins Hauptfenster (logisch),
-    /// `wait` tut nichts. Die Reaktion (z. B. Größenänderung) geht an die Fensterschicht.
+    /// `wait` tut nichts, `sleep:ms` wartet (BUG-113). Die Reaktion (z. B. Größenänderung)
+    /// geht an die Fensterschicht.
     test_command: Option<String>,
+    /// Testzugang: nächster Befehl erst ab diesem Zeitpunkt (`sleep:ms`)
+    test_wait: Option<Instant>,
     /// Hauptfenster schon einmal gezeichnet.
     rendered: bool,
     /// Immer im Vordergrund.
@@ -1135,6 +1140,8 @@ pub struct FormWindow {
     skin_frames: std::collections::BTreeMap<String, jam_session::state::SkinFrames>,
     /// BUG-112 (§3d): Positionen der Zähler je Skin (Farbschema …; Schlüssel wie `skin_frames`).
     skin_counters: themectl::SkinCounters,
+    /// BUG-115: eigene Fenster je Skin
+    skin_windows: skinforms::SkinWindows,
     /// R2c (BUG-058): Platz der eingeklappten Formulare (Name klein → Breite, Höhe).
     folds: std::collections::HashMap<String, (u32, u32)>,
     /// Alle Fenster versteckt (Infobereich, V1).
@@ -1220,6 +1227,7 @@ impl FormWindow {
             test_command: std::env::var(TEST_COMMAND_ENV)
                 .ok()
                 .filter(|v| !v.is_empty()),
+            test_wait: None,
             rendered: false,
             on_top: false,
             skin_path: None,
@@ -1242,6 +1250,7 @@ impl FormWindow {
                 || matches!(skin.format, jam_skin_format::ContainerFormat::Jamps { .. }),
             skin_frames: Default::default(),
             skin_counters: Default::default(),
+            skin_windows: Default::default(),
             folds: Default::default(),
             hidden: false,
             close_to_tray: false,
@@ -1859,6 +1868,9 @@ impl FormWindow {
 
 impl FormWindow {
     fn extra_pointer_inner(&mut self, key: u64, event: PointerEvent) -> Reaction {
+        if let Some(r) = self.filter_close_on(event) {
+            return r;
+        }
         match key {
             tipctl::TIP_KEY => Reaction {
                 redraw: self.tip_hide(),
@@ -1870,7 +1882,6 @@ impl FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_pointer(event),
             crate::smartwin::SMART_KEY => self.smart_pointer(event),
             crate::namewin::NAME_KEY => self.pl_name_pointer(event),
-            crate::filterwin::FILTER_KEY => self.filter_pointer(event),
             crate::schedwin::SCHED_KEY => self.sched_pointer(event),
             crate::msgwin::MSG_KEY => self.msg_pointer(event),
             crate::convwin::CONV_KEY => self.conv_pointer(event),
@@ -1905,6 +1916,10 @@ impl WindowContent for FormWindow {
 
     fn moved(&mut self, pos: (i32, i32)) {
         self.apply_scale_restore();
+        // BUG-113: Verschieben des Hauptfensters schließt das Aufklappfeld
+        if self.main_pos.is_some_and(|p| p != pos) {
+            self.filter_close();
+        }
         self.main_pos = Some(pos);
     }
 
@@ -1935,6 +1950,10 @@ impl WindowContent for FormWindow {
 
     fn render(&mut self, size: (u32, u32)) -> Option<Surface> {
         self.rendered = true;
+        // BUG-113: Größenänderung schließt das Aufklappfeld am Hauptfenster
+        if self.size != size && self.filter_parent() == Some(None) {
+            self.filter_close();
+        }
         self.size = size;
         self.form.layout(size);
         let mut s = Surface::for_ui(size.0, size.1)?;
@@ -2035,6 +2054,10 @@ impl WindowContent for FormWindow {
     }
 
     fn pointer(&mut self, event: PointerEvent) -> Reaction {
+        // BUG-113: Druck außerhalb schließt das Aufklappfeld eines Bibliotheksfilters
+        if let Some(r) = self.filter_close_on(event) {
+            return r;
+        }
         // Menü offen (U3): Druck im Hauptfenster schließt es (ohne weitere Wirkung), Escape
         // schließt das oberste; Bewegungen gehen nicht ans Formular
         if let Some(st) = self.menu.as_mut() {
@@ -2109,7 +2132,11 @@ impl WindowContent for FormWindow {
                 Some(eqwin::EQ_KEY) => self.eq.as_ref().and_then(|e| e.pos),
                 Some(winlayout::PL_KEY) => self.pl.as_ref().and_then(|p| p.pos),
                 Some(mlwin::ML_KEY) => self.forms.library.as_ref().and_then(|p| p.pos),
-                _ => None,
+                // BUG-115: eigenes Fenster des Skins
+                Some(k) => skinforms::index_of(k)
+                    .and_then(|k| self.forms.custom.get(k))
+                    .and_then(|p| p.pos),
+                None => None,
             };
             // Wayland: Lagen relativ zum Elternfenster (V6), Wunschlagen gelten nicht
             if let (true, Some(p)) = (env.positions, pos) {
@@ -2117,7 +2144,11 @@ impl WindowContent for FormWindow {
             }
             self.open_menu(req, &env, from);
         }
-        self.popup_specs()
+        let mut v = self.popup_specs();
+        if v.is_empty() {
+            v.extend(self.filter_popup_spec(env));
+        }
+        v
     }
 
     fn extra_windows(&mut self, env: &PopupEnv) -> Vec<ExtraSpec> {
@@ -2128,7 +2159,6 @@ impl WindowContent for FormWindow {
         v.extend(self.settings_specs(env));
         v.extend(self.smart_specs(env));
         v.extend(self.plm_specs(env));
-        v.extend(self.filter_specs(env));
         v.extend(self.sched_specs(env));
         v.extend(self.conv_specs(env));
         v.extend(self.rb_specs(env));
@@ -2148,7 +2178,6 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_render(size),
             crate::smartwin::SMART_KEY => self.smart_render(size),
             crate::namewin::NAME_KEY => self.pl_name_render(size),
-            crate::filterwin::FILTER_KEY => self.filter_render(),
             crate::schedwin::SCHED_KEY => self.sched_render(size),
             crate::msgwin::MSG_KEY => self.msg_render(size),
             crate::convwin::CONV_KEY => self.conv_render(size),
@@ -2188,7 +2217,6 @@ impl WindowContent for FormWindow {
             || (key == crate::settingswin::SETTINGS_KEY && self.prefs.is_some())
             || (key == crate::smartwin::SMART_KEY && self.smart_open_now())
             || (key == crate::namewin::NAME_KEY && self.pl_name_open_now())
-            || (key == crate::filterwin::FILTER_KEY && self.filter_open_now())
             || (key == crate::schedwin::SCHED_KEY && self.sched.pane.is_some())
             || (key == crate::msgwin::MSG_KEY && self.msg_open_now())
             || (key == crate::convwin::CONV_KEY && self.conv.pane.is_some())
@@ -2216,7 +2244,8 @@ impl WindowContent for FormWindow {
         if key == crate::namewin::NAME_KEY {
             return self.pl_name_key(k, text);
         }
-        if key == crate::filterwin::FILTER_KEY {
+        // BUG-113: offenes Aufklappfeld eines Bibliotheksfilters bekommt alle Tasten
+        if self.filter_open_now() {
             return self.filter_key(k, text);
         }
         if key == crate::schedwin::SCHED_KEY {
@@ -2257,7 +2286,6 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.close_settings(),
             crate::smartwin::SMART_KEY => self.close_smart(),
             crate::namewin::NAME_KEY => self.pl_name_close(),
-            crate::filterwin::FILTER_KEY => self.filter_close(),
             crate::schedwin::SCHED_KEY => self.sched_close(),
             crate::msgwin::MSG_KEY => self.msg_close(),
             crate::convwin::CONV_KEY => self.conv_close(),
@@ -2277,6 +2305,10 @@ impl WindowContent for FormWindow {
     }
 
     fn extra_moved(&mut self, key: u64, pos: (i32, i32)) {
+        // BUG-113: Verschieben des Bibliotheksfensters schließt das Aufklappfeld
+        if key == mlwin::ML_KEY {
+            self.filter_close();
+        }
         match key {
             eqwin::EQ_KEY => self.eq_moved(pos),
             winlayout::PL_KEY => self.pl_moved(pos),
@@ -2284,7 +2316,6 @@ impl WindowContent for FormWindow {
             crate::settingswin::SETTINGS_KEY => self.settings_moved(pos),
             crate::smartwin::SMART_KEY => self.smart_moved(pos),
             crate::namewin::NAME_KEY => self.pl_name_moved(pos),
-            crate::filterwin::FILTER_KEY => self.filter_moved(pos),
             crate::schedwin::SCHED_KEY => self.sched_moved(pos),
             crate::msgwin::MSG_KEY => self.msg_moved(pos),
             crate::convwin::CONV_KEY => self.conv_moved(pos),
@@ -2304,12 +2335,16 @@ impl WindowContent for FormWindow {
     }
 
     fn render_popup(&mut self, i: usize) -> Option<Surface> {
-        self.menu.as_ref()?.render(i)
+        match self.menu.as_ref() {
+            Some(m) => m.render(i),
+            // BUG-113: Aufklappfeld eines Bibliotheksfilters
+            None => self.filter_render(),
+        }
     }
 
     fn popup_pointer(&mut self, i: usize, event: PointerEvent) -> Reaction {
         let Some(st) = self.menu.as_mut() else {
-            return Reaction::default();
+            return self.filter_pointer(event);
         };
         let o = match event {
             PointerEvent::Moved(x, y) => st.pointer_move(i, x, y, Instant::now()),
@@ -2324,7 +2359,7 @@ impl WindowContent for FormWindow {
     fn popups_dismissed(&mut self) -> Reaction {
         self.menu = None;
         self.menu_request = None;
-        Reaction::default()
+        self.filter_close()
     }
 
     fn external(&mut self) -> Reaction {
@@ -2414,10 +2449,14 @@ impl WindowContent for FormWindow {
     }
 
     fn wants_text(&self) -> bool {
-        self.menu.is_none() && self.search_focused()
+        self.menu.is_none() && (self.filter_open_now() || self.search_focused())
     }
 
     fn text_key(&mut self, k: Option<Key>, text: Option<&str>) -> Reaction {
+        // BUG-113: Tasten an das Aufklappfeld eines Bibliotheksfilters (auch Esc)
+        if self.menu.is_none() && self.filter_open_now() {
+            return self.filter_key(k, text);
+        }
         let qfi = self.qfi_key();
         let mut r = if self.wants_text() {
             self.search_key(k, text)
@@ -2860,6 +2899,10 @@ impl FormWindow {
         if !self.rendered || self.menu.is_some() {
             return None;
         }
+        if self.test_wait.is_some_and(|t| Instant::now() < t) {
+            return None;
+        }
+        self.test_wait = None;
         let all = self.test_command.take()?;
         let (c, rest) = all.split_once(';').unwrap_or((all.as_str(), ""));
         let c = c.trim().to_owned();
@@ -2873,6 +2916,20 @@ impl FormWindow {
                 Reaction::default()
             }
             "" | "wait" => Reaction::default(),
+            c if c.starts_with("sleep:") => {
+                let ms = c["sleep:".len()..].trim().parse().unwrap_or(0);
+                self.test_wait = Some(Instant::now() + Duration::from_millis(ms));
+                Reaction::default()
+            }
+            // BUG-113: Aufklappfeld eines Filters der Bibliothek
+            c if c.starts_with("ml.filter:") => {
+                let k = c["ml.filter:".len()..].trim().parse::<usize>().ok();
+                match self.ml_test_filter(k) {
+                    Some(k) => eprintln!("Testbefehl {c}: Filter der Spalte {k} offen"),
+                    None => eprintln!("Testbefehl {c}: kein Filterknopf"),
+                }
+                Reaction::default()
+            }
             c if c.starts_with("click:") => match parse_test_menu(&c["click:".len()..]) {
                 Some((x, y)) => {
                     use jam_render::window::PointerButton;

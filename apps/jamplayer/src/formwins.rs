@@ -190,6 +190,8 @@ pub struct Panes {
     /// Musikbibliothek (W2): Formular und Zustand
     pub library: Option<SkinPane>,
     pub ml: super::mlwin::MlState,
+    /// BUG-115: eigene Fenster des Skins (Formulare mit `master`, [`super::skinforms`])
+    pub custom: Vec<SkinPane>,
 }
 
 impl Panes {
@@ -204,11 +206,31 @@ impl Panes {
         if let Some(p) = qfi.as_mut() {
             p.form.rebind_source("prvPlayingFileInfo", "prvQFI");
         }
+        // BUG-115: übrige Formulare mit `master` als eigene Fenster des Skins (nicht die
+        // bekannten, nicht eingebettete)
+        let known = [
+            INFOBOX_FORM,
+            QFI_FORM,
+            TRAY_FORMS[0],
+            TRAY_FORMS[1],
+            super::mlwin::ML_FORM,
+            super::eqwin::EQ_FORM,
+            "PlaylistFrame",
+            super::MAIN_FORM,
+        ];
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let custom = jam_skin_engine::skin_window_forms(loader.skin())
+            .into_iter()
+            .filter(|n| !known.iter().any(|k| stem(k) == stem(n)))
+            .filter(|n| stem(n) != stem(main.name()))
+            .filter_map(|n| SkinPane::load(loader, main, &[n.as_str()], &handler))
+            .collect();
         Panes {
             infobox: SkinPane::load(loader, main, &[INFOBOX_FORM], &handler),
             qfi,
             tray: SkinPane::load(loader, main, &TRAY_FORMS, &handler),
             library: SkinPane::load(loader, main, &[super::mlwin::ML_FORM], &handler),
+            custom,
             ..Panes::empty()
         }
     }
@@ -234,6 +256,7 @@ impl Panes {
             desktop_clipboard: true,
             library: None,
             ml: Default::default(),
+            custom: Vec::new(),
         }
     }
 
@@ -377,6 +400,7 @@ impl Panes {
         keep(&mut self.infobox, old.infobox);
         keep(&mut self.tray, old.tray);
         keep(&mut self.library, old.library);
+        // BUG-115: eigene Fenster stellt `restore_skin_windows` je Skin her
         self.ml = old.ml;
         self.ml.invalidate();
         self.qfi_enabled = old.qfi_enabled;
@@ -394,6 +418,7 @@ impl Panes {
             .chain(self.qfi.iter_mut())
             .chain(self.tray.iter_mut())
             .chain(self.library.iter_mut())
+            .chain(self.custom.iter_mut())
     }
 }
 
@@ -578,7 +603,7 @@ impl FormWindow {
             QFI_KEY => self.forms.qfi.as_ref(),
             TRAY_KEY => self.forms.tray.as_ref(),
             super::mlwin::ML_KEY => self.forms.library.as_ref(),
-            _ => None,
+            k => super::skinforms::index_of(k).and_then(|k| self.forms.custom.get(k)),
         }
         .map(|p| &p.form)
     }
@@ -609,6 +634,14 @@ impl FormWindow {
             };
             if shown {
                 st.open_forms.push(p.name.clone());
+            }
+        }
+        // BUG-115: eigene Fenster – `.Visible`/`.Active` nach Sichtbarkeit
+        for p in &f.custom {
+            if p.open {
+                st.open_forms.push(p.name.clone());
+            } else {
+                st.closed_forms.push(p.name.clone());
             }
         }
         if f.tray.as_ref().is_some_and(|p| p.open) {
@@ -810,6 +843,15 @@ impl FormWindow {
                 )
             });
         }
+        // BUG-115: eigene Fenster des Skins
+        for (k, p) in self.forms.custom.iter().enumerate().filter(|(_, p)| p.open) {
+            let pos = p.pos.unwrap_or_else(|| centered(screen, p.size()));
+            v.push(p.spec(
+                super::skinforms::key_of(k),
+                format!("{} – {}", super::skinforms::display_name(p), self.title),
+                pos,
+            ));
+        }
         v
     }
 
@@ -819,7 +861,7 @@ impl FormWindow {
             QFI_KEY => self.forms.qfi.as_mut(),
             TRAY_KEY => self.forms.tray.as_mut(),
             super::mlwin::ML_KEY => self.forms.library.as_mut(),
-            _ => None,
+            k => super::skinforms::index_of(k).and_then(|k| self.forms.custom.get_mut(k)),
         }
     }
 
@@ -873,6 +915,10 @@ impl FormWindow {
             return Reaction::default();
         };
         let errors = p.form.take_script_errors();
+        // BUG-115: Menüs eigener Fenster des Skins (`CustomContextMenu` …)
+        if let (Some(req), Some(_)) = (resp.menu, super::skinforms::index_of(key)) {
+            self.menu_request = Some((req, Some(key)));
+        }
         let mut r = Reaction {
             // die Schnellinfo bleibt, wo sie ist
             start_drag: resp.window_drag_started && key != QFI_KEY,
@@ -939,7 +985,7 @@ impl FormWindow {
             INFOBOX_KEY => self.set_infobox_open(false),
             QFI_KEY => self.qfi_close(None),
             TRAY_KEY => self.close_tray_control(),
-            _ => false,
+            k => super::skinforms::index_of(k).is_some_and(|k| self.set_skin_window_open(k, false)),
         };
         Reaction {
             redraw,

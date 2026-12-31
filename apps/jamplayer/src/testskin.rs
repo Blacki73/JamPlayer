@@ -1692,6 +1692,60 @@ pub fn acs5_m5_variant(v: M5Variant) -> Vec<u8> {
     write_acs5(&s, &[7u8; 16]).unwrap().data
 }
 
+/// BUG-115: Größe des eigenen Fensters `opt` in [`acs5_skin_window`].
+pub const SKINWIN_SIZE: (u32, u32) = (120, 80);
+/// BUG-115: Grundfarbe des eigenen Fensters `opt`.
+pub const SKINWIN_BG: [u8; 4] = px(140, 30, 160);
+/// BUG-115: Schließen-Knopf (`opt.Visible`) im Fenster `opt`.
+pub const SKINWIN_CLOSE: (i32, i32, i32, i32) = (100, 4, 16, 16);
+
+/// BUG-115 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“): wie
+/// [`acs5_forms`], dazu das eigene Formular `opt` (`master="AIMPMainForm"`, eigene
+/// Layoutdatei, [`SKINWIN_SIZE`], Farbe [`SKINWIN_BG`], „Skin Settings“ im Fenstermenü) mit
+/// Schließen-Knopf [`SKINWIN_CLOSE`].
+pub fn acs5_skin_window() -> Vec<u8> {
+    let mut s = skin_with_forms();
+    let (w, h) = SKINWIN_SIZE;
+    s.resources.push(simple_form(
+        "opt",
+        "OptBg",
+        vec![bound_at(
+            "Button",
+            "OptClose",
+            SKINWIN_CLOSE,
+            vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+            ("opt", "Visible", "Action"),
+        )],
+    ));
+    s.resources
+        .push(image("OptBg", w, h, 1, |_, _, _| SKINWIN_BG));
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let forms = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "forms")
+                .expect("forms im Schema");
+            forms.children.push(
+                Element::new("form")
+                    .attr("name", "opt")
+                    .attr("master", "AIMPMainForm")
+                    .child(
+                        Element::new("properties")
+                            .child(prop("InitialSize", &format!("{w},{h}")))
+                            .child(prop("SizeMinimal", &format!("{w},{h}")))
+                            .child(prop("DisplayName", "Skin Settings"))
+                            .child(prop("RegisterInMenu", "True")),
+                    ),
+            );
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).
 pub fn acs5_forms_qfi_playing() -> Vec<u8> {
     write_acs5(&skin_with_forms_qfi("prvPlayingFileInfo"), &[7u8; 16])

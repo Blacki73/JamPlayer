@@ -1165,12 +1165,53 @@ impl FormWindow {
     }
 
     /// Bildschirmlage des Fensters, das die Bibliothek zeigt.
-    fn ml_origin(&self) -> Option<(i32, i32)> {
+    pub(super) fn ml_origin(&self) -> Option<(i32, i32)> {
         if self.ml_embedded() {
             self.main_pos
         } else {
             self.forms.library.as_ref().and_then(|p| p.pos)
         }
+    }
+
+    /// BUG-113: Lage eines Aufklappfelds am Kopf der Spalte `c` (Druck bei (`x`, `y`)): linke
+    /// Kante des Spaltenkopfs, Unterkante der Kopfzeile.
+    fn ml_header_anchor(&self, c: usize, x: i32, y: i32) -> (i32, i32) {
+        let Some(f) = self.ml_host() else {
+            return (x, y);
+        };
+        let ours = |xx: i32| {
+            matches!(
+                f.library_hit(xx, y),
+                Some(LibraryHit::Header(k) | LibraryHit::HeaderFilter(k)) if k == c
+            )
+        };
+        let mut left = x;
+        while left > 0 && ours(left - 1) {
+            left -= 1;
+        }
+        (left, f.library_header_bottom().unwrap_or(y))
+    }
+
+    /// Testzugang (`JAMPLAYER_TEST_COMMAND=ml.filter:<Spalte>` bzw. `ml.filter:any`, BUG-113):
+    /// Aufklappfeld des Text- bzw. Bereichsfilters der Spalte `c` (`None`: der erste sichtbare)
+    /// wie nach Klick auf ihren Filterknopf öffnen. Liefert die Spalte; `None`, wenn kein
+    /// solcher Filterknopf zu sehen ist.
+    pub(super) fn ml_test_filter(&mut self, c: Option<usize>) -> Option<usize> {
+        let f = self.ml_host()?;
+        let r = f.library_rect(true)?;
+        let (x, y, k) = (r.y..r.bottom())
+            .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+            .find_map(|(x, y)| match f.library_hit(x, y) {
+                Some(LibraryHit::HeaderFilter(k))
+                    if c.map_or(filter_kind(k) != FilterKind::Choice, |c| c == k) =>
+                {
+                    Some((x, y, k))
+                }
+                _ => None,
+            })?;
+        let at = self.ml_header_anchor(k, x, y);
+        self.ml_filter_open_at(k, at);
+        Some(k)
     }
 
     /// N0: Soll das Mausereignis des Hauptfensters zuerst an die eingebettete Bibliothek?
@@ -1258,6 +1299,12 @@ impl FormWindow {
 
     /// Bild des Bibliotheksfensters (merkt die Größe).
     pub(super) fn ml_render(&mut self, size: (u32, u32)) -> Option<jam_render::Surface> {
+        // BUG-113: Größenänderung des Bibliotheksfensters schließt das Aufklappfeld
+        if self.forms.ml.size.is_some_and(|s| s != size)
+            && self.filter_parent() == Some(Some(ML_KEY))
+        {
+            self.filter_close();
+        }
         self.forms.ml.size = Some(size);
         let split = self.forms.ml.split;
         let p = self.forms.library.as_mut()?;
@@ -1643,22 +1690,21 @@ impl FormWindow {
             }
             // N6 (§3a Nr. 1/6): Kopf sortiert, Filterknopf öffnet das Filtermenü
             (LibraryHit::Header(c), PointerButton::Left) => ml.cycle_sort(c),
-            // W-7 (§3c): Text- und Bereichsfilter im eigenen Dialog
+            // W-7 (§3c v0.4, BUG-113): Text- und Bereichsfilter als Aufklappfeld unter dem
+            // Kopf, links an ihm ausgerichtet
             (LibraryHit::HeaderFilter(c), PointerButton::Left)
                 if filter_kind(c) != FilterKind::Choice =>
             {
-                self.ml_filter_open(c);
+                let at = self.ml_header_anchor(c, x, y);
+                self.ml_filter_open_at(c, at);
             }
             // Filtermenü unter dem Kopf (§3a Nr. 2)
             (LibraryHit::HeaderFilter(c), PointerButton::Left) => {
                 let vals = ml.filter_values(c).into_iter().map(|(v, _)| v).collect();
                 ml.filter_menu = Some((c, vals));
-                let below = self
-                    .ml_host()
-                    .and_then(|f| f.library_header_bottom())
-                    .unwrap_or(y);
+                let at = self.ml_header_anchor(c, x, y);
                 let ml = &mut self.forms.ml;
-                ml.menu_request = Some((MlMenu::Filter(c), (x, below)));
+                ml.menu_request = Some((MlMenu::Filter(c), at));
             }
             _ => {}
         }
@@ -2372,7 +2418,6 @@ mod tests {
 
     use super::super::tests_support::wav;
     use super::super::{load_skin, MAIN_FORM};
-    use crate::filterwin::FILTER_KEY;
     use crate::testskin;
     use jam_audio::Player;
     use jam_core::AudioSpec;
@@ -3841,7 +3886,12 @@ mod tests {
         );
         let at = win.forms.ml.menu_request.as_ref().unwrap().1;
         let hb = win.ml_form().unwrap().library_header_bottom().unwrap();
-        assert_eq!(at, (btn.0, hb), "Menü unter dem Kopf");
+        // BUG-113: links am Spaltenkopf ausgerichtet
+        assert_eq!(at.1, hb, "Menü unter dem Kopf");
+        assert!(at.0 < btn.0);
+        let f = win.ml_form().unwrap();
+        assert_eq!(f.library_hit(at.0, btn.1), Some(LibraryHit::Header(5)));
+        assert_ne!(f.library_hit(at.0 - 1, btn.1), Some(LibraryHit::Header(5)));
         assert!(hb > btn.1);
         win.popups(&ENV);
         let all = |on: bool| (tr("ml.filter.all").to_owned(), on);
@@ -3926,6 +3976,108 @@ mod tests {
         assert_eq!(win.ml().view.sort, Some((1, true)));
     }
 
+    /// BUG-113 (`skin-library.md` v0.4 §3c): Die Filter sind Aufklappfelder (Menüfenster)
+    /// unter dem Spaltenkopf. Sie schließen bei erneutem Klick auf den Filterknopf, bei Klick
+    /// in dieselbe Tabelle oder ein anderes Fenster, bei Esc, beim Verschieben und bei
+    /// Größenänderung, und wenn der Compositor die Popups schließt (Wayland: Klick außerhalb);
+    /// Schließen ohne OK verwirft die Änderung. Tasten aus jedem Fenster gehen in das Feld,
+    /// Klicks im Feld an seine Einträge. Gilt für Text-, Bereichsfilter und Auswahlliste.
+    #[test]
+    fn filter_dropdowns_close_like_menus() {
+        let mut fx = fixture("bug113", &TRACKS3);
+        let win = &mut fx.win;
+        win.forms.ml.invalidate();
+        rerender(win);
+        for c in 0..4 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        rerender(win);
+        let btn = |win: &FormWindow, c: usize| {
+            header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(c))
+        };
+        let open = |win: &mut FormWindow| {
+            let b = btn(win, 3);
+            click(win, b);
+            assert!(win.forms.ml.filter_pane.is_some(), "Aufklappfeld offen");
+            assert_eq!(win.popups(&ENV).len(), 1);
+        };
+        // erneuter Klick auf den Filterknopf schließt (und öffnet nicht wieder)
+        open(win);
+        let b = btn(win, 3);
+        click(win, b);
+        assert!(win.forms.ml.filter_pane.is_none());
+        assert!(win.popups(&ENV).is_empty());
+        // Tasten aus dem Hauptfenster bzw. der Bibliothek, Klick im Feld; Esc verwirft
+        open(win);
+        win.text_key(None, Some("r"));
+        win.extra_key(ML_KEY, None, Some("o"));
+        assert_eq!(
+            win.forms
+                .ml
+                .filter_pane
+                .as_ref()
+                .unwrap()
+                .suggestion_texts(),
+            ["Rock"]
+        );
+        let all = win.forms.ml.filter_pane.as_ref().unwrap().fixed_rows()[1].1;
+        win.popup_pointer(
+            0,
+            PointerEvent::Pressed(all.x + 5, all.y + 5, PointerButton::Left),
+        );
+        assert!(win.forms.ml.filter_pane.as_ref().unwrap().text.empty);
+        win.text_key(Some(Key::Escape), None);
+        assert!(win.forms.ml.filter_pane.is_none());
+        assert!(win.ml().column_state().text.is_empty(), "verworfen");
+        // Klick in dieselbe Tabelle: schließt ohne weitere Wirkung
+        open(win);
+        let sel = win.ml().view.selected.clone();
+        let r = win.ml_form().unwrap().library_rect(true).unwrap();
+        click(win, (r.x + r.w / 2, r.bottom() - 4));
+        assert!(win.forms.ml.filter_pane.is_none());
+        assert_eq!(win.ml().view.selected, sel);
+        // Klick ins Hauptfenster
+        open(win);
+        win.pointer(PointerEvent::Pressed(5, 5, PointerButton::Left));
+        assert!(win.forms.ml.filter_pane.is_none());
+        // Compositor schließt die Popups (Wayland)
+        open(win);
+        win.popups_dismissed();
+        assert!(win.forms.ml.filter_pane.is_none());
+        // Verschieben und Größenänderung des Bibliotheksfensters
+        open(win);
+        win.extra_moved(ML_KEY, (300, 200));
+        assert!(win.forms.ml.filter_pane.is_none());
+        open(win);
+        let (w, h) = testskin::ML_SIZE;
+        win.render_extra(ML_KEY, (w + 20, h));
+        assert!(win.forms.ml.filter_pane.is_none());
+        win.render_extra(ML_KEY, testskin::ML_SIZE);
+        // Bereichsfilter „Jahr“ (Spalte in der Testansicht verborgen) ebenso als Aufklappfeld
+        let hb = win.ml_form().unwrap().library_header_bottom().unwrap();
+        assert!(win.ml_filter_open_at(6, (10, hb)));
+        let specs = win.popups(&ENV);
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].size, crate::filterwin::YEAR_SIZE);
+        assert_eq!(specs[0].anchor.rect, (10, hb, 0, 0));
+        let b = btn(win, 3);
+        click(win, b);
+        assert!(win.forms.ml.filter_pane.is_none());
+        // Auswahlliste („Genre“): Menü unter dem Kopf, erneuter Klick schließt
+        for c in 3..6 {
+            win.forms.ml.set_column_width(c, 0);
+        }
+        rerender(win);
+        let b = btn(win, 5);
+        click(win, b);
+        win.popups(&ENV);
+        assert!(win.menu.is_some(), "Auswahlliste offen");
+        click(win, b);
+        assert!(win.menu.is_none());
+        win.popups(&ENV);
+        assert!(win.menu.is_none(), "nicht wieder geöffnet");
+    }
+
     /// W-7 (`skin-library.md` v0.3 §3c): Filterknopf von „Album“ öffnet den Textfilter
     /// (kein Menü); Vorschlag übernehmen + OK filtert, ODER innerhalb der Spalte, UND mit dem
     /// Bereichsfilter „Jahr“; Symbol in der Akzentfarbe; der Zustand geht je Ansicht in die
@@ -3972,28 +4124,42 @@ mod tests {
         let btn = header_point(win.ml_form().unwrap(), LibraryHit::HeaderFilter(3));
         click(win, btn);
         assert!(win.forms.ml.menu_request.is_none(), "kein Kästchenmenü");
-        assert!(win.extra_wants_keys(FILTER_KEY));
-        let specs = win.extra_windows(&ENV);
-        let spec = specs.iter().find(|s| s.key == FILTER_KEY).expect("Dialog");
+        // BUG-113: Aufklappfeld als Menüfenster unter dem Kopf, links am Kopf ausgerichtet
+        assert!(win.wants_text());
+        assert!(!win.extra_windows(&ENV).iter().any(|s| s.key == 19));
+        let specs = win.popups(&ENV);
+        assert_eq!(specs.len(), 1, "ein Aufklappfeld, kein zweites Fenster");
+        let spec = specs[0];
         assert_eq!(spec.size, crate::filterwin::TEXT_SIZE);
+        assert_eq!(spec.anchor.parent, Some(ML_KEY));
+        let below = win.ml_form().unwrap().library_header_bottom().unwrap();
+        assert_eq!(spec.anchor.rect.1, below);
+        let left = spec.anchor.rect.0;
+        assert!(left <= btn.0);
+        assert_eq!(
+            win.ml_form().unwrap().library_hit(left, btn.1),
+            Some(LibraryHit::Header(3))
+        );
+        assert_ne!(
+            win.ml_form().unwrap().library_hit(left - 1, btn.1),
+            Some(LibraryHit::Header(3))
+        );
         // „ro“ → Vorschlag „Rock“ (Flow, Air enthalten es nicht)
         for ch in ["r", "o"] {
-            win.extra_key(FILTER_KEY, None, Some(ch));
+            win.extra_key(ML_KEY, None, Some(ch));
         }
         let p = win.forms.ml.filter_pane.as_ref().unwrap();
         assert_eq!(p.suggestion_texts(), ["Rock"]);
-        win.extra_key(FILTER_KEY, Some(Key::Down), None);
-        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        win.extra_key(ML_KEY, Some(Key::Down), None);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
         // „enthält ai“ dazu (Air)
         for ch in ["a", "i"] {
-            win.extra_key(FILTER_KEY, None, Some(ch));
+            win.extra_key(ML_KEY, None, Some(ch));
         }
-        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
-        assert!(win
-            .render_extra(FILTER_KEY, crate::filterwin::TEXT_SIZE)
-            .is_some());
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        assert!(win.render_popup(0).is_some());
         // Eingabe bei leerem Feld = OK
-        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
         assert!(win.forms.ml.filter_pane.is_none());
         rerender(win);
         assert_eq!(numbers(win), ["1", "3"]);
@@ -4009,15 +4175,15 @@ mod tests {
         let p = win.forms.ml.filter_pane.as_mut().unwrap();
         assert_eq!(p.kind, crate::filterwin::Kind::Year);
         for ch in ["2", "0", "0", "0"] {
-            win.extra_key(FILTER_KEY, None, Some(ch));
+            win.extra_key(ML_KEY, None, Some(ch));
         }
-        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
         rerender(win);
         assert_eq!(numbers(win), ["3"]);
         assert_eq!(win.ml().view.filtered, [3, 6]);
         // Escape ändert nichts
         assert!(win.ml_filter_open(3));
-        win.extra_key(FILTER_KEY, Some(Key::Escape), None);
+        win.extra_key(ML_KEY, Some(Key::Escape), None);
         assert!(win.forms.ml.filter_pane.is_none());
         rerender(win);
         assert_eq!(numbers(win), ["3"]);
@@ -4093,10 +4259,8 @@ mod tests {
         let mut worst = Duration::ZERO;
         for ch in "stück 0999".chars() {
             let t = Instant::now();
-            win.extra_key(FILTER_KEY, None, Some(&ch.to_string()));
-            assert!(win
-                .render_extra(FILTER_KEY, crate::filterwin::TEXT_SIZE)
-                .is_some());
+            win.extra_key(ML_KEY, None, Some(&ch.to_string()));
+            assert!(win.render_popup(0).is_some());
             worst = worst.max(t.elapsed());
         }
         let p = win.forms.ml.filter_pane.as_ref().unwrap();
@@ -4108,9 +4272,9 @@ mod tests {
         );
         assert!(open < Duration::from_secs(1), "Öffnen {open:?}");
         // Übernehmen filtert die 10 000 Zeilen
-        win.extra_key(FILTER_KEY, Some(Key::Down), None);
-        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
-        win.extra_key(FILTER_KEY, Some(Key::Enter), None);
+        win.extra_key(ML_KEY, Some(Key::Down), None);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
+        win.extra_key(ML_KEY, Some(Key::Enter), None);
         rerender(win);
         assert_eq!(win.ml().view.rows.len(), 1);
     }

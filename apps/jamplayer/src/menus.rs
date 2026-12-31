@@ -611,6 +611,8 @@ impl FormWindow {
                 .mark(Mark::Check, self.infobox_open())
                 .enabled(self.has_infobox()),
         );
+        // BUG-115: eigene Fenster des Skins mit `RegisterInMenu`
+        v.extend(self.skin_window_menu_items());
         v.push(
             MenuItem::new("qfi", tr("menu.qfi"))
                 .mark(
@@ -779,6 +781,12 @@ impl FormWindow {
     pub fn run_menu_command(&mut self, id: &str) -> Reaction {
         if let Some(r) = self.extra_menu_command(id) {
             return r;
+        }
+        if let Some(changed) = self.skin_window_command(id) {
+            return Reaction {
+                redraw: changed,
+                ..Reaction::default()
+            };
         }
         let mut r = Reaction::default();
         match id {
@@ -1253,6 +1261,7 @@ impl FormWindow {
         }
         // BUG-112: Zähler des bisherigen Skins merken
         self.skin_counters = self.skin_counters_now();
+        self.skin_windows = self.skin_windows_now();
         self.fold_docks = new.fold_docks;
         self.folds.clear();
         self.form = new.form;
@@ -1281,6 +1290,7 @@ impl FormWindow {
         self.skin_path = Some(path.to_path_buf());
         self.menu = None;
         self.restore_skin_counters();
+        self.restore_skin_windows();
         self.form.set_pin_source(Arc::new(self.state.pin_source()));
         self.form.set_modifiers(jam_skin_engine::Modifiers {
             shift: self.modifiers.shift,

@@ -370,6 +370,11 @@ pub struct WindowLayout {
     /// Kleinbuchstaben) und Zähler.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub skin_counters: std::collections::BTreeMap<String, std::collections::BTreeMap<String, i64>>,
+    /// BUG-115: eigene Fenster des Skins (Formulare mit `master`) je Skin (Schlüssel wie
+    /// `skin_counters`) und Formular: sichtbar und Lage.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub skin_windows:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, SkinWindow>>,
     /// D2 (`ui-scaling.md` §4): Faktor in Prozent beim Speichern (fehlt = 100). Lagen und
     /// Größen oben sind logisch (Skin-Pixel).
     #[serde(default, skip_serializing_if = "scale_is_default")]
@@ -381,6 +386,16 @@ pub struct WindowLayout {
 
 fn scale_is_default(v: &u16) -> bool {
     *v <= 100
+}
+
+/// BUG-115: gemerkter Zustand eines eigenen Fensters des Skins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinWindow {
+    /// sichtbar
+    pub open: bool,
+    /// Lage (Bildschirm), falls bekannt
+    pub pos: Option<(i32, i32)>,
 }
 
 /// R2c (BUG-058): gemerkter Zustand eines ACS4-Skins.

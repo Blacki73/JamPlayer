@@ -254,6 +254,10 @@ impl FormWindow {
                     .iter()
                     .enumerate()
                     .map(|(k, e)| {
+                        // BUG-114: `-` = Trennlinie; ohne `RadioItem` Häkchen-Eintrag
+                        if e.separator {
+                            return MenuItem::separator();
+                        }
                         let mark = if e.radio { Mark::Radio } else { Mark::Check };
                         MenuItem::new(&format!("{CUSTOM_PREFIX}{k}"), &e.caption)
                             .mark(mark, e.checked)
@@ -285,7 +289,10 @@ impl FormWindow {
                 let name = &self.pl.as_ref()?.name;
                 self.form.undocked_form(name)
             }
-            Some(_) => None,
+            // BUG-115: eigenes Fenster des Skins
+            Some(k) => super::skinforms::index_of(k)
+                .and_then(|k| self.forms.custom.get(k))
+                .map(|p| &p.form),
         }
     }
 
@@ -298,7 +305,9 @@ impl FormWindow {
                 let name = self.pl.as_ref()?.name.clone();
                 self.form.undocked_form_mut(&name)
             }
-            Some(_) => None,
+            Some(k) => super::skinforms::index_of(k)
+                .and_then(|k| self.forms.custom.get_mut(k))
+                .map(|p| &mut p.form),
         }
     }
 

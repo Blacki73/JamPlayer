@@ -6422,3 +6422,31 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 
 2026-12-26 Spec-Team: Prüfliste 0.14.3 (2. Runde) – BUG-113 (Filter als Aufklappfeld am Spaltenkopf), BUG-114 (Farbschema-Menü M5 weiß auf weiß). skin-library.md v0.4 (§3c Darstellung, §3d Menüstil, Trennlinie/Häkchen).
 2026-12-26 Spec-Team: Referenz mit M5 beobachtet: „Skin Settings“ (opt) öffnet per Linksklick auf das Paletten-Symbol mittig über dem Hauptfenster; Rechtsklick zeigt das Farbschema-Menü (hell, Trennlinie). Spec „Eigene Formulare des Skins als Fenster“, BUG-115.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N5 (t143-n5, skin-library.md v0.4 §3c/§3d,
+            skin-data-providers.md v0.7 „Eigene Formulare des Skins als Fenster“, Spec-Commit
+            bcecc35 eingeholt). BUG-113: Text-/Bereichsfilter der Bibliothek als Aufklappfeld
+            (PopupSpec wie die Menüs; X11 Fenster ohne Verwaltung, Wayland xdg_popup) links am
+            Spaltenkopf unter der Kopfzeile, ohne Rahmen/Titel; schließt bei erneutem Klick auf
+            den Filterknopf, Klick in irgendein Fenster (Klick verbraucht), Esc,
+            popups_dismissed, Verschieben, Größenänderung; ohne OK verworfen. Tasten aus jedem
+            Fenster ins Feld. FILTER_KEY und Ziehen des Dialogs entfallen. Auswahlliste an der
+            linken Kante des Kopfs. BUG-114: menu_look liest ColorItem/ColorItemSelected/
+            CornerRadius (menu.rs round_corners), CustomContextMenu: „-“ = Trennlinie, Häkchen-
+            Einträge (State ohne RadioItem). BUG-115: Formulare mit master und eigener
+            Layoutdatei (ohne die bekannten, ohne eingebettete) als eigene Fenster
+            (skinforms.rs, Panes::custom, Schlüssel ab 100): <Form>.Visible schaltet,
+            Visible/Active = 1 solange sichtbar, mittig über dem Hauptfenster, RegisterInMenu im
+            Hauptmenü, je Skin gespeichert (WindowLayout::skin_windows, SkinWindow), geteilte
+            Änderungen, CustomContextMenu aus dem Fenster. Testzugang ml.filter:<Spalte>|any und
+            sleep:<ms>. Rückfragen 550 (Menüstil) und 551 (eigene Fenster). Version bleibt
+            0.14.3, keine neuen Systempakete.
+            Angepasste Tests: mlwin.rs text_and_range_filters (Aufklappfeld statt Fenster),
+            column_headers_sort_and_filter (Menü an der linken Kante des Kopfs),
+            text_filter_fluid_with_10000_titles (render_popup statt Fenster), filterwin.rs
+            (Konstruktoren ohne Titel), themectl.rs theme_menu_from_button_context (fünf
+            Einträge), jam-session state.rs (skin_windows); neu: mlwin.rs
+            filter_dropdowns_close_like_menus, themectl.rs theme_menu_drawn_with_skin_menu_style
+            und skin_owned_form_as_window, skinforms.rs acs5_sample_has_skin_window, gui.rs
+            library_filter_is_dropdown_x11 und skin_owned_window_x11, wayland.rs
+            wayland_filter_dropdown_and_skin_window.

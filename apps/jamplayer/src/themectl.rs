@@ -102,6 +102,13 @@ mod tests {
 
     const LIGHT: u32 = 0xFFEE_DDCC;
     const DARK: u32 = 0xFF22_3344;
+    /// BUG-114 (wie M5): Schrift und Grund des Menüs je Farbschema
+    const MENU_FONT_LIGHT: u32 = 0xFF32_3232;
+    const MENU_FONT_DARK: u32 = 0xFFEB_EBEB;
+    const MENU_BG_LIGHT: u32 = 0xFFF4_F4F4;
+    const MENU_BG_DARK: u32 = 0xFF2B_2B2B;
+    /// BUG-115: Fläche, die `opt.Active` zeigt
+    const MARK: u32 = 0xFFCC_1122;
     const SCRIPT: &str = "
 procedure Execute(var State: Integer);
 var s: string;
@@ -109,6 +116,8 @@ begin
   if State = 1 then s := 'Dark' else s := 'Light';
   BeginUpdateResources;
   FindResource('Test.Color.Bg').Set('ID', 'Test.Color.Bg.' + s);
+  FindResource('Skin.Color.ContextMenu').Set('ID', 'Skin.Color.ContextMenu.' + s);
+  FindResource('Skin.Color.Menu.Item').Set('ID', 'Skin.Color.Menu.Item.' + s);
   EndUpdateResources;
 end;";
 
@@ -158,7 +167,55 @@ end;";
             color("Test.Color.Bg", "ID", "Test.Color.Bg.Light"),
             color("Test.Color.Bg.Light", "Value", &LIGHT.to_string()),
             color("Test.Color.Bg.Dark", "Value", &DARK.to_string()),
+            color("Test.Color.Mark", "Value", &MARK.to_string()),
+            // BUG-114: wie M5 – Schrift mit eigener (weißer) Farbe, `ColorID` hat Vorrang
+            color(
+                "Skin.Color.ContextMenu",
+                "ID",
+                "Skin.Color.ContextMenu.Light",
+            ),
+            color(
+                "Skin.Color.ContextMenu.Light",
+                "Value",
+                &MENU_FONT_LIGHT.to_string(),
+            ),
+            color(
+                "Skin.Color.ContextMenu.Dark",
+                "Value",
+                &MENU_FONT_DARK.to_string(),
+            ),
+            color("Skin.Color.Menu.Item", "ID", "Skin.Color.Menu.Item.Light"),
+            color(
+                "Skin.Color.Menu.Item.Light",
+                "Value",
+                &MENU_BG_LIGHT.to_string(),
+            ),
+            color(
+                "Skin.Color.Menu.Item.Dark",
+                "Value",
+                &MENU_BG_DARK.to_string(),
+            ),
+            Element::new("item")
+                .child(prop("ID", "Test.Font.Menu"))
+                .child(prop("ResourceClassName", "TACLResourceFont"))
+                .child(nested(
+                    "Resource",
+                    vec![prop("Height", "14"), prop("Color", "4294967295")],
+                )),
         ];
+        let menu = Element::new("menu")
+            .child(nested(
+                "Font",
+                vec![
+                    prop("ID", "Test.Font.Menu"),
+                    prop("ColorID", "Skin.Color.ContextMenu"),
+                ],
+            ))
+            .child(nested(
+                "ColorItem",
+                vec![prop("ID", "Skin.Color.Menu.Item")],
+            ))
+            .child(prop("CornerRadius", "6"));
         let mut providers = Element::new("providers");
         providers.children = vec![
             provider(
@@ -182,12 +239,30 @@ end;";
                 &[("Module", "2"), ("Script", "ThemeSwitcher")],
                 vec![link("ThemeSwitcherHelper", "Result", "Position")],
             ),
+            provider("SMB", "LogicalOperatorCounter", &[("Module", "2")], vec![]),
             theme_menu(),
         ];
         let schema = Element::new("skin")
-            .child(Element::new("properties").child(res))
+            .child(Element::new("properties").child(res).child(menu))
             .child(providers)
-            .child(Element::new("forms").child(Element::new("form").attr("name", MAIN_FORM)));
+            .child(
+                Element::new("forms")
+                    .child(Element::new("form").attr("name", MAIN_FORM))
+                    // BUG-115: eigenes Formular mit `master` und eigener Layoutdatei
+                    .child(
+                        Element::new("form")
+                            .attr("name", "opt")
+                            .attr("master", MAIN_FORM)
+                            .child(
+                                Element::new("properties")
+                                    .child(prop("InitialSize", "80,50"))
+                                    .child(prop("SizeMinimal", "80,50"))
+                                    .child(prop("DisplayName", "Skin Settings"))
+                                    .child(prop("RegisterInMenu", "True"))
+                                    .child(prop("CaptionAreaHeight", "20")),
+                            ),
+                    ),
+            );
         let panel = Element::new("control")
             .attr("class", "Panel")
             .attr("name", "Bg")
@@ -208,9 +283,15 @@ end;";
                     .child(prop("InitialSize", "100,60"))
                     .child(prop("SizeMinimal", "100,60")),
             )
-            .child(Element::new("controls").child(panel).child(theme_button()));
+            .child(
+                Element::new("controls")
+                    .child(panel)
+                    .child(theme_button())
+                    .child(button("BOpt", (20, 0, 20, 20), "opt", "Visible"))
+                    .child(active_mark()),
+            );
         let mut s = Skin::new(None);
-        for (name, d) in [("Schema", schema), (MAIN_FORM, main)] {
+        for (name, d) in [("Schema", schema), (MAIN_FORM, main), ("opt", opt_form())] {
             s.resources.push(Resource {
                 kind: ResourceKind::Layout,
                 name: name.into(),
@@ -225,7 +306,64 @@ end;";
         s
     }
 
-    /// Antwort 548: `ThemeSwitcherMenu` mit „(Auto)“, „Light“, „Dark“.
+    fn place(x: i32, y: i32, w: i32, h: i32) -> Element {
+        Element::new("property")
+            .attr("name", "PlaceInfo")
+            .attr("anchors", "1,1,0,0")
+            .attr("margins", format!("{x},{y},0,0"))
+            .attr("Size", format!("{w},{h}"))
+    }
+
+    /// Knopf mit `Action` an `<src>.<pin>`.
+    fn button(name: &str, (x, y, w, h): (i32, i32, i32, i32), src: &str, pin: &str) -> Element {
+        Element::new("control")
+            .attr("class", "Button")
+            .attr("name", name)
+            .child(
+                Element::new("properties")
+                    .child(place(x, y, w, h))
+                    .child(nested("Bindings", vec![link(src, pin, "Action")])),
+            )
+    }
+
+    /// BUG-115: Fläche 20 × 20 bei (70, 40), sichtbar nach `opt.Active`.
+    fn active_mark() -> Element {
+        Element::new("control")
+            .attr("class", "Panel")
+            .attr("name", "ActMark")
+            .child(
+                Element::new("properties")
+                    .child(place(70, 40, 20, 20))
+                    .child(nested("Color", vec![prop("ID", "Test.Color.Mark")]))
+                    .child(nested(
+                        "Bindings",
+                        vec![link("opt", "Active", "Visibility")],
+                    )),
+            )
+    }
+
+    /// BUG-115: eigenes Formular `opt` (80 × 50) mit Fläche in `Test.Color.Bg`, Schließen-Knopf
+    /// `opt.Visible` oben links; Eigenschaften (Größe, „Skin Settings“ im Fenstermenü) im
+    /// Schema.
+    fn opt_form() -> Element {
+        let panel = Element::new("control")
+            .attr("class", "Panel")
+            .attr("name", "OptBg")
+            .child(
+                Element::new("properties")
+                    .child(place(0, 0, 80, 50))
+                    .child(nested("Color", vec![prop("ID", "Test.Color.Bg")])),
+            );
+        Element::new("layout").child(Element::new("controls").child(panel).child(button(
+            "OptClose",
+            (0, 0, 10, 10),
+            "opt",
+            "Visible",
+        )))
+    }
+
+    /// Antwort 548 und BUG-114 (wie M5): `ThemeSwitcherMenu` mit „(Auto)“, „Light“, „Dark“,
+    /// Trennlinie und Häkchen-Eintrag „Show more button“ am Zähler `SMB`.
     fn theme_menu() -> Element {
         let item = |name: &str, caption: &str, v: i64| {
             let action =
@@ -241,10 +379,26 @@ end;";
             )
         };
         let mut items = Element::new("items");
+        let smb = Element::new("item").attr("name", "ItemSMB").child(
+            Element::new("properties")
+                .child(prop("Caption", "Show more button"))
+                .child(nested(
+                    "Bindings",
+                    vec![
+                        link("SMB", "Position", "Action").attr("Expression", "(Value + 1) mod 2"),
+                        link("SMB", "Position", "State"),
+                    ],
+                )),
+        );
+        let sep = Element::new("item")
+            .attr("name", "ItemSep")
+            .child(Element::new("properties").child(prop("Caption", "-")));
         items.children = vec![
             item("ItemAuto", "(Auto)", 0),
             item("ItemLight", "Light", 1),
             item("ItemDark", "Dark", 2),
+            sep,
+            smb,
         ];
         provider("ThemeSwitcherMenu", "CustomContextMenu", &[], vec![]).child(items)
     }
@@ -334,9 +488,14 @@ end;";
         assert_eq!(from, None);
         let items = w.menu_items(req);
         let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
-        assert_eq!(texts, ["(Auto)", "Light", "Dark"]);
+        assert_eq!(texts, ["(Auto)", "Light", "Dark", "", "Show more button"]);
         assert!(items[0].mark == Mark::Radio);
         assert!(items[2].mark == Mark::None);
+        assert!(items[3].separator);
+        assert!(
+            items[4].mark == Mark::None,
+            "Häkchen-Eintrag, nicht angehakt"
+        );
         let r = w.run_menu_command(&items[2].id);
         assert!(r.redraw);
         assert_eq!(pixel(&mut w), DARK);
@@ -353,5 +512,233 @@ end;";
         let (req, _) = w.menu_request.expect("Menü");
         let items = w.menu_items(req);
         assert!(items[2].mark == Mark::Radio);
+    }
+
+    const ENV: jam_render::window::PopupEnv = jam_render::window::PopupEnv {
+        origin: (100, 100),
+        screen: (0, 0, 1000, 800),
+        positions: true,
+        pointer: None,
+    };
+
+    fn argb(rgba: &[u8], k: usize) -> u32 {
+        u32::from(rgba[k + 3]) << 24
+            | u32::from(rgba[k]) << 16
+            | u32::from(rgba[k + 1]) << 8
+            | u32::from(rgba[k + 2])
+    }
+
+    /// Häufigste deckende Farbe (Grund) und die am weitesten davon entfernte (Schrift) des
+    /// ersten Menüfensters; dazu die Deckkraft der Ecke oben links.
+    fn menu_colors(w: &mut FormWindow) -> (u32, u32, u8) {
+        let s = w.render_popup(0).expect("Menübild");
+        let rgba = s.to_rgba();
+        let mut count: std::collections::HashMap<u32, usize> = Default::default();
+        for k in (0..rgba.len()).step_by(4) {
+            if rgba[k + 3] == 255 {
+                *count.entry(argb(&rgba, k)).or_default() += 1;
+            }
+        }
+        let bg = count
+            .iter()
+            .max_by_key(|(_, n)| **n)
+            .map(|(c, _)| *c)
+            .unwrap();
+        let dist = |a: u32, b: u32| {
+            (0..3)
+                .map(|i| ((a >> (8 * i)) & 0xFF).abs_diff((b >> (8 * i)) & 0xFF))
+                .sum::<u32>()
+        };
+        // Schrift: Farbe mit größtem Abstand unter den Pixeln des ersten Eintrags (ohne Rand)
+        let (sw, _) = (s.width() as usize, s.height());
+        let mut text = bg;
+        for y in 4..20usize {
+            for x in 4..sw - 4 {
+                let c = argb(&rgba, (y * sw + x) * 4);
+                if c >> 24 == 0xFF && dist(c, bg) > dist(text, bg) {
+                    text = c;
+                }
+            }
+        }
+        (bg, text, rgba[3])
+    }
+
+    fn near(a: u32, b: u32) -> bool {
+        (0..3).all(|i| ((a >> (8 * i)) & 0xFF).abs_diff((b >> (8 * i)) & 0xFF) <= 24)
+    }
+
+    fn open_theme_menu(w: &mut FormWindow) -> Vec<jam_skin_engine::menu::MenuItem> {
+        use jam_render::window::{PointerButton as MouseButton, PointerEvent};
+        w.menu = None;
+        w.menu_request = None;
+        w.pointer(PointerEvent::Moved(5, 5));
+        w.pointer(PointerEvent::Pressed(5, 5, MouseButton::Right));
+        w.pointer(PointerEvent::Released(5, 5, MouseButton::Right));
+        let (req, _) = w.menu_request.expect("Menü des Knopfs");
+        let items = w.menu_items(req);
+        assert_eq!(w.popups(&ENV).len(), 1);
+        items
+    }
+
+    /// BUG-114 (`skin-library.md` §3d „Menüstil“, „Einträge“): Das Farbschema-Menü wird mit
+    /// dem Stil `<menu>` des Skins gezeichnet, frisch bei jedem Öffnen: `ColorID` der Schrift
+    /// vor ihrer eigenen Farbe, Grund aus `ColorItem`, runde Ecken. Hell dunkle Schrift auf
+    /// hellem Grund, dunkel umgekehrt (vorher weiß auf weiß). Trennlinie „-“, Häkchen-Eintrag
+    /// am Zähler `SMB` mit `(Value + 1) mod 2`. Das Hauptmenü nutzt denselben Stil.
+    #[test]
+    fn theme_menu_drawn_with_skin_menu_style() {
+        use jam_skin_engine::menu::Mark;
+        use jam_skin_engine::{MenuRequest, PopupMenu};
+        let skin = theme_skin();
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(std::path::Path::new("/nirgends/Farben.jamps"), None);
+        pixel(&mut w);
+        open_theme_menu(&mut w);
+        let (bg, text, corner) = menu_colors(&mut w);
+        assert_eq!(bg, MENU_BG_LIGHT, "heller Grund");
+        assert!(near(text, MENU_FONT_LIGHT), "dunkle Schrift: {text:08X}");
+        assert_eq!(corner, 0, "runde Ecke");
+        // „Dark“ wählen: beim nächsten Öffnen dunkler Grund, helle Schrift
+        let items = open_theme_menu(&mut w);
+        w.menu = None;
+        assert!(w.run_menu_command(&items[2].id).redraw);
+        assert_eq!(pixel(&mut w), DARK);
+        open_theme_menu(&mut w);
+        let (bg, text, _) = menu_colors(&mut w);
+        assert_eq!(bg, MENU_BG_DARK, "dunkler Grund");
+        assert!(near(text, MENU_FONT_DARK), "helle Schrift: {text:08X}");
+        // Hauptmenü im selben Stil
+        w.menu = None;
+        w.menu_request = Some((MenuRequest::Button(PopupMenu::Main, 0, 20), None));
+        assert_eq!(w.popups(&ENV).len(), 1);
+        let (bg, text, _) = menu_colors(&mut w);
+        assert_eq!(bg, MENU_BG_DARK, "Hauptmenü: dunkler Grund");
+        assert!(near(text, MENU_FONT_DARK), "Hauptmenü: {text:08X}");
+        // Häkchen-Eintrag schaltet um
+        let items = open_theme_menu(&mut w);
+        w.menu = None;
+        assert!(items[4].mark == Mark::None);
+        w.run_menu_command(&items[4].id);
+        let items = open_theme_menu(&mut w);
+        assert!(items[4].mark == Mark::Check, "angehakt");
+        w.menu = None;
+        w.run_menu_command(&items[4].id);
+        let items = open_theme_menu(&mut w);
+        assert!(items[4].mark == Mark::None, "wieder aus");
+    }
+
+    fn pixel_at(s: &jam_render::Surface, x: usize, y: usize) -> u32 {
+        let rgba = s.to_rgba();
+        argb(&rgba, (y * s.width() as usize + x) * 4)
+    }
+
+    /// BUG-115 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“): Knopf
+    /// `opt.Visible` öffnet das eigene Formular als Fenster mittig über dem Hauptfenster,
+    /// sein Schließen-Knopf schließt es, erneut geöffnet liegt es an derselben Stelle.
+    /// `opt.Active` zeigt die Fläche nur bei offenem Fenster; ein Farbschema-Wechsel wirkt
+    /// auch im Zusatzfenster; Eintrag „Skin Settings“ im Hauptmenü; Sichtbarkeit und Lage je
+    /// Skin gemerkt, beim ersten Start verborgen.
+    #[test]
+    fn skin_owned_form_as_window() {
+        use super::super::skinforms::key_of;
+        use jam_render::window::{PointerButton as MouseButton, PointerEvent};
+        let skin = theme_skin();
+        let path = std::path::Path::new("/nirgends/Farben.jamps");
+        let mut w = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(path, None);
+        w.moved((300, 200));
+        w.update();
+        let click = |w: &mut FormWindow, x: i32, y: i32| {
+            w.pointer(PointerEvent::Moved(x, y));
+            w.pointer(PointerEvent::Pressed(x, y, MouseButton::Left));
+            w.pointer(PointerEvent::Released(x, y, MouseButton::Left));
+        };
+        let mark = |w: &mut FormWindow| {
+            let s = w.render((100, 60)).unwrap();
+            pixel_at(&s, 80, 50)
+        };
+        // erster Start: verborgen
+        assert!(w.extra_windows(&ENV).iter().all(|e| e.key != key_of(0)));
+        assert_eq!(mark(&mut w), LIGHT, "opt.Active = 0");
+        click(&mut w, 30, 10);
+        let specs = w.extra_windows(&ENV);
+        let e = specs
+            .iter()
+            .find(|e| e.key == key_of(0))
+            .expect("Fenster opt");
+        assert_eq!(e.size, (80, 50));
+        assert_eq!(
+            e.pos,
+            Some((300 + 10, 200 + 5)),
+            "mittig über dem Hauptfenster"
+        );
+        assert!(e.title.starts_with("Skin Settings"));
+        assert_eq!(mark(&mut w), MARK, "opt.Active = 1");
+        let s = w.render_extra(key_of(0), (80, 50)).unwrap();
+        assert_eq!(pixel_at(&s, 40, 30), LIGHT);
+        // Farbschema „Dark“ wirkt auch im Zusatzfenster
+        assert!(w.form.write_pin(
+            "ThemeController",
+            "Position",
+            &jam_skin_engine::ExprValue::Int(2)
+        ));
+        w.update();
+        let s = w.render_extra(key_of(0), (80, 50)).unwrap();
+        assert_eq!(pixel_at(&s, 40, 30), DARK, "Farbschema im Zusatzfenster");
+        // verschoben, mit dem eigenen Knopf geschlossen, wieder geöffnet: gleiche Lage
+        w.extra_moved(key_of(0), (50, 60));
+        w.extra_pointer(key_of(0), PointerEvent::Moved(5, 5));
+        w.extra_pointer(key_of(0), PointerEvent::Pressed(5, 5, MouseButton::Left));
+        w.extra_pointer(key_of(0), PointerEvent::Released(5, 5, MouseButton::Left));
+        assert!(w.extra_windows(&ENV).iter().all(|e| e.key != key_of(0)));
+        assert_eq!(mark(&mut w), DARK, "opt.Active = 0");
+        click(&mut w, 30, 10);
+        let specs = w.extra_windows(&ENV);
+        let e = specs.iter().find(|e| e.key == key_of(0)).unwrap();
+        assert_eq!(e.pos, Some((50, 60)));
+        // Hauptmenü: „Skin Settings“ mit Haken; schließt das Fenster
+        let items = w.main_menu();
+        let it = items
+            .iter()
+            .find(|i| i.text == "Skin Settings")
+            .expect("Menüeintrag");
+        assert!(it.mark == jam_skin_engine::menu::Mark::Check);
+        let id = it.id.clone();
+        let l = w.window_layout();
+        w.run_menu_command(&id);
+        assert!(w.extra_windows(&ENV).iter().all(|e| e.key != key_of(0)));
+        // je Skin gemerkt: offen an (50, 60)
+        let saved = l
+            .skin_windows
+            .get("farben.jamps")
+            .and_then(|m| m.get("opt"));
+        assert_eq!(
+            saved,
+            Some(&jam_session::state::SkinWindow {
+                open: true,
+                pos: Some((50, 60))
+            })
+        );
+        let mut again = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        again.set_skin(path, None);
+        again.restore_layout(&l);
+        let specs = again.extra_windows(&ENV);
+        assert_eq!(
+            specs
+                .iter()
+                .find(|e| e.key == key_of(0))
+                .and_then(|e| e.pos),
+            Some((50, 60))
+        );
+        // anderer Skin: verborgen
+        let mut other = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        other.set_skin(std::path::Path::new("/nirgends/anders.jamps"), None);
+        other.restore_layout(&l);
+        assert!(other.extra_windows(&ENV).iter().all(|e| e.key != key_of(0)));
+        assert!(
+            w.commands.unknown().is_empty(),
+            "{:?}",
+            w.commands.unknown()
+        );
     }
 }

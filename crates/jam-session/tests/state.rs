@@ -331,6 +331,21 @@ fn window_layout_roundtrip() {
         )]
         .into_iter()
         .collect(),
+        // BUG-115: eigene Fenster je Skin
+        skin_windows: [(
+            "m5.acs5".to_owned(),
+            [(
+                "opt".to_owned(),
+                jam_session::state::SkinWindow {
+                    open: true,
+                    pos: Some((120, 80)),
+                },
+            )]
+            .into_iter()
+            .collect(),
+        )]
+        .into_iter()
+        .collect(),
     };
     let json = st.to_json();
     assert!(json.contains("visualization") && json.contains("scope"));

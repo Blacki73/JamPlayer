@@ -1,5 +1,6 @@
-//! W-7 (`skin-library.md` v0.3 §3c): Filter der Bibliothek je Spaltenart, eigenes kleines
-//! Fenster im Stil der Einstellungen.
+//! W-7 (`skin-library.md` v0.4 §3c): Filter der Bibliothek je Spaltenart als Aufklappfeld
+//! direkt unter dem Spaltenkopf (BUG-113: Menüfenster ohne Rahmen und Titel; schließt bei
+//! Klick außerhalb, erneutem Klick auf den Filterknopf, Esc, Verschieben/Größenänderung).
 //!
 //! - **Textfilter** (Titel, Album, Interpret): Eingabezeile; ab dem ersten Zeichen bis zu
 //!   [`SUGGESTIONS`] Vorschläge aus den Werten der Spalte (enthält, ohne Rücksicht auf
@@ -19,24 +20,22 @@ use jam_session::state::{LibraryRangeFilter, LibraryTextFilter};
 use jam_skin_engine::menu::MenuLook;
 use jam_skin_engine::text::{self, HAlign, TextStyle, VAlign};
 use jam_skin_engine::FilterBoxColors;
-use jam_ui::{Interact, Palette, FOOT_H, HEAD_H};
+use jam_ui::{Interact, Palette, FOOT_H};
 
 use crate::i18n::{tr, trf, Lang};
 use crate::textedit::TextEdit;
 
-/// Schlüssel des Fensters (weitere Fenster).
-pub const FILTER_KEY: u64 = 19;
 /// Höchstzahl der Vorschläge.
 pub const SUGGESTIONS: usize = 10;
-/// Größen je Art.
-pub const TEXT_SIZE: (u32, u32) = (360, 500);
-pub const YEAR_SIZE: (u32, u32) = (300, 200);
-pub const DATE_SIZE: (u32, u32) = (300, 370);
+/// Größen je Art (Aufklappfeld ohne Titelzeile).
+pub const TEXT_SIZE: (u32, u32) = (360, 460);
+pub const YEAR_SIZE: (u32, u32) = (300, 160);
+pub const DATE_SIZE: (u32, u32) = (300, 330);
 
 const PAD: i32 = 12;
 const FIELD_H: i32 = 22;
 const ROW_H: i32 = 20;
-const FIELD_Y: i32 = HEAD_H + 8;
+const FIELD_Y: i32 = 8;
 /// Textfilter: Vorschläge unter dem Feld, darunter feste Einträge und die Liste.
 const SUGG_Y: i32 = FIELD_Y + FIELD_H + 2;
 const FIXED_Y: i32 = SUGG_Y + SUGGESTIONS as i32 * ROW_H + 8;
@@ -67,7 +66,6 @@ pub enum Filter {
 pub enum Action {
     None,
     Redraw,
-    Drag,
     Close,
     Apply(usize, Filter),
 }
@@ -93,13 +91,15 @@ pub enum Target {
 /// Zustand des Dialogs.
 pub struct FilterPane {
     pub column: usize,
-    pub title: String,
     pub kind: Kind,
     pub look: MenuLook,
     pub palette: Palette,
     /// Farben der Filterliste des Skins (`MLTable` › `StyleFilterBox`, §3d); `None`: eigene
     pub skin: Option<FilterBoxColors>,
-    pub pos: Option<(i32, i32)>,
+    /// Lage relativ zum Inhalt des Elternfensters (linke Kante des Spaltenkopfs, Unterkante
+    /// der Kopfzeile) und Elternfenster (`None` = Hauptfenster, sonst die Bibliothek)
+    pub at: (i32, i32),
+    pub parent: Option<u64>,
     pub generation: u64,
     pub ui: Interact,
     pub lang: Lang,
@@ -133,7 +133,6 @@ impl FilterPane {
     pub fn text(
         look: MenuLook,
         column: usize,
-        title: &str,
         values: &[String],
         current: &LibraryTextFilter,
     ) -> FilterPane {
@@ -144,7 +143,7 @@ impl FilterPane {
             .collect();
         v.sort();
         v.dedup_by(|a, b| a.1 == b.1);
-        let mut p = FilterPane::new(look, column, title, Kind::Text, today());
+        let mut p = FilterPane::new(look, column, Kind::Text, today());
         p.values = v;
         p.text = current.clone();
         p
@@ -155,12 +154,11 @@ impl FilterPane {
     pub fn range(
         look: MenuLook,
         column: usize,
-        title: &str,
         kind: Kind,
         current: &LibraryRangeFilter,
         today: i64,
     ) -> FilterPane {
-        let mut p = FilterPane::new(look, column, title, kind, today);
+        let mut p = FilterPane::new(look, column, kind, today);
         let show = |v: Option<i64>| match (v, kind) {
             (None, _) => String::new(),
             (Some(y), Kind::Year) => y.to_string(),
@@ -175,16 +173,16 @@ impl FilterPane {
         p
     }
 
-    fn new(look: MenuLook, column: usize, title: &str, kind: Kind, today: i64) -> FilterPane {
+    fn new(look: MenuLook, column: usize, kind: Kind, today: i64) -> FilterPane {
         let (palette, look) = jam_ui::palette(&look);
         FilterPane {
             column,
-            title: title.to_owned(),
             kind,
             look,
             palette,
             skin: None,
-            pos: None,
+            at: (0, 0),
+            parent: None,
             generation: 0,
             ui: Interact::default(),
             lang: crate::i18n::lang(),
@@ -497,7 +495,7 @@ impl FilterPane {
         }
     }
 
-    fn fixed_rows(&self) -> [(Target, Rect); 2] {
+    pub fn fixed_rows(&self) -> [(Target, Rect); 2] {
         let w = self.width() - 2 * PAD;
         let y = if self.kind == Kind::Text {
             FIXED_Y
@@ -619,7 +617,6 @@ impl FilterPane {
         let a = match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y) {
                 Some(t) => self.activate(t),
-                None if y < HEAD_H => Action::Drag,
                 None => Action::None,
             },
             PointerEvent::Wheel(x, y, d) => self.wheel(x, y, d),
@@ -799,8 +796,9 @@ impl FilterPane {
         let c = self.palette.clone();
         let all = s.bounds();
         let w = size.0 as i32;
-        let title = trf("ml.filter.title", &[("col", &self.title)]);
-        jam_ui::frame(&mut s, &self.look, &c, &title);
+        // Aufklappfeld: Grund und Rahmen, kein Titel (BUG-113)
+        s.fill_rect(all, Pargb::from_argb(c.bg), &all);
+        jam_ui::outline(&mut s, all, c.border);
         let st = self.style(false);
         match self.kind {
             Kind::Text => {
@@ -1103,7 +1101,7 @@ mod tests {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        FilterPane::text(look(), 2, "Titel", &vals, &LibraryTextFilter::default())
+        FilterPane::text(look(), 2, &vals, &LibraryTextFilter::default())
     }
 
     /// Vorschläge: enthält, ohne Groß-/Kleinschreibung, höchstens zehn; ↓ + Eingabe nimmt
@@ -1169,7 +1167,7 @@ mod tests {
     #[test]
     fn at_most_ten_suggestions() {
         let vals: Vec<String> = (0..30).map(|k| format!("Song {k:02}")).collect();
-        let mut p = FilterPane::text(look(), 2, "Titel", &vals, &LibraryTextFilter::default());
+        let mut p = FilterPane::text(look(), 2, &vals, &LibraryTextFilter::default());
         typed(&mut p, "song");
         assert_eq!(p.suggestions.len(), SUGGESTIONS);
     }
@@ -1182,7 +1180,7 @@ mod tests {
             .map(|k| format!("Titel Nummer {k:05} von Interpret {}", k % 97))
             .collect();
         let t = Instant::now();
-        let mut p = FilterPane::text(look(), 2, "Titel", &vals, &LibraryTextFilter::default());
+        let mut p = FilterPane::text(look(), 2, &vals, &LibraryTextFilter::default());
         let open = t.elapsed();
         let mut worst = Duration::ZERO;
         for ch in "nummer 0999".chars() {
@@ -1212,7 +1210,6 @@ mod tests {
         let mut p = FilterPane::range(
             look(),
             6,
-            "Jahr",
             Kind::Year,
             &LibraryRangeFilter::default(),
             20261226,
@@ -1268,7 +1265,6 @@ mod tests {
         let mut p = FilterPane::range(
             look(),
             11,
-            "Zuletzt gespielt",
             Kind::Date,
             &LibraryRangeFilter::default(),
             20261226,
@@ -1305,7 +1301,7 @@ mod tests {
         assert_eq!(r.from, Some(20261201));
         assert!(p.render().is_some());
         // Wiederöffnen zeigt den Monat von „von“
-        let q = FilterPane::range(look(), 11, "x", Kind::Date, &r, 20261226);
+        let q = FilterPane::range(look(), 11, Kind::Date, &r, 20261226);
         assert_eq!(q.month, (2026, 12));
     }
 

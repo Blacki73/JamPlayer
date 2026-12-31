@@ -731,11 +731,14 @@ impl PlaybackState {
         if self.equalizer_window {
             r.set_named_form_pin("EqualizerFrame", "Visible", ExprValue::Int(1));
         }
+        // BUG-115: `Active` eigener Fenster = 1, solange sichtbar [UNBESTÄTIGT, Rückfrage 551]
         for f in &self.open_forms {
             r.set_named_form_pin(f, "Visible", ExprValue::Int(1));
+            r.set_named_form_pin(f, "Active", ExprValue::Int(1));
         }
         for f in &self.closed_forms {
             r.set_named_form_pin(f, "Visible", ExprValue::Int(0));
+            r.set_named_form_pin(f, "Active", ExprValue::Int(0));
         }
         // Umschalter der offenen Tray-Steuerung (Wert und als Aktion verfügbar)
         if self.open_forms.iter().any(|f| {
