@@ -71,6 +71,10 @@ impl FormWindow {
     /// BUG-137: `FindObject('<Formular>').Set('Visible', …)` für ein Formular mit eigenem
     /// Fenster (eigene Fenster des Skins, Bibliothek); eingebettete erledigt das Formular selbst.
     fn script_form_visible(&mut self, form: &str, on: bool) {
+        // BUG-137 Teil 2: Fenster eines per Skript abgedockten Formulars
+        if self.set_undock_open(form, on) || self.undock_open(form).is_some() {
+            return;
+        }
         if let Some(k) = self.skin_window_index(form) {
             self.set_skin_window_open(k, on);
             return;
@@ -110,6 +114,12 @@ impl FormWindow {
             };
             if !done {
                 return;
+            }
+            // BUG-137 Teil 2: eigenes Fenster (Antwort 570)
+            if dock {
+                self.undock_closed_by_dock(form);
+            } else {
+                self.undock_opened(form);
             }
             jam_render::window::Reaction::default()
         };
@@ -163,6 +173,7 @@ impl FormWindow {
         if let Some(p) = self.pl.as_mut() {
             p.generation += 1;
         }
+        self.undock_touch();
     }
 
     /// Gemerkte Zähler des geladenen Skins setzen (Start, Skinwechsel).
@@ -1011,6 +1022,7 @@ end;";
         assert_eq!(
             saved,
             Some(&jam_session::state::SkinWindow {
+                size: None,
                 open: true,
                 pos: Some((50, 60))
             })

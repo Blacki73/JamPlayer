@@ -606,6 +606,9 @@ BUG-137 Teil 1: Layout-Umschaltung per Skript (`Tag`, Zählerskript ohne Binding
 mit `Visible`/`RegisterInMenu`/`Dock`/`Undock`, `Restriction`, `WindowState`, `Width`/`Height` = 1),
 `jam-theme layout --counter`; Teil 2: eigenes Fenster für per Skript abgedockte Formulare außer der
 Playlist (Auftrag 0.14.3/N17, t143-n17).
+BUG-137 Teil 2: eigenes Fenster für per Skript abgedockte Formulare (Größe Dock-Bereich +
+`ContentExtends`, mittig über dem Hauptfenster, Schließen blendet aus, gemerkt je Skin), `jam-theme
+layout` mit Fenstergröße (Auftrag 0.14.3/N18, t143-n18).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

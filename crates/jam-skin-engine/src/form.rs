@@ -784,6 +784,10 @@ struct DockedForm {
     form: Box<Form>,
     /// Mindestgröße des Formulars im angedockten Zustand (§7.12 v0.12).
     docked_min: (i32, i32),
+    /// BUG-137 Teil 2 (Antwort 570): Rechteck des Dock-Bereichs samt `ContentExtends` (die
+    /// Ränder, die das Formular um seinen Inhalt legt) aus dem letzten fertigen Layout – beim
+    /// Abdocken die Größe des eigenen Fensters.
+    undock_rect: Option<Rect>,
 }
 
 /// Wurzel-Container eines Layout-Dokuments (§7.8) und die Warnungen beim Lesen.
@@ -1078,6 +1082,7 @@ impl Form {
                     self.warnings
                         .extend(f.warnings.iter().map(|w| format!("{}: {w}", f.name)));
                     self.docked.push(DockedForm {
+                        undock_rect: None,
                         node: i,
                         form: Box::new(f),
                         docked_min,
@@ -1843,9 +1848,44 @@ impl Form {
             return false;
         };
         let mut d = self.docked.remove(k);
+        // Antwort 570: Fenstergröße = Dock-Bereich + ContentExtends aus dem letzten fertigen
+        // Layout (ein Skript dockt während des Layouts nach dem Wechsel ab: in der Referenz
+        // gilt der Dock-Bereich des vorigen Layouts, Charm Modern 478×524 → 496×542)
+        if d.undock_rect.is_none() {
+            let r = self.nodes[d.node].rect;
+            let [l, t, rr, b] = self.content_extends(d.node);
+            d.undock_rect =
+                (!r.is_empty()).then(|| Rect::new(r.x - l, r.y - t, r.w + l + rr, r.h + t + b));
+        }
         d.form.embedded = false;
         self.undocked.push(d);
         true
+    }
+
+    /// BUG-137 Teil 2 (Antwort 570): Größe des eigenen Fensters eines abgedockten Formulars –
+    /// Rechteck des Dock-Bereichs beim Abdocken plus seine `ContentExtends` (Charm: 478×524 +
+    /// 9 je Seite = 496×542), mindestens die Mindestgröße des Formulars; ohne bekanntes
+    /// Rechteck die Anfangsgröße. `None`, wenn das Formular nicht abgedockt ist.
+    pub fn undocked_window_size(&self, form: &str) -> Option<(u32, u32)> {
+        let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
+        let d = self
+            .undocked
+            .iter()
+            .find(|d| stem(&d.form.name) == stem(form))?;
+        let f = &d.form;
+        let min = f.min_size();
+        Some(match d.undock_rect {
+            Some(r) => {
+                let w = (r.w.max(1) as u32).max(min.0);
+                let h = (r.h.max(1) as u32).max(min.1);
+                let (mw, mh) = f.max_size();
+                (
+                    mw.map_or(w, |m| w.min(m.max(min.0))),
+                    mh.map_or(h, |m| h.min(m.max(min.1))),
+                )
+            }
+            None => f.initial_size(),
+        })
     }
 
     /// Namen der abgedockten Formulare.
@@ -3142,6 +3182,10 @@ impl Form {
                 let [l, t, r, b] = self.content_extends(self.docked[k].node);
                 let d = self.nodes[self.docked[k].node].rect;
                 let rect = Rect::new(d.x - l, d.y - t, d.w + l + r, d.h + t + b);
+                // BUG-137 Teil 2: zuletzt fertig angeordnet (Größe beim Abdocken per Skript)
+                if !d.is_empty() {
+                    self.docked[k].undock_rect = Some(rect);
+                }
                 self.docked[k].form.layout_in(rect);
             }
         }

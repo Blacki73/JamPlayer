@@ -237,7 +237,9 @@ Baumreihenfolge, Felder durch ` | ` getrennt (zum Kopieren in die Spec):
   der Ruhewerte spielt ein eigener Testtitel (Jam Test Band – Morning Light, 1:00 von 4:00).
   `--counter Name=Wert` (mehrfach möglich) stellt einen Zähler des Skins vor dem Layout wie
   gespeichert, z. B. `--counter ThemeSettingLayout=1` (Charm/M5: Modern); Skripte der Zähler laufen
-  dann mit diesem Wert, per Skript abgedockte Formulare folgen am Ende als `(abgedockt)/[Formular]`.
+  dann mit diesem Wert, per Skript abgedockte Formulare folgen am Ende als `(abgedockt)/[Formular]`
+  in der Größe ihres eigenen Fensters (Kopfzeile `# Fenster Name BxH`: Dock-Bereich +
+  `ContentExtends`, mindestens die Mindestgröße – wie im Player).
 - **`res`**: Verweise auf die ID in allen Layouts (Element, Eigenschaft, Attribute an der
   Referenz), die Kette `link` → … → Bild mit den Attributen jeder Stufe, die zusammengeführten
   Attribute (`AllowColoration`, `Scalable`, `ColorMode`, `ColorID`, `HitTestMode`), Bildsatz mit

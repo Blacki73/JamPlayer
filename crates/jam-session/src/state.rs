@@ -396,6 +396,10 @@ pub struct SkinWindow {
     pub open: bool,
     /// Lage (Bildschirm), falls bekannt
     pub pos: Option<(i32, i32)>,
+    /// BUG-137 Teil 2: Größe (Fenster eines per Skript abgedockten Formulars); ältere
+    /// Versionen übergehen das Feld
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<(u32, u32)>,
 }
 
 /// R2c (BUG-058): gemerkter Zustand eines ACS4-Skins.

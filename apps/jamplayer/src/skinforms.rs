@@ -242,12 +242,31 @@ impl FormWindow {
                 MenuItem::new(&format!("{MENU_PREFIX}{}", p.name), &display_name(p))
                     .mark(Mark::Check, p.open)
             })
+            // BUG-137 Teil 2: per Skript abgedockte Formulare mit `RegisterInMenu` = True
+            // (Schließen blendet ihr Fenster nur aus, hier wieder zeigen)
+            .chain(self.undock_wins.iter().filter_map(|u| {
+                let f = self.form.undocked_form(&u.name)?;
+                f.form_property("RegisterInMenu")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+                    .then(|| {
+                        let shown = f
+                            .form_property("DisplayName")
+                            .map(|d| f.localize(d))
+                            .filter(|d| !d.trim().is_empty())
+                            .unwrap_or_else(|| u.name.clone());
+                        MenuItem::new(&format!("{MENU_PREFIX}{}", u.name), &shown)
+                            .mark(Mark::Check, u.open)
+                    })
+            }))
             .collect()
     }
 
     /// Menübefehl `skinwin:<Formular>`: Fenster umschalten. `None`: kein solcher Befehl.
     pub(super) fn skin_window_command(&mut self, id: &str) -> Option<bool> {
         let name = id.strip_prefix(MENU_PREFIX)?;
+        if let Some(open) = self.undock_open(name) {
+            return Some(self.set_undock_open(name, !open));
+        }
         let k = self.skin_window_index(name)?;
         let open = !self.skin_window_open(k);
         Some(self.set_skin_window_open(k, open))
@@ -258,13 +277,28 @@ impl FormWindow {
         let mut all = self.skin_windows.clone();
         if let Some(k) = self.skin_key() {
             if !self.forms.custom.is_empty() {
-                let m = all.entry(k).or_default();
+                let m = all.entry(k.clone()).or_default();
                 for p in &self.forms.custom {
                     m.insert(
                         p.name.clone(),
                         SkinWindow {
                             open: p.open,
                             pos: p.pos,
+                            size: None,
+                        },
+                    );
+                }
+            }
+            // BUG-137 Teil 2: Fenster abgedockter Formulare (mit Größe)
+            if !self.undock_wins.is_empty() {
+                let m = all.entry(k).or_default();
+                for u in &self.undock_wins {
+                    m.insert(
+                        u.name.clone(),
+                        SkinWindow {
+                            open: u.open,
+                            pos: u.pos,
+                            size: Some(u.size),
                         },
                     );
                 }
@@ -289,6 +323,7 @@ impl FormWindow {
                 .unwrap_or(SkinWindow {
                     open: initially_visible(p),
                     pos: None,
+                    size: None,
                 });
             p.open = s.open;
             p.pos = s.pos;
@@ -755,5 +790,97 @@ mod tests {
         w.window_state(true);
         assert_eq!(choose(&mut w, 1), None);
         assert!(vis(&w, "ModernPane"));
+    }
+
+    /// BUG-137 Teil 2 (Antwort 570): Classic per Skript – die Bibliothek bekommt ein eigenes
+    /// Fenster: Größe = Dock-Bereich (Modern 300×200) + `ContentExtends` (9 je Seite) =
+    /// 318×218, mindestens ihre Mindestgröße; Lage mittig über dem Hauptfenster im
+    /// Arbeitsbereich. Schließen blendet nur aus (abgedockt, im Menü wieder einblendbar);
+    /// Standard dockt an, das Fenster ist weg. Nach einem Neustart in Classic erscheint es in
+    /// gemerkter Lage und Größe.
+    #[test]
+    fn classic_library_gets_own_window() {
+        use super::super::undockwin::UNDOCK_KEY0;
+        let path = std::path::Path::new("/nirgends/Wechsel.acs5");
+        let open = || {
+            let (skin, _) = super::super::load_skin(&testskin::acs5_layout_switch()).unwrap();
+            let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+            w.set_skin(path, None);
+            w.moved((300, 200));
+            w.extra_windows(&ENV);
+            w
+        };
+        let mut w = open();
+        w.render(w.size);
+        w.update();
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        w.render_extra(key_of(k), (120, 40));
+        let choose = |w: &mut FormWindow, b: i32| {
+            let (x, y) = (b * 40 + 20, 20);
+            w.extra_pointer(key_of(k), PointerEvent::Moved(x, y));
+            w.extra_pointer(key_of(k), PointerEvent::Pressed(x, y, PointerButton::Left));
+            w.extra_pointer(key_of(k), PointerEvent::Released(x, y, PointerButton::Left));
+            w.update();
+            let r = w.external();
+            w.render(r.resize.unwrap_or(w.size));
+            w.update();
+        };
+        let lib_window = |w: &mut FormWindow| {
+            w.extra_windows(&ENV)
+                .into_iter()
+                .find(|s| s.key == UNDOCK_KEY0)
+        };
+        choose(&mut w, 1);
+        assert_eq!(w.size, testskin::LAYOUT_SWITCH_MIN[1], "Modern 450×230");
+        assert!(lib_window(&mut w).is_none(), "angedockt: kein Fenster");
+        // Classic: eigenes Fenster
+        choose(&mut w, 2);
+        let spec = lib_window(&mut w).expect("Fenster der Bibliothek");
+        assert_eq!(spec.size, (318, 218), "Dock-Bereich 300×200 + 2 × 9");
+        let (mw, mh) = testskin::LAYOUT_SWITCH_MIN[1];
+        let want = (300 + (mw as i32 - 318) / 2, 200 + (mh as i32 - 218) / 2);
+        assert_eq!(spec.pos, Some(want), "mittig über dem Hauptfenster");
+        assert!(spec.title.starts_with("Library"), "{}", spec.title);
+        let img = w.render_extra(UNDOCK_KEY0, spec.size).expect("Bild");
+        assert_eq!((img.width(), img.height()), (318, 218));
+        assert_eq!(
+            w.size,
+            testskin::LAYOUT_SWITCH_MIN[2],
+            "Hauptfenster Classic"
+        );
+        // Schließen: nur ausblenden, bleibt abgedockt; Menü blendet wieder ein
+        w.extra_closed(UNDOCK_KEY0);
+        assert!(lib_window(&mut w).is_none());
+        assert!(w.form.undocked_form("Lib").is_some(), "bleibt abgedockt");
+        let item = w
+            .skin_window_menu_items()
+            .into_iter()
+            .find(|i| i.text == "Library")
+            .expect("Menüeintrag (RegisterInMenu)");
+        assert!(item.mark == Mark::None);
+        w.skin_window_command(&item.id);
+        assert!(lib_window(&mut w).is_some());
+        // verschoben und vergrößert, dann Neustart in Classic: gemerkte Lage und Größe
+        w.extra_moved(UNDOCK_KEY0, (40, 50));
+        w.render_extra(UNDOCK_KEY0, (400, 300));
+        let saved = w.window_layout();
+        let mut w2 = open();
+        w2.restore_layout(&saved);
+        w2.render(w2.size);
+        w2.update();
+        let s2 = lib_window(&mut w2).expect("nach Neustart eigenes Fenster");
+        assert_eq!((s2.pos, s2.size), (Some((40, 50)), (400, 300)));
+        // Standard: angedockt, Fenster weg
+        choose(&mut w, 0);
+        assert!(lib_window(&mut w).is_none(), "Fenster weg");
+        assert!(
+            w.form.docked_form_named("Lib").is_some(),
+            "wieder angedockt"
+        );
+        // erneut Classic: gemerkte Lage hat Vorrang
+        choose(&mut w, 2);
+        let s3 = lib_window(&mut w).unwrap();
+        assert_eq!(s3.pos, Some((40, 50)));
     }
 }

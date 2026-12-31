@@ -147,7 +147,8 @@ pub fn layout_report_with(
 }
 
 /// Wie [`layout_report_with`]; `counters` wie bei [`settled_form_with`]. Per Skript
-/// abgedockte Formulare folgen am Ende in ihrer Anfangsgröße (`(abgedockt)/[Formular]/…`).
+/// abgedockte Formulare folgen am Ende in der Größe ihres eigenen Fensters
+/// (`(abgedockt)/[Formular]/…`, Kopfzeile `# Fenster …`).
 pub fn layout_report_counters(
     skin: &Skin,
     form: &str,
@@ -162,10 +163,15 @@ pub fn layout_report_counters(
         .into_iter()
         .map(str::to_owned)
         .collect();
+    // BUG-137 Teil 2: in der Größe des eigenen Fensters wie im Player (Dock-Bereich +
+    // ContentExtends, mindestens die Mindestgröße)
+    let mut windows = Vec::new();
     for n in &undocked {
+        let ws = f.undocked_window_size(n);
         if let Some(d) = f.undocked_form_mut(n) {
-            let s = d.initial_size();
+            let s = ws.unwrap_or_else(|| d.initial_size());
             d.layout(s);
+            windows.push((d.name().to_owned(), s));
         }
     }
     let size = size.unwrap_or_else(|| f.initial_size());
@@ -192,6 +198,9 @@ pub fn layout_report_counters(
     );
     for (n, v) in counters {
         let _ = writeln!(out, "# Zähler {n} = {v} (vorgegeben)");
+    }
+    for (n, (w, h)) in &windows {
+        let _ = writeln!(out, "# Fenster {n} {w}x{h} (abgedockt, eigenes Fenster)");
     }
     write_nodes(&f, "", pct, &mut out);
     for n in &undocked {

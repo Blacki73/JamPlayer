@@ -1272,6 +1272,8 @@ impl FormWindow {
         // BUG-112: Zähler des bisherigen Skins merken
         self.skin_counters = self.skin_counters_now();
         self.skin_windows = self.skin_windows_now();
+        // BUG-137 Teil 2: Fenster abgedockter Formulare gehören zum bisherigen Skin
+        self.undock_wins.clear();
         self.fold_docks = new.fold_docks;
         self.folds.clear();
         self.form = new.form;

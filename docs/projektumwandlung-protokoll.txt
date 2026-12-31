@@ -6679,3 +6679,15 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             einmal beim Laden), diag_golden.rs layout_golden (Golden-Datei: Zähler dmLayout und
             dmAlt im Muster); neu: skinforms.rs layout_switch_by_script, diag_golden.rs
             layout_with_counter_position.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N18 (t143-n18 ab 8d69cd0, Antwort 570), BUG-137 Teil 2.
+            undockwin.rs: eigene Fenster für per Skript abgedockte Formulare (Schlüssel ab 200;
+            Spezifikation, Bild, Maus, Schließen = ausblenden, Verschieben, Griffzonen, Menü
+            bei RegisterInMenu, `<Formular>.Visible`); Größe Form::undocked_window_size (Dock-
+            Bereich + ContentExtends aus dem letzten fertigen Layout, mindestens Mindestgröße);
+            Lage mittig über dem Hauptfenster (skin_window_first_pos), gemerkt je Skin
+            (SkinWindow.size neu, serde-kompatibel). jam-theme layout gibt die Fenstergröße
+            aus. Keine Rückfragen, keine neuen Systempakete.
+            Angepasste Tests: keine (Muster acs5_layout_switch erweitert: ContentExtends,
+            Rahmen, MLTable; layout_switch_by_script unverändert); neu: skinforms.rs
+            classic_library_gets_own_window, diag_golden.rs layout_lists_undocked_window_size.

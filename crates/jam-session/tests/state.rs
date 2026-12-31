@@ -337,6 +337,7 @@ fn window_layout_roundtrip() {
             [(
                 "opt".to_owned(),
                 jam_session::state::SkinWindow {
+                    size: None,
                     open: true,
                     pos: Some((120, 80)),
                 },
