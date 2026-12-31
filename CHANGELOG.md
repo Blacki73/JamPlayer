@@ -9,6 +9,10 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Skalierung mit eingefärbten Bildern (BUG-141):** Bei 110 %, 125 %, 130 % usw. bleiben in
+  M5 „Skin Settings“ die Schalter unter „Layout“, „Theme“ und „Playback buttons“ sichtbar;
+  gleich große, verschieden eingefärbte Bilder vertauschen nicht mehr ihren Inhalt.
+  Eingefärbte Bilder nutzen bei Skalierung die passende hochauflösende Variante.
 - **Skriptmeldungen (BUG-139):** Skins, die Elemente ansprechen, die es nicht gibt (Charm,
   M5), erzeugen keine Fehlermeldung mehr; das Skript läuft weiter wie im Original.
 

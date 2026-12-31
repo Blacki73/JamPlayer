@@ -13,15 +13,25 @@ use std::sync::{Arc, Mutex};
 use crate::draw::{fit, fit_src};
 use crate::{FillMode, ImageView, Rect, Surface, TileAreas};
 
-/// Schlüssel des Zwischenspeichers: Daten (Adresse, Länge), Ausschnitt, Zielgröße.
-type Key = (usize, usize, Rect, u32, u32);
+/// Schlüssel des Zwischenspeichers: Daten (Adresse, Länge), Bildbreite, Ausschnitt,
+/// Zielgröße. Die Adresse allein reicht nicht (BUG-141): kurzlebige Bilder (eingefärbte
+/// Kopien, Zwischenbilder) geben ihren Speicher frei, und das nächste gleich große Bild
+/// bekommt oft dieselbe Adresse. Deshalb hält jeder Eintrag die Quellpixel des Ausschnitts
+/// und gilt nur, wenn sie mit dem gezeichneten Bild übereinstimmen.
+type Key = (usize, usize, u32, Rect, u32, u32);
+
+/// Eintrag: Quellpixel des Ausschnitts (zeilenweise, dicht), umgerechnetes Ergebnis.
+struct Entry {
+    source: Arc<Vec<u8>>,
+    out: Arc<Vec<u8>>,
+}
 
 /// Höchstens so viele Bytes umgerechneter Bilder werden vorgehalten (dann wird geleert).
 const CACHE_BYTES: usize = 96 << 20;
 
 #[derive(Default)]
 struct Cache {
-    map: HashMap<Key, Arc<Vec<u8>>>,
+    map: HashMap<Key, Entry>,
     bytes: usize,
 }
 
@@ -41,12 +51,20 @@ pub(crate) fn resampled(img: &ImageView<'_>, src: Rect, w: u32, h: u32) -> Optio
     if src.is_empty() || w == 0 || h == 0 {
         return None;
     }
-    let key = (img.data_ptr(), img.data_len(), src, w, h);
-    if let Some(v) = CACHE
-        .lock()
-        .ok()
-        .and_then(|c| c.as_ref().and_then(|c| c.map.get(&key).cloned()))
-    {
+    let key = (img.data_ptr(), img.data_len(), img.width(), src, w, h);
+    let same = |part: &[u8]| {
+        let n = src.w as usize * 4;
+        (src.y..src.bottom()).enumerate().all(|(k, y)| {
+            let i = img.offset(src.x, y);
+            img.raw()[i..i + n] == part[k * n..(k + 1) * n]
+        })
+    };
+    if let Some(v) = CACHE.lock().ok().and_then(|c| {
+        c.as_ref()
+            .and_then(|c| c.map.get(&key))
+            .filter(|e| same(&e.source))
+            .map(|e| e.out.clone())
+    }) {
         return Some(v);
     }
     let mut part = Vec::with_capacity(src.w as usize * src.h as usize * 4);
@@ -54,21 +72,39 @@ pub(crate) fn resampled(img: &ImageView<'_>, src: Rect, w: u32, h: u32) -> Optio
         let i = img.offset(src.x, y);
         part.extend_from_slice(&img.raw()[i..i + src.w as usize * 4]);
     }
+    let source = Arc::new(part);
     let out = if (src.w as u32, src.h as u32) == (w, h) {
-        part
+        source.clone()
     } else {
-        let s = Surface::from_data(src.w as u32, src.h as u32, part)?;
-        crate::resample(&s, w, h)?.data().to_vec()
+        let s = Surface::from_data(src.w as u32, src.h as u32, source.to_vec())?;
+        Arc::new(crate::resample(&s, w, h)?.data().to_vec())
     };
-    let out = Arc::new(out);
     if let Ok(mut c) = CACHE.lock() {
         let c = c.get_or_insert_with(Cache::default);
-        if c.bytes + out.len() > CACHE_BYTES {
+        let size = if Arc::ptr_eq(&source, &out) {
+            out.len()
+        } else {
+            source.len() + out.len()
+        };
+        if c.bytes + size > CACHE_BYTES {
             c.map.clear();
             c.bytes = 0;
         }
-        c.bytes += out.len();
-        c.map.insert(key, out.clone());
+        c.bytes += size;
+        if let Some(old) = c.map.insert(
+            key,
+            Entry {
+                source,
+                out: out.clone(),
+            },
+        ) {
+            let freed = if Arc::ptr_eq(&old.source, &old.out) {
+                old.out.len()
+            } else {
+                old.source.len() + old.out.len()
+            };
+            c.bytes = c.bytes.saturating_sub(freed);
+        }
     }
     Some(out)
 }
@@ -412,6 +448,35 @@ mod tests {
         );
         let want = crate::resample(&Surface::from_data(8, 8, data.clone()).unwrap(), 6, 6).unwrap();
         assert_eq!(s.data(), want.data(), "150 %: 0,75");
+    }
+
+    /// BUG-141: Zwei verschiedene Bilder gleicher Größe nacheinander im selben Speicher
+    /// (wie kurzlebige eingefärbte Kopien) – jedes wird mit seinen eigenen Pixeln gezeichnet,
+    /// nicht mit dem Ergebnis des vorigen aus dem Zwischenspeicher.
+    #[test]
+    fn reused_buffer_is_not_served_from_cache() {
+        let mut buf = img(4, 4, |_, _| [0, 0, 200, 255]);
+        let draw = |buf: &[u8]| {
+            let v = ImageView::new(4, 4, buf).unwrap();
+            let mut s = Surface::new_scaled(4, 4, 130).unwrap();
+            s.draw_image_at(
+                &v,
+                v.bounds(),
+                1.0,
+                Rect::new(0, 0, 4, 4),
+                FillMode::Stretch,
+                &s.bounds(),
+            );
+            s.device_pixel(2, 2)
+        };
+        assert_eq!(draw(&buf), Some([0, 0, 200, 255]));
+        // gleiche Adresse, gleiche Länge, anderer Inhalt
+        for px in buf.as_chunks_mut::<4>().0 {
+            px.copy_from_slice(&[0, 150, 0, 255]);
+        }
+        assert_eq!(draw(&buf), Some([0, 150, 0, 255]), "neuer Inhalt");
+        // unverändert: wieder aus dem Zwischenspeicher, gleiches Ergebnis
+        assert_eq!(draw(&buf), Some([0, 150, 0, 255]));
     }
 
     /// Ohne Faktor und mit Dichte 1 unverändert wie bisher.

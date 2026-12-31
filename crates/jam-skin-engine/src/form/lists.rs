@@ -7,7 +7,7 @@ use jam_render::{Pargb, Rect, Surface};
 use jam_skin_format::image::SkinImage;
 use jam_skin_format::xml::Element;
 
-use super::{draw_skin_image, tabs::ellipsize, Form};
+use super::{tabs::ellipsize, Form};
 
 mod playlist;
 mod playlist_input;
@@ -1392,13 +1392,7 @@ impl Form {
                 Op::Image(t, frame, r, oc) => {
                     if let Some(img) = self.image_named(&t.image) {
                         let c = oc.intersect(&er).intersect(clip);
-                        match self.tint_color(&t) {
-                            Some((mode, color)) => {
-                                let tinted = super::tint_image(img, mode, color);
-                                draw_skin_image(s, &tinted, frame, r, &c);
-                            }
-                            None => draw_skin_image(s, img, frame, r, &c),
-                        }
+                        super::draw_skin_image_tinted(s, img, self.tint_color(&t), frame, r, &c);
                     }
                 }
                 Op::Text(_, l, oc) => {
