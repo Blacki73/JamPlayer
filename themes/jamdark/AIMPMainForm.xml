@@ -172,6 +172,21 @@
                 </property>
               </properties>
             </control>
+            <control class="TextDisplay" name="mfRecording">
+              <properties>
+                <property name="PlaceInfo" anchors="1,1,0,0" margins="13,42,0,0" Size="80,14"/>
+                <property name="Font">
+                  <property name="Name" value="Noto Sans"/>
+                  <property name="Height" value="-11"/>
+                  <property name="ColorID" value="Skin.Color.Rec"/>
+                </property>
+                <property name="Template" value="recording"/>
+                <property name="Bindings">
+                  <link Source="acPlayerRadioCapture" SourcePin="State" TargetPin="Visibility"/>
+                  <link Source="RecBlink" SourcePin="Position" TargetPin="Visibility" Expression="Value = 0"/>
+                </property>
+              </properties>
+            </control>
             <control class="Button" name="mfMute">
               <properties>
                 <property name="PlaceInfo" anchors="0,1,1,0" margins="0,32,112,0" Size="24,24"/>

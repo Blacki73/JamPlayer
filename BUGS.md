@@ -1524,3 +1524,26 @@ Bei hoher Last (Load 11–13) scheiterte `wayland_settings_folder_field_keeps_di
 - **BUG-135 – Link-Text (Charm „old skin“) wirkt beim Projektinhaber nicht:** Handler `ThemeBackToOldSkinHelper` ruft `ApplySkin('Bliss 4K')`. Prüfen: Klick erreicht den Handler? `ApplySkin` mit Skinnamen (Suche in den Skin-Ordnern, mit/ohne Endung, Leerzeichen im Namen); ist der Skin nicht installiert, Hinweis statt nichts.
 - **BUG-136 – Fehlende Bildlaufleisten:** Podcast-Dialog (Ergebnisliste und Liste der abonnierten Kanäle), Dialog „Podcast suchen und abonnieren“ (Ergebnisliste), Radio-Browser (Ergebnisliste). Listen mit mehr Einträgen als Platz brauchen eine senkrechte Bildlaufleiste wie die übrigen eigenen Listen (Mausrad, Ziehen, Klick in die Bahn).
 - **W-8 – JAM Dark: blinkendes „recording“ bei laufender Aufnahme.** Spec: theme-jamdark.md v0.7.
+
+## BUG-134 – M5: Rechtsklick aufs Cover ohne Cover – behoben (t143-n16)
+
+**Status:** behoben in 0.14.3 (t143-n16).
+**Ursache:** Der Rechtsklick wertete `VisualizationFrame.Visible` → `ContextMenu` nur am getroffenen Element aus. An `ROUNDED`/`CIRCLE` liegt ein sichtbares Kind darüber (ohne eigene Aktion), das den Klick bekam; die Bindung des Panels wurde nicht gefunden.
+**Lösung:** Fehlt die Bindung am getroffenen Element, gilt die des nächsten Elternteils (nicht, wenn das getroffene Element ein Knopf mit eigenem Menü ist).
+**Tests:** `cover_b134.rs` `right_click_on_panel_without_cover_toggles_visualization` (neu: Muster ohne Cover, Klick aufs Kind, aufs Panel und auf `CIRCLE`; ohne die Änderung nichts beim Kind).
+
+## BUG-135 – Verweis „old skin“ (Charm) – behoben (t143-n16)
+
+**Status:** behoben in 0.14.3 (t143-n16).
+**Ursache:** Der Klick erreichte den Handler `ThemeBackToOldSkinHelper`, aber `ApplySkin` war nicht umgesetzt (nur Protokoll „nicht ausgeführt“).
+**Lösung:** `ApplySkin(Name)` geht über `ActionHandler::apply_skin` an den Player; nach dem Skript sucht er den Skin in allen Skin-Ordnern (`start::find_skin_by_name`: ohne Groß-/Kleinschreibung, genauer Dateiname, Name ohne Endung, zuletzt ohne Leerzeichen/`_`/`-`; `''` = Standard-Skin) [Vorschlag] und wechselt; ist er nicht installiert, erscheint der Hinweis „Skin nicht installiert“, der Skin bleibt.
+**Tests:** `skinforms.rs` `old_skin_link_applies_skin_by_name` (neu: echte Kette Klick → Handler → `ApplySkin('bliss 4k')` → Wechsel auf „Bliss 4K.acs5“; ohne installierten Skin Hinweis), `find_skin_by_name_rules` (neu).
+
+## BUG-136 – Fehlende Bildlaufleisten – behoben (t143-n16)
+
+**Status:** behoben in 0.14.3 (t143-n16).
+**Lösung:** Gemeinsame Bildlaufleiste der eigenen Listen `jam_ui::listbar` (wie die Kürzelliste der Einstellungen: Mausrad 3 Zeilen, Schieber ziehen, Klick in die Bahn seitenweise; nur bei Überlauf, Zeilen werden schmaler). Eingebaut in: Podcast-Fenster (Abos und Folgen), „Podcast suchen und abonnieren“ (Treffer), Radio-Browser (Ergebnisse); bei der Durchsicht der übrigen eigenen Dialoge zusätzlich die Filterliste der Bibliothek (Text-Filter) und die Aufklapplisten der Einstellungen. Ohne überlaufende Listen: Konverter, Zeitplaner, intelligente Playlist, Namen, Meldungen; Dateiinfo (Liedtext) und Kürzel hatten schon eine Leiste.
+**Tests:** `jam-ui` `listbar::tests` (neu), `rbwin.rs` `result_list_has_scrollbar`, `pcwin.rs` `both_lists_have_scrollbars`, `pcsearch.rs` `hit_list_has_scrollbar`, `filterwin.rs` `filter_list_has_scrollbar` (neu, gemeinsame Prüfung `listbar_check.rs`).
+
+## W-8 – JAM Dark: blinkendes „recording“ – umgesetzt (t143-n16)
+Nach `theme-jamdark.md` v0.7 §5 Nr. 1: `TextDisplay` `mfRecording` (13, 42, 80 × 14 in `mfBottom`, 11 px, Farbe `Rec` `#E04040`), sichtbar über `acPlayerRadioCapture.State` und `RecBlink.Position = 0`; Zeitgeber `RecBlinkTimer` (`LogicalOperatorTimer`, 1000 ms, `Accessibility` = Aufnahme) schaltet den Zähler `RecBlink` (`Module` 2) – nur Skin-Mittel, im ACS5-Export gleich. Generator `themes/jamdark/gen/layouts.py`, Quellen neu erzeugt. **Tests:** `winvis.rs` `jamdark_recording_indicator_blinks` (neu: `.jamps` und ACS5-Export; Lage, Blinken 1 s, ohne Aufnahme verborgen).

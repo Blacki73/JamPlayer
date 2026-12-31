@@ -150,6 +150,13 @@ pub fn default_slider_position(source: &str, pin: &str) -> Option<f64> {
 pub trait ActionHandler: Debug + Send + Sync {
     /// Aktion `name` ausführen.
     fn execute(&self, name: &str) -> bool;
+
+    /// BUG-135: Skript `ApplySkin(Name)` – den installierten Skin `name` anwenden (Suche und
+    /// Wechsel macht der Player, nachdem das Skript fertig ist); `''` = Standard-Skin.
+    /// `false` = nicht angenommen (ohne Player).
+    fn apply_skin(&self, _name: &str) -> bool {
+        false
+    }
     /// Klick auf ein Element, dessen `Action` an den Pin `pin` eines Objekts eines anderen
     /// Formulars bzw. eines Formulars `source` gebunden ist (H5c, Antwort 451 Nr. 1): neuer
     /// Wert `value` (Ergebnis des Ausdrucks bzw. umgeschaltet). Liefert, ob es übernommen

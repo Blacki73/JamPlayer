@@ -708,6 +708,8 @@ pub enum Command {
     /// Pin eines Elements in einem anderen Fenster schreiben (Quelle, Pin, Wert; H5c,
     /// Antwort 451 Nr. 1).
     SetPin(String, String, jam_skin_engine::ExprValue),
+    /// BUG-135: Skript `ApplySkin(Name)` – installierten Skin suchen und wechseln.
+    ApplySkin(String),
 }
 
 /// Ergebnis `b` in `a` übernehmen (F6a: Menübefehle aus Aktionen).
@@ -898,6 +900,11 @@ impl ActionHandler for Handler {
                 false
             }
         }
+    }
+
+    fn apply_skin(&self, name: &str) -> bool {
+        self.0.push(Command::ApplySkin(name.to_owned()));
+        true
     }
 
     fn open_url(&self, url: &str) -> bool {
@@ -1496,6 +1503,33 @@ impl FormWindow {
         self.extra_skin_dirs = dirs;
     }
 
+    /// BUG-135: `ApplySkin(Name)` aus einem Skript: Skin in allen Skin-Ordnern suchen
+    /// ([`crate::start::find_skin_by_name`]) und wechseln; nicht installiert → Hinweis. Liefert,
+    /// ob gewechselt wurde.
+    fn apply_skin_named(&mut self, name: &str, r: &mut Reaction) -> bool {
+        match crate::start::find_skin_by_name(&self.skin_list(), name) {
+            Some(p) if self.skin_path.as_deref() == Some(p.as_path()) => false,
+            Some(p) => {
+                let rr = self.switch_skin(&p);
+                merge_reaction(r, rr);
+                true
+            }
+            None => {
+                let shown = if name.trim().is_empty() {
+                    crate::start::DEFAULT_SKIN_FILE
+                } else {
+                    name.trim()
+                };
+                self.notice(
+                    crate::i18n::tr("msg.skin_not_installed"),
+                    &crate::i18n::trf("msg.skin_not_installed.text", &[("skin", shown)]),
+                );
+                r.redraw = true;
+                false
+            }
+        }
+    }
+
     /// Skins aller Skin-Ordner (Menü „Skins“, Einstellungen).
     pub fn skin_list(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = self.skins_dir.iter().cloned().collect();
@@ -1893,6 +1927,12 @@ impl FormWindow {
                 }
                 Command::SetPin(source, pin, value) => {
                     r.redraw |= self.write_pin_anywhere(&source, &pin, &value);
+                }
+                Command::ApplySkin(name) => {
+                    // BUG-135: übrige Aufträge gehören zum bisherigen Skin
+                    if self.apply_skin_named(&name, r) {
+                        break;
+                    }
                 }
                 // intelligente Playlist (W5): Entf blendet aus, Verschieben geht nicht
                 Command::RemoveEntries(ks) if self.shown_smart().is_some() => {
@@ -2723,7 +2763,8 @@ impl Live {
             | Command::SelectTab(_)
             | Command::MoveTab(..)
             | Command::DropOnTab(..)
-            | Command::SetPin(..) => {}
+            | Command::SetPin(..)
+            | Command::ApplySkin(_) => {}
             Command::RemoveEntries(ks) | Command::MoveEntries(ks, _) => {
                 let Some(id) = shown_playlist(s) else {
                     return;

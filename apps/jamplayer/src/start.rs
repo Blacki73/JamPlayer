@@ -185,6 +185,62 @@ pub fn resolve_skin_arg(arg: &Path, dirs: &[PathBuf]) -> Result<PathBuf, String>
     })
 }
 
+/// BUG-135: Skin für `ApplySkin(Name)` aus `list` (alle Skin-Ordner, Vorrang wie dort): `''` =
+/// Standard-Skin [`DEFAULT_SKIN_FILE`]; sonst ohne Rücksicht auf Groß-/Kleinschreibung der
+/// genaue Dateiname, dann der Name ohne Endung (Endungen nach [`SKIN_EXTENSIONS`]), zuletzt
+/// ohne Leerzeichen, `_` und `-` („Bliss 4K“ = `Bliss_4K.acs5`) [Vorschlag, UNBESTÄTIGT].
+pub fn find_skin_by_name(list: &[PathBuf], name: &str) -> Option<PathBuf> {
+    let want = name.trim();
+    if want.is_empty() {
+        return list
+            .iter()
+            .find(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(DEFAULT_SKIN_FILE))
+            })
+            .cloned();
+    }
+    let want = want.to_lowercase();
+    let file = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    let stem = |p: &Path| p.file_stem().map(|n| n.to_string_lossy().to_lowercase());
+    if let Some(p) = list
+        .iter()
+        .find(|p| file(p).as_deref() == Some(want.as_str()))
+    {
+        return Some(p.clone());
+    }
+    // Endung im Namen weglassen, wenn es eine Skin-Endung ist
+    let want_stem = SKIN_EXTENSIONS
+        .iter()
+        .find_map(|e| want.strip_suffix(&format!(".{e}")))
+        .unwrap_or(&want)
+        .to_owned();
+    let ext_rank = |p: &Path| {
+        let e = p
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase());
+        SKIN_EXTENSIONS
+            .iter()
+            .position(|x| Some(*x) == e.as_deref())
+            .unwrap_or(SKIN_EXTENSIONS.len())
+    };
+    let pick = |eq: &dyn Fn(&str) -> bool| {
+        list.iter()
+            .filter(|p| stem(p).is_some_and(|s| eq(&s)))
+            .min_by_key(|p| ext_rank(p))
+            .cloned()
+    };
+    let squash = |s: &str| -> String {
+        s.chars()
+            .filter(|c| !c.is_whitespace() && *c != '_' && *c != '-')
+            .collect()
+    };
+    pick(&|s: &str| s == want_stem).or_else(|| {
+        let w = squash(&want_stem);
+        pick(&|s: &str| squash(s) == w)
+    })
+}
+
 /// Skinwahl: `--skin` (Pfad oder Name in den Skin-Ordnern, [`resolve_skin_arg`]) > zuletzt
 /// benutzter Skin (falls vorhanden) > J3: Standard-Skin [`DEFAULT_SKIN_FILE`] > erster Skin der
 /// Skin-Ordner.

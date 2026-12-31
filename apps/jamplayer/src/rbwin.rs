@@ -131,6 +131,8 @@ pub struct RbPane {
     pub favorites: Vec<RadioFavorite>,
     pub selected: [Option<usize>; 4],
     pub scroll: [usize; 4],
+    /// BUG-136: Bildlaufleiste der Ergebnisliste
+    pub bar: jam_ui::listbar::ListBar,
     /// Anfrage läuft (je Reiter)
     pub loading: [bool; 4],
     /// letzte Meldung (Fehler oder Hinweis)
@@ -160,6 +162,7 @@ impl RbPane {
             favorites,
             selected: [None; 4],
             scroll: [0; 4],
+            bar: jam_ui::listbar::ListBar::default(),
             loading: [false; 4],
             note: None,
             report_clicks,
@@ -536,6 +539,18 @@ impl RbPane {
     }
 
     fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        // BUG-136: Bildlaufleiste der Liste (Mausrad, Ziehen, Klick in die Bahn)
+        let i = self.tab.index();
+        let (l, rows, n) = (self.list_rect(size), self.visible_rows(size), self.count());
+        let was = self.bar.dragging();
+        if let Some(first) = self.bar.pointer(&ev, l, self.scroll[i], rows, n) {
+            if first != self.scroll[i] || was != self.bar.dragging() {
+                self.scroll[i] = first;
+                self.generation += 1;
+                return Action::Redraw;
+            }
+            return Action::None;
+        }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -743,9 +758,10 @@ impl RbPane {
         let items = self.items();
         let first = self.scroll[i];
         let rows = self.visible_rows(size);
+        let rw = jam_ui::listbar::rows_width(l, rows, items.len());
         for (v, st) in items.iter().enumerate().skip(first).take(rows) {
             let y = l.y + (v - first) as i32 * ROW_H;
-            let row = Rect::new(l.x + 1, y + 1, l.w - 2, ROW_H - 1);
+            let row = Rect::new(l.x + 1, y + 1, rw - 2, ROW_H - 1);
             let sel = self.selected[i] == Some(v);
             if sel {
                 s.fill_rect(row, Pargb::from_argb(c.select), &l);
@@ -779,6 +795,7 @@ impl RbPane {
                 Rect::new(tx, y + 22, tw, 18),
             );
         }
+        self.bar.draw(s, c, l, first, rows, items.len());
         if items.is_empty() && !self.loading[i] {
             let msg = match self.tab {
                 Tab::Favorites => tr("rb.no_favorites"),
@@ -1096,5 +1113,22 @@ mod tests {
         assert_eq!(p.status_text().0, trf("rb.count", &[("n", "1")]));
         assert!(RbPane::details(&st(1)).starts_with("DE · MP3"));
         assert!(p.render(RB_SIZE).is_some());
+    }
+
+    /// BUG-136: Ergebnisliste des Radio-Browsers mit Bildlaufleiste (Mausrad, Bahn, Ziehen);
+    /// ein Klick auf die Leiste wählt keinen Sender.
+    #[test]
+    fn result_list_has_scrollbar() {
+        let mut p = pane();
+        let size = RB_SIZE;
+        p.set_stations(Tab::Search, false, Ok((0..40).map(st).collect()));
+        let (l, rows) = (p.list_rect(size), p.visible_rows(size));
+        crate::listbar_check::exercise(l, rows, 40, &mut |e| {
+            if let Some(e) = e {
+                p.pointer(e, size);
+            }
+            p.scroll[0]
+        });
+        assert_eq!(p.selected[0], None, "Leiste wählt keinen Sender");
     }
 }

@@ -599,6 +599,9 @@ Formulare, `Color.ID`); `layout --playing` mit Bindungen und Providern (Auftrag 
 t143-n14).
 BUG-129 Rest 2 (Elementnamen ab dem Laden in jedem Formular), BUG-133 `Waveform.Offsets`
 geprüft, Umwandlung schreibt `ifam` wie die Referenz (Antwort 569) (Auftrag 0.14.3/N15, t143-n15).
+BUG-134 (Kontextmenü-Umschalter an den Eltern), BUG-135 (`ApplySkin` über den Namen), BUG-136
+(gemeinsame Bildlaufleiste `jam_ui::listbar` in fünf Listen), W-8 (JAM Dark „recording“) (Auftrag
+0.14.3/N16, t143-n16).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

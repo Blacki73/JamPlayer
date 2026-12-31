@@ -92,6 +92,9 @@ pub struct PcPane {
     pub selected_ep: Option<String>,
     pub scroll_sub: usize,
     pub scroll_ep: usize,
+    /// BUG-136: Bildlaufleisten der Abos und der Folgen
+    pub bar_sub: jam_ui::listbar::ListBar,
+    pub bar_ep: jam_ui::listbar::ListBar,
     /// laufende Downloads: (Abo, Folge) → (geladen, gesamt)
     pub downloads: HashMap<(String, String), (u64, Option<u64>)>,
     /// Abos, die gerade abgerufen werden
@@ -118,6 +121,8 @@ impl PcPane {
             selected_ep: None,
             scroll_sub: 0,
             scroll_ep: 0,
+            bar_sub: jam_ui::listbar::ListBar::default(),
+            bar_ep: jam_ui::listbar::ListBar::default(),
             downloads: HashMap::new(),
             refreshing: 0,
             note: None,
@@ -418,6 +423,38 @@ impl PcPane {
     }
 
     fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        // BUG-136: Bildlaufleisten (Mausrad, Ziehen, Klick in die Bahn); beim Ziehen nur die
+        // gezogene
+        let (sr, sn) = (Self::sub_rows(size), self.subs.len());
+        let (er, en) = (Self::ep_rows(size), self.ep_count());
+        let sub_first = (!self.bar_ep.dragging())
+            .then(|| {
+                let was = self.bar_sub.dragging();
+                self.bar_sub
+                    .pointer(&ev, Self::sub_rect(size), self.scroll_sub, sr, sn)
+                    .map(|f| (f, was != self.bar_sub.dragging()))
+            })
+            .flatten();
+        if let Some((f, look)) = sub_first {
+            if f != self.scroll_sub || look {
+                self.scroll_sub = f;
+                self.generation += 1;
+                return Action::Redraw;
+            }
+            return Action::None;
+        }
+        let was = self.bar_ep.dragging();
+        if let Some(f) = self
+            .bar_ep
+            .pointer(&ev, Self::ep_rect(size), self.scroll_ep, er, en)
+        {
+            if f != self.scroll_ep || was != self.bar_ep.dragging() {
+                self.scroll_ep = f;
+                self.generation += 1;
+                return Action::Redraw;
+            }
+            return Action::None;
+        }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit(x, y, size) {
                 Some(t) => self.activate(t),
@@ -564,6 +601,9 @@ impl PcPane {
         let l = Self::sub_rect(size);
         field_box(s, l, c.field, c.border);
         let rows = Self::sub_rows(size);
+        self.bar_sub
+            .draw(s, c, l, self.scroll_sub, rows, self.subs.len());
+        let rw = jam_ui::listbar::rows_width(l, rows, self.subs.len());
         for (v, sub) in self
             .subs
             .iter()
@@ -572,7 +612,7 @@ impl PcPane {
             .take(rows)
         {
             let y = l.y + (v - self.scroll_sub) as i32 * SUB_ROW;
-            let row = Rect::new(l.x + 1, y + 1, l.w - 2, SUB_ROW - 1);
+            let row = Rect::new(l.x + 1, y + 1, rw - 2, SUB_ROW - 1);
             let sel = self.selected_sub.as_deref() == Some(sub.url.as_str());
             if sel {
                 s.fill_rect(row, Pargb::from_argb(c.select), &l);
@@ -634,6 +674,9 @@ impl PcPane {
             return;
         };
         let rows = Self::ep_rows(size);
+        self.bar_ep
+            .draw(s, c, l, self.scroll_ep, rows, sub.episodes.len());
+        let rw = jam_ui::listbar::rows_width(l, rows, sub.episodes.len());
         for (v, e) in sub
             .episodes
             .iter()
@@ -642,7 +685,7 @@ impl PcPane {
             .take(rows)
         {
             let y = l.y + (v - self.scroll_ep) as i32 * EP_ROW;
-            let row = Rect::new(l.x + 1, y + 1, l.w - 2, EP_ROW - 1);
+            let row = Rect::new(l.x + 1, y + 1, rw - 2, EP_ROW - 1);
             let sel = self.selected_ep.as_deref() == Some(e.guid.as_str());
             if sel {
                 s.fill_rect(row, Pargb::from_argb(c.select), &l);
@@ -920,5 +963,37 @@ mod tests {
             empty.status_text().0,
             trf("pc.count", &[("subs", "0"), ("new", "0")])
         );
+    }
+
+    /// BUG-136: Abos und Folgen mit Bildlaufleiste (Mausrad, Bahn, Ziehen).
+    #[test]
+    fn both_lists_have_scrollbars() {
+        let size = PC_SIZE;
+        let subs: Vec<_> = (0..30).map(|k| sub(&format!("s{k}"), 40)).collect();
+        let mut p = PcPane::open(MenuLook::fallback(Default::default()), subs);
+        let selected = p.selected_ep.clone();
+        crate::listbar_check::exercise(
+            PcPane::sub_rect(size),
+            PcPane::sub_rows(size),
+            30,
+            &mut |e| {
+                if let Some(e) = e {
+                    p.pointer(e, size);
+                }
+                p.scroll_sub
+            },
+        );
+        crate::listbar_check::exercise(
+            PcPane::ep_rect(size),
+            PcPane::ep_rows(size),
+            p.ep_count(),
+            &mut |e| {
+                if let Some(e) = e {
+                    p.pointer(e, size);
+                }
+                p.scroll_ep
+            },
+        );
+        assert_eq!(p.selected_ep, selected, "Leiste wählt keine Folge");
     }
 }

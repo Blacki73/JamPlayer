@@ -96,6 +96,8 @@ pub struct SearchPane {
     pub hits: Vec<SearchHit>,
     pub selected: Option<usize>,
     pub scroll: usize,
+    /// BUG-136: Bildlaufleiste der Ergebnisliste
+    pub bar: jam_ui::listbar::ListBar,
     /// Suche läuft
     pub busy: bool,
     pub note: Option<(String, bool)>,
@@ -122,6 +124,7 @@ impl SearchPane {
             hits: Vec::new(),
             selected: None,
             scroll: 0,
+            bar: jam_ui::listbar::ListBar::default(),
             busy: false,
             note: None,
             source: source.to_owned(),
@@ -337,6 +340,22 @@ impl SearchPane {
     }
 
     fn pointer_inner(&mut self, ev: PointerEvent, size: (u32, u32)) -> Action {
+        // BUG-136: Bildlaufleiste der Ergebnisliste (Mausrad, Ziehen, Klick in die Bahn)
+        let was = self.bar.dragging();
+        if let Some(f) = self.bar.pointer(
+            &ev,
+            Self::list_rect(size),
+            self.scroll,
+            Self::rows(size),
+            self.hits.len(),
+        ) {
+            if f != self.scroll || was != self.bar.dragging() {
+                self.scroll = f;
+                self.generation += 1;
+                return Action::Redraw;
+            }
+            return Action::None;
+        }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => match self.hit_test(x, y, size) {
                 Some(t) => self.activate(t),
@@ -350,16 +369,6 @@ impl SearchPane {
                 }
                 _ => Action::None,
             },
-            PointerEvent::Wheel(x, y, d) if Self::list_rect(size).contains(x, y) => {
-                let max = self.hits.len().saturating_sub(Self::rows(size));
-                self.scroll = if d > 0.0 {
-                    self.scroll.saturating_sub(2)
-                } else {
-                    (self.scroll + 2).min(max)
-                };
-                self.generation += 1;
-                Action::Redraw
-            }
             _ => Action::None,
         }
     }
@@ -462,6 +471,9 @@ impl SearchPane {
         let look = &self.look;
         let l = Self::list_rect(size);
         field_box(s, l, c.field, c.border);
+        let rows = Self::rows(size);
+        self.bar.draw(s, c, l, self.scroll, rows, self.hits.len());
+        let rw = jam_ui::listbar::rows_width(l, rows, self.hits.len());
         for (k, h) in self
             .hits
             .iter()
@@ -470,7 +482,7 @@ impl SearchPane {
             .take(Self::rows(size))
         {
             let y = l.y + (k - self.scroll) as i32 * HIT_ROW;
-            let row = Rect::new(l.x + 1, y + 1, l.w - 2, HIT_ROW - 1);
+            let row = Rect::new(l.x + 1, y + 1, rw - 2, HIT_ROW - 1);
             let sel = self.selected == Some(k);
             if sel {
                 s.fill_rect(row, Pargb::from_argb(c.select), &l);
@@ -703,5 +715,25 @@ mod tests {
         p.set_hits(Err("kaputt".into()));
         assert!(p.hits.is_empty() && p.note.as_ref().unwrap().1);
         assert!(p.render(size).is_some());
+    }
+
+    /// BUG-136: Ergebnisliste „Podcast suchen und abonnieren“ mit Bildlaufleiste.
+    #[test]
+    fn hit_list_has_scrollbar() {
+        let mut p = pane();
+        let size = PCS_SIZE;
+        p.set_hits(Ok((0..30).map(hit).collect()));
+        crate::listbar_check::exercise(
+            SearchPane::list_rect(size),
+            SearchPane::rows(size),
+            30,
+            &mut |e| {
+                if let Some(e) = e {
+                    p.pointer(e, size);
+                }
+                p.scroll
+            },
+        );
+        assert_eq!(p.selected, None, "Leiste wählt keinen Treffer");
     }
 }

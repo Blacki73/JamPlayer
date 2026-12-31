@@ -100,6 +100,13 @@
           <property name="Value" value="${Playing}"/>
         </property>
       </item>
+      <item>
+        <property name="ID" value="Skin.Color.Rec"/>
+        <property name="ResourceClassName" value="TACLResourceColor"/>
+        <property name="Resource">
+          <property name="Value" value="${Rec}"/>
+        </property>
+      </item>
     </resources>
     <menu>
       <property name="Font">
@@ -129,6 +136,22 @@
       <property name="Glyphs" value="MenuImages"/>
     </menu>
   </properties>
+  <providers>
+    <provider name="RecBlink" class="LogicalOperatorCounter">
+      <properties>
+        <property name="Module" value="2"/>
+      </properties>
+    </provider>
+    <provider name="RecBlinkTimer" class="LogicalOperatorTimer">
+      <properties>
+        <property name="Interval" value="1000"/>
+        <property name="Bindings">
+          <link Source="acPlayerRadioCapture" SourcePin="State" TargetPin="Accessibility"/>
+          <link Source="RecBlink" SourcePin="Position" TargetPin="Action"/>
+        </property>
+      </properties>
+    </provider>
+  </providers>
   <forms>
     <form name="AIMPMainForm"/>
     <form name="PlaylistFrame">

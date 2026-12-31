@@ -2254,6 +2254,68 @@ pub fn acs5_skin_forms_more() -> Vec<u8> {
     write_acs5(&s, &[7u8; 16]).unwrap().data
 }
 
+/// BUG-135 (Charm „old skin“): [`skin`] mit einem Verweis `OldSkin` (`TextDisplayEx`,
+/// `[url=]old skin[/url]`, `HitTestByText` False, `OnHyperlinkClick` =
+/// `ThemeBackToOldSkinHelper`) über die ganze Breite oben; der Handler ruft
+/// `ApplySkin(target)` wie Charm `ApplySkin('Bliss 4K')`.
+pub fn acs5_old_skin_link(target: &str) -> Vec<u8> {
+    let mut s = skin();
+    let script = format!(
+        "procedure Execute(Sender, Arguments: TComponent);\nbegin\n  ApplySkin('{target}');\nend;"
+    );
+    s.resources.push(Resource {
+        kind: ResourceKind::Script,
+        name: "sBackToOldSkin".into(),
+        data: jam_skin_format::script::write_fsxml(
+            &jam_skin_format::script::source::compile(&script).unwrap(),
+        )
+        .unwrap(),
+    });
+    for r in &mut s.resources {
+        if r.kind != ResourceKind::Layout {
+            continue;
+        }
+        let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+        let mut root = doc.roots.remove(0);
+        if r.name == "Schema" {
+            let helper = Element::new("provider")
+                .attr("name", "ThemeBackToOldSkinHelper")
+                .attr("class", "ScriptableEventHandler")
+                .child(Element::new("properties").child(prop("Script", "sBackToOldSkin")));
+            match root.children.iter_mut().find(|c| c.name == "providers") {
+                Some(p) => p.children.push(helper),
+                None => root.children.push(Element::new("providers").child(helper)),
+            }
+        } else if r.name == "AIMPMainForm" {
+            let link = Element::new("control")
+                .attr("class", "TextDisplayEx")
+                .attr("name", "OldSkin")
+                .child(
+                    Element::new("properties")
+                        .child(
+                            Element::new("property")
+                                .attr("name", "PlaceInfo")
+                                .attr("anchors", "1,1,1,0")
+                                .attr("margins", "0,0,0,0")
+                                .attr("Size", "100,12"),
+                        )
+                        .child(prop("Template", "Back to the [url=]old skin[/url]."))
+                        .child(prop("HitTestByText", "False"))
+                        .child(prop("OnHyperlinkClick", "ThemeBackToOldSkinHelper"))
+                        .child(prop("ZOrder", "1000")),
+                );
+            match root.children.iter_mut().find(|c| c.name == "controls") {
+                Some(c) => c.children.push(link),
+                None => root.children.push(Element::new("controls").child(link)),
+            }
+        } else {
+            continue;
+        }
+        r.data = write_sxml(&root).unwrap();
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
 /// Verknüpfung `link` an die `Bindings` des Steuerelements `name` anhängen; `true`, wenn es
 /// gefunden wurde.
 fn add_binding(e: &mut Element, name: &str, link: Element) -> bool {

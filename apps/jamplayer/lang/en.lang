@@ -212,6 +212,8 @@ about.cleanroom = Cleanroom implementation: written from our own descriptions of
 
 # Messages
 msg.skin_failed = Skin could not be loaded
+msg.skin_not_installed = Skin not installed
+msg.skin_not_installed.text = The skin "{skin}" is not installed. To install skins: menu "Skins" › "Install skin…".
 msg.skin_unreadable = Skin "{skin}" not readable: {error}
 msg.skin_unloadable = Skin "{skin}" could not be loaded: {error}
 msg.skin_no_main_form = Skin "{skin}": main form could not be loaded: {error}

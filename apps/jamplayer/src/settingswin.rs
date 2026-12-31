@@ -1161,6 +1161,8 @@ pub struct SettingsPane {
     keys_drag: Option<(i32, usize)>,
     /// R6: geöffnete Aufklappliste (Zeile, erste sichtbare Option)
     dropdown: Option<(RowId, usize)>,
+    /// BUG-136: Bildlaufleiste der Aufklappliste
+    dd_bar: jam_ui::listbar::ListBar,
     /// D0c: Hover/gedrückt der Bedienelemente
     ui: Interact,
 }
@@ -1180,6 +1182,7 @@ impl SettingsPane {
             keys_scroll: 0,
             keys_drag: None,
             dropdown: None,
+            dd_bar: jam_ui::listbar::ListBar::default(),
             ui: Interact::default(),
         }
     }
@@ -1233,6 +1236,16 @@ impl SettingsPane {
             return None;
         };
         let max = options.len().saturating_sub(vis);
+        // BUG-136: Bildlaufleiste der Liste (Mausrad, Ziehen, Klick in die Bahn)
+        let was = self.dd_bar.dragging();
+        if let Some(f) = self.dd_bar.pointer(&ev, rect, first, vis, options.len()) {
+            if f != first || was != self.dd_bar.dragging() {
+                self.dropdown = Some((id, f));
+                self.generation += 1;
+                return Some(Action::Redraw);
+            }
+            return Some(Action::None);
+        }
         match ev {
             PointerEvent::Pressed(x, y, PointerButton::Left) => {
                 self.generation += 1;
@@ -1275,9 +1288,11 @@ impl SettingsPane {
         let c = &self.palette;
         let all = s.bounds();
         field_box(s, rect, c.field, c.border);
+        self.dd_bar.draw(s, c, rect, first, vis, options.len());
+        let rw = jam_ui::listbar::rows_width(rect, vis, options.len());
         for (j, text) in options.iter().enumerate().skip(first).take(vis) {
             let y = rect.y + 1 + (j - first) as i32 * DD_ROW;
-            let r = Rect::new(rect.x + 1, y, rect.w - 2, DD_ROW);
+            let r = Rect::new(rect.x + 1, y, rw - 2, DD_ROW);
             let mut st = self.style(j == index);
             // D0c: Eintrag unter der Maus hervorgehoben, gedrückt zum Akzent
             let hs = self.ui.state(r, true);
