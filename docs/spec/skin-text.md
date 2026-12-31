@@ -507,3 +507,20 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
 - `BlendingModeOpacity` (0–255, Vorgabe 255) an Elementen (TextDisplay, Panel, Button …):
   Deckkraft des ganzen Elements = Wert/255 (M5: 10 bei großen Hintergrundsymbolen). Mit
   `BlendingMode` ≠ `bmNormal` [UNBESTÄTIGT]: wie `bmNormal` mit dieser Deckkraft.
+
+## Nachtrag v0.26 (2026-12-31): Ersatz für Segoe UI = Selawik (Entscheidung Projektinhaber/Spec-Team)
+- Für die Familien `Segoe UI`, `Segoe UI Light`, `Segoe UI Semilight`, `Segoe UI Semibold`,
+  `Segoe UI Bold` (und `Segoe UI` mit Stil fett) gilt als Ersatz **Selawik** (Microsoft, SIL OFL
+  1.1, als metrisch passender Ersatz für Segoe UI gebaut). Gewichte: Light → `selawkl`,
+  Semilight → `selawksl`, Regular → `selawk`, Semibold → `selawksb`, Bold/`fsBold` → `selawkb`.
+  Dateien liegen in `assets/fonts/selawik/` (mit `OFL.txt`); .deb und AppImage bringen sie mit
+  (Lizenztext mitliefern, Hinweis in den Drittanbieter-Angaben).
+- Reihenfolge unverändert: im Skin eingebettete Schrift (z. B. M5 `segoeui`) → installierte
+  Schrift → Ersatztabelle. Ist echtes Segoe UI installiert, wird es verwendet.
+- **Abweichung von der Referenzumgebung (bewusst):** Dort wird Segoe UI durch Liberation Sans
+  ersetzt (Tabelle oben); Liberation Sans läuft breiter, Beschriftungen werden abgeschnitten
+  (M5 „Skin Settings“: „KIN SETTINGS“, „Playback butto…“). Pixelvergleiche mit der Referenz für
+  Segoe-Skins gelten daher nicht mehr pixelgleich; Tests mit Testskins, die Segoe UI nutzen, auf
+  Selawik umstellen. Übrige Familien (`Arial`, `Calibri`, `Verdana` …) bleiben bei Liberation Sans.
+- Selawik deckt nur Latein ab; fehlende Zeichen über die Ersatzschrift je Zeichen (§3 v0.24).
+

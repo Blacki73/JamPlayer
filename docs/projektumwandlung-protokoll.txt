@@ -6511,3 +6511,5 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             skin_window_radio_buttons_x11 (zusätzlich Klick auf den deckenden Rahmen); neu:
             hittest_b118.rs (vier Tests: HitTestMode 2, 1, 0/fehlend, Verzeichniseintrag).
 2026-12-31 Spec-Team: N8 übernommen, mit echtem M5 bestätigt (Radioknöpfe in Skin Settings wirken). Antwort 554. Prüfliste 0.14.3 dritte Runde, Pakete neu gebaut.
+
+2026-12-31 Spec-Team: Prüfliste 0.14.3 (3. Runde): Filter ok. BUG-119 getrennte Schnellsuchen (Referenz beobachtet), BUG-120 Selawik als Ersatz für Segoe UI (OFL, in assets/fonts/selawik). skin-library.md v0.5 §3e, skin-text.md v0.26.

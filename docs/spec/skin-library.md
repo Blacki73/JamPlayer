@@ -4,7 +4,7 @@
 für Schritt W2 der Testversion 0.5 (`docs/PLAN.md`). Die Listen-Elemente selbst (`MLTable`,
 `MLGroupingTree`, `TabControl`, `SearchEdit`) beschreibt `skin-list-controls.md`.
 
-**Stand:** 2026-12-25 · Spec-Team · Version 0.4 (Entwurf; v0.4: §3c Filter als Aufklappfeld am Spaltenkopf, §3d Menüstil; v0.3: §3c Filter je Spaltenart (Wunsch Projektinhaber); v0.2: §3a Spaltenköpfe, §3b eingebettete Bibliothek)
+**Stand:** 2026-12-25 · Spec-Team · Version 0.5 (Entwurf; v0.5: §3e getrennte Schnellsuchen; v0.4: §3c Filter als Aufklappfeld am Spaltenkopf, §3d Menüstil; v0.3: §3c Filter je Spaltenart (Wunsch Projektinhaber); v0.2: §3a Spaltenköpfe, §3b eingebettete Bibliothek)
 
 ## Quellen
 - Skin-Dateien als Daten: Formular `MusicLibraryFrame` von Pandemic (Elemente, Bindungen).
@@ -157,6 +157,23 @@ Teil davon (kein zweites schwebendes Fenster), der Kalender klappt im Feld auf.
 - Bisheriger Satz: Einige Listen von M5/Messa verwenden `Skin.Color.Item.Hovered`
   (Messa hell: ARGB `FFEDA559`) und `Skin.Color.Item.Hovered.Text` (→ `Skin.Color.Item.FocusedText`),
   andere `Skin.Color.None`; es gilt die Regel aus Antwort 545 je Liste.
+
+## 3e. Getrennte Schnellsuchen (v0.5, Skin-Daten M5 und Referenz, 2026-12-31)
+Jedes `SearchEdit` sucht nur in der Liste, an deren Pin `QuickSearch` seine Bindung
+(`TargetPin="Action"`) hängt:
+- `<link Source="MLGroupingTree" SourcePin="QuickSearch" TargetPin="Action"/>` → filtert nur die
+  Einträge des Gruppierungsbaums. Beobachtet: „xyz“ blendet `Z:/ref/own/audio` aus, „(alle
+  anzeigen)“ bleibt; Tabelle und Playlist unverändert.
+- `MLTable.QuickSearch` → filtert nur die Tabelle (Zähler/Statuszeile darunter folgt:
+  „1 / 00:00:01:08 / 11.44 MB“); Baum und Playlist unverändert.
+- `Playlist.QuickSearch` → filtert nur die Playlist; ohne Treffer steht mittig oben „No results
+  matching search query“ (übersetzbar); Statuszeile unverändert.
+- Mehrere Suchfelder an derselben Liste (M5 hat je zwei für Tabelle und Playlist, für
+  verschiedene Layouts) teilen denselben Suchtext [Vorschlag].
+- Der Abbrechen-Knopf (`<Edit>.Cancel` → `Action`) leert nur sein Feld; Esc im Feld ebenso.
+  `<Edit>.Text` als `Visibility` = 1, solange Text drinsteht (M5: ✕ nur bei Text).
+- Suchtext je Feld bleibt in der Sitzung; ein Wechsel der Baumauswahl leert die Tabellensuche
+  nicht [UNBESTÄTIGT].
 
 ## Offene Punkte
 - Beobachtung mit Inhalt (Bibliothek mit den eigenen Testdateien): Baumdarstellung, Zeilen,
