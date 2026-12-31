@@ -1621,17 +1621,24 @@ impl FormWindow {
                 ..Reaction::default()
             };
         }
-        // übrige Ereignisse an das Formular (Knöpfe, Suchfeld, Fenster ziehen)
-        let Some(p) = self.ml_pane() else {
+        // übrige Ereignisse an das Formular (Knöpfe, Suchfeld, Fenster ziehen) – BUG-146: an
+        // das Formular, das die Bibliothek zeigt (auch das per Skript abgedockte im eigenen
+        // Fenster; vorher immer das des Bibliotheksfensters)
+        let undocked = self.ml_undocked_name().is_some();
+        let Some(f) = self.ml_host_mut() else {
             return Reaction::default();
         };
-        let resp = form_pointer(&mut p.form, event);
-        if resp.redraw {
-            p.generation += 1;
-        }
-        let errors = p.form.take_script_errors();
+        let resp = form_pointer(f, event);
+        let errors = f.take_script_errors();
         // `ScrollBar` des Skins an Tabelle bzw. Baum (F6b, BUG-040)
-        let scrolled = p.form.take_library_scroll();
+        let scrolled = f.take_library_scroll();
+        if resp.redraw {
+            if undocked {
+                self.undock_touch();
+            } else if let Some(p) = self.ml_pane() {
+                p.generation += 1;
+            }
+        }
         if let Some((table, row)) = scrolled {
             let v = &mut self.forms.ml.view;
             if table {
@@ -2137,10 +2144,13 @@ impl FormWindow {
     }
 
     /// Formular, das den Zustand der Bibliothekssuchen hält: eingebettet das Hauptformular
-    /// (es gibt ihn an die eingebetteten weiter), sonst das Bibliotheksfenster (BUG-119).
+    /// (es gibt ihn an die eingebetteten weiter), per Skript abgedockt das abgedockte
+    /// Formular (BUG-146), sonst das Bibliotheksfenster (BUG-119).
     fn ml_search_owner_mut(&mut self) -> Option<&mut jam_skin_engine::Form> {
         if self.ml_embedded() {
             Some(&mut self.form)
+        } else if let Some(n) = self.ml_undocked_name() {
+            self.form.undocked_form_mut(&n)
         } else {
             self.forms.library.as_mut().map(|p| &mut p.form)
         }
@@ -2233,6 +2243,8 @@ impl FormWindow {
         if let Some(p) = self.forms.library.as_mut() {
             p.generation += 1;
         }
+        // BUG-146: auch das Fenster der per Skript abgedockten Bibliothek
+        self.undock_touch();
         self.forms.ml.view.scroll = 0;
         self.update();
     }
@@ -4761,6 +4773,119 @@ mod tests {
         win.text_key(Some(Key::Up), None);
         assert_eq!(win.ml().view.tree_selected, Some(0));
         assert_eq!(win.ml().view.focus, focus_before, "Tabelle unberührt");
+    }
+
+    /// BUG-146: Im Fenster der per Skript abgedockten Bibliothek (Classic) wirken auch die
+    /// übrigen Steuerelemente des Formulars, nicht nur Tabelle und Baum: Ziehen am Kopf
+    /// verschiebt, der Rand ändert die Größe, der Menüknopf öffnet sein Menü, Tippen ins
+    /// `SearchEdit` filtert die Tabelle, Schließen blendet das Fenster nur aus.
+    #[test]
+    fn script_undocked_library_controls_work() {
+        use super::super::undockwin::UNDOCK_KEY0;
+        use jam_render::dock::EdgeHit;
+        let tracks = [
+            ("Ann", "Erste", "One"),
+            ("Ann", "Erste", "Two"),
+            ("Ben", "Zweite", "Three"),
+            ("Ben", "Zweite", "Four"),
+            ("Cid", "Dritte", "Five"),
+        ];
+        let mut fx = fixture_skin(
+            "b146",
+            &tracks,
+            &testskin::acs5_layout_switch_lib_controls(),
+            false,
+        );
+        let w = &mut fx.win;
+        w.set_skin(std::path::Path::new("/nirgends/Wechsel.acs5"), None);
+        w.moved((300, 200));
+        w.extra_windows(&ENV);
+        w.render(w.size);
+        w.update();
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        let key = super::super::skinforms::key_of(k);
+        w.render_extra(key, (120, 40));
+        let click = |w: &mut FormWindow, key: u64, (x, y): (i32, i32)| {
+            w.extra_pointer(key, PointerEvent::Moved(x, y));
+            let a = w.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+            let b = w.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+            w.update();
+            (a, b)
+        };
+        click(w, key, (2 * 40 + 20, 20));
+        let r = w.external();
+        w.render(r.resize.unwrap_or(w.size));
+        w.update();
+        let spec = w
+            .extra_windows(&ENV)
+            .into_iter()
+            .find(|s| s.key == UNDOCK_KEY0)
+            .expect("Fenster der Bibliothek");
+        assert_eq!(w.ml_window_key(), Some(UNDOCK_KEY0));
+        let (ww, wh) = spec.size;
+        assert!(w.render_extra(UNDOCK_KEY0, spec.size).is_some());
+        assert!(w.ml().view.content_info().starts_with('5'));
+        // Ziehen am Kopf (freie Fläche): Fenster verschieben
+        let (a, _) = click(w, UNDOCK_KEY0, testskin::LIBC_HEAD_FREE);
+        assert!(a.start_drag, "Ziehen am Kopf verschiebt das Fenster");
+        // Rand: Größe ändern (rechts unten, gleich innerhalb des durchsichtigen Rands)
+        let ins = w.undock_insets(UNDOCK_KEY0);
+        let (ex, ey) = (ww as i32 - ins.right - 1, wh as i32 - ins.bottom - 1);
+        assert!(
+            matches!(
+                w.edge_hit_at(Some(UNDOCK_KEY0), ex, ey),
+                Some(EdgeHit::Resize(_))
+            ),
+            "Rand ändert die Größe ({ins:?})"
+        );
+        // Menüknopf: Menü des Knopfs
+        let (mx, my, mw, mh) = testskin::LIBC_MENU;
+        click(w, UNDOCK_KEY0, (mx + mw / 2, my + mh / 2));
+        assert!(!w.popups(&ENV).is_empty(), "Menüknopf öffnet sein Menü");
+        w.popups_dismissed();
+        w.menu = None;
+        // Suchfeld: Klick gibt den Fokus, Tippen filtert
+        let (sx, sw, sh) = testskin::LIBC_SEARCH;
+        let sy = wh as i32 - 9 - 20 + 2;
+        click(w, UNDOCK_KEY0, (sx + sw / 2, sy + sh / 2));
+        assert_eq!(
+            w.ml_search_focused(),
+            Some(SearchTarget::Table),
+            "Klick ins Suchfeld gibt ihm den Fokus"
+        );
+        assert!(w.extra_wants_keys(UNDOCK_KEY0));
+        let field = |w: &mut FormWindow| {
+            let img = w.render_extra(UNDOCK_KEY0, spec.size).unwrap();
+            let mut v = Vec::new();
+            for y in sy..sy + sh {
+                for x in sx..sx + sw {
+                    v.push(img.pixel(x, y));
+                }
+            }
+            v
+        };
+        let empty = field(w);
+        w.extra_key(UNDOCK_KEY0, None, Some("Ben"));
+        w.update();
+        assert_ne!(field(w), empty, "Text im Suchfeld gezeichnet");
+        assert_eq!(w.ml().search.text, "Ben");
+        assert!(
+            w.ml().view.content_info().starts_with('2'),
+            "gefiltert: {}",
+            w.ml().view.content_info()
+        );
+        let f = w.ml_host().unwrap();
+        assert_eq!(f.quick_search_for(SearchTarget::Table).text, "Ben");
+        // Schließen: nur ausblenden, bleibt abgedockt
+        click(
+            w,
+            UNDOCK_KEY0,
+            (ww as i32 - testskin::LIBC_CLOSE_RIGHT + 8, 9 + 10),
+        );
+        assert_eq!(w.undock_open("Lib"), Some(false), "Schließen blendet aus");
+        assert!(w.form.undocked_form("Lib").is_some(), "bleibt abgedockt");
+        assert!(!w.library_open(), "nicht das eigene Bibliotheksfenster");
     }
 
     /// BUG-137 Nachtrag (b): Die per Skript abgedockte Bibliothek (Classic) zeigt im eigenen

@@ -1772,3 +1772,220 @@ fn wayland_start_opens_only_proper_skin_windows() {
         assert!(!titles.iter().any(|t| t.contains(name)), "{name} offen");
     }
 }
+
+/// BUG-146: Unter Wayland ist das Fenster der per Skript abgedockten Bibliothek (Classic, Muster
+/// aus N18/N19 mit Kopf- und Fußleiste) bedienbar: Tippen ins Suchfeld zeichnet das Fenster neu
+/// (neuer Puffer an seiner Oberfläche), Schließen im Kopf schließt das Fenster
+/// (`xdg_toplevel.destroy`). weston mit X11-Backend in eigenem Xvfb, Maus und Tasten per XTEST
+/// (wie BUG-096). Ohne Xvfb oder weston übersprungen.
+#[test]
+#[ignore = "braucht weston und Xvfb (make test-wayland)"]
+fn wayland_undocked_library_close_and_search() {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{self, ConnectionExt as _};
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    let have = |b: &str| {
+        Command::new("sh")
+            .args(["-c", &format!("command -v {b}")])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !have("weston") || !have("Xvfb") {
+        eprintln!("test-wayland: weston oder Xvfb fehlt, übersprungen");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("jamplayer-wl-b146-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut procs = Spawned(Vec::new(), dir.clone());
+    let n = (0..100)
+        .map(|k| 600 + (k + std::process::id()) % 300)
+        .find(|k| !std::path::Path::new(&format!("/tmp/.X11-unix/X{k}")).exists())
+        .unwrap();
+    let display = format!(":{n}");
+    procs.0.push(Kill(
+        Command::new("Xvfb")
+            .args([
+                display.as_str(),
+                "-screen",
+                "0",
+                "1024x768x24",
+                "-nolisten",
+                "tcp",
+            ])
+            .stderr(std::fs::File::create(dir.join("xvfb.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    let (conn, screen) = loop {
+        if let Ok(c) = x11rb::rust_connection::RustConnection::connect(Some(&display)) {
+            break c;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "Xvfb startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let root = conn.setup().roots[screen].root;
+    procs.0.push(Kill(
+        Command::new("weston")
+            .args([
+                "--backend=x11-backend.so",
+                "--socket=jam-b146",
+                "--use-pixman",
+                "--width=1000",
+                "--height=740",
+                "--idle-time=0",
+            ])
+            .env("DISPLAY", &display)
+            .env("XDG_RUNTIME_DIR", &dir)
+            .stderr(std::fs::File::create(dir.join("weston.txt")).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let start = Instant::now();
+    while !dir.join("jam-b146").exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston startet nicht"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let start = Instant::now();
+    let (wwin, (ox, oy)) = loop {
+        let tree = conn.query_tree(root).unwrap().reply().unwrap();
+        let found = tree.children.iter().find_map(|&w| {
+            let g = conn.get_geometry(w).ok()?.reply().ok()?;
+            let a = conn.get_window_attributes(w).ok()?.reply().ok()?;
+            (g.width == 1000 && a.map_state == xproto::MapState::VIEWABLE)
+                .then_some((w, (i32::from(g.x), i32::from(g.y))))
+        });
+        if let Some(f) = found {
+            break f;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "weston-Fenster fehlt"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    conn.set_input_focus(xproto::InputFocus::PARENT, wwin, x11rb::CURRENT_TIME)
+        .unwrap();
+    conn.flush().unwrap();
+    let skin = dir.join("wechsel.acs5");
+    std::fs::write(&skin, testskin::acs5_layout_switch_lib_controls()).unwrap();
+    let log = dir.join("player.txt");
+    let cfg = dir.join("cfg");
+    procs.0.push(Kill(
+        Command::new(env!("CARGO_BIN_EXE_jamplayer"))
+            .arg("--no-session")
+            .arg("--skin")
+            .arg(&skin)
+            .env_remove("DISPLAY")
+            .env("XDG_RUNTIME_DIR", &dir)
+            .env("WAYLAND_DISPLAY", "jam-b146")
+            .env("XDG_CONFIG_HOME", cfg.join("config"))
+            .env("XDG_DATA_HOME", cfg.join("data"))
+            .env("XDG_CACHE_HOME", cfg.join("cache"))
+            .env("WAYLAND_DEBUG", "1")
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    ));
+    let text = || std::fs::read_to_string(&log).unwrap_or_default();
+    let fake = |ty: u8, detail: u8, (x, y): (i32, i32)| {
+        let (x, y) = ((ox + x) as i16, (oy + y) as i16);
+        conn.xtest_fake_input(ty, detail, 0, root, x, y, 0).unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+    };
+    let click = |p: (i32, i32)| {
+        fake(xproto::MOTION_NOTIFY_EVENT, 0, p);
+        fake(xproto::BUTTON_PRESS_EVENT, 1, p);
+        fake(xproto::BUTTON_RELEASE_EVENT, 1, p);
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    // Ursprung der Oberfläche `surface` (Zeiger über ein Raster, lokale Lage aus dem Protokoll)
+    let origin_of = |surface_id: u32| -> Option<(i32, i32)> {
+        let mut seen = text().len();
+        let mut surface = None;
+        for y in (20..720).step_by(30) {
+            for x in (20..980).step_by(30) {
+                fake(xproto::MOTION_NOTIFY_EVENT, 0, (x, y));
+                let t = text();
+                let new = &t[seen.min(t.len())..];
+                seen = t.len();
+                if let Some((s, (lx, ly))) = pointer_at(new, &mut surface) {
+                    if s == surface_id {
+                        return Some((x - lx as i32, y - ly as i32));
+                    }
+                }
+            }
+        }
+        None
+    };
+    let wait_tops = |n: usize| {
+        let start = Instant::now();
+        while toplevels(&text()).len() < n && start.elapsed() < Duration::from_secs(15) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        toplevels(&text())
+    };
+    // Hauptfenster und „Skin Settings“ (beim ersten Start offen)
+    let tops = wait_tops(2);
+    assert!(tops.len() >= 2, "„Skin Settings“ fehlt: {tops:?}");
+    let opt = tops[1];
+    let oo = origin_of(opt.0).expect("„Skin Settings“ nicht gefunden");
+    // Classic (Tag 2)
+    click((oo.0 + 100, oo.1 + 20));
+    let tops = wait_tops(3);
+    assert!(tops.len() >= 3, "kein Bibliotheksfenster: {tops:?}");
+    let lib = tops[2];
+    let lo = origin_of(lib.0).expect("Bibliotheksfenster nicht gefunden");
+    let (lw, lh) = surface_buffers(&text(), lib.0)
+        .last()
+        .copied()
+        .expect("Bild der Bibliothek");
+    eprintln!("test-wayland B146: Bibliothek ab {lo:?}, {lw}×{lh}");
+    // Suchfeld: Klick, Tippen – neues Bild der Oberfläche
+    let (sx, sw, sh) = testskin::LIBC_SEARCH;
+    let sy = lh as i32 - 9 - 20 + 2;
+    click((lo.0 + sx + sw / 2, lo.1 + sy + sh / 2));
+    std::thread::sleep(Duration::from_millis(300));
+    let attached = |t: &str| surface_buffers(t, lib.0).len();
+    let before = attached(&text());
+    for k in [0x62u32, 0x65, 0x6e] {
+        let code = x_keycode(&conn, k);
+        let p = (lo.0 + sx + sw / 2, lo.1 + sy + sh / 2);
+        fake(xproto::KEY_PRESS_EVENT, code, p);
+        fake(xproto::KEY_RELEASE_EVENT, code, p);
+    }
+    let start = Instant::now();
+    while attached(&text()) <= before && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        attached(&text()) > before,
+        "Tippen zeichnet das Suchfeld nicht neu"
+    );
+    // Schließen rechts im Kopf: Fenster zu
+    let cx = lo.0 + lw as i32 - testskin::LIBC_CLOSE_RIGHT + 8;
+    click((cx, lo.1 + 9 + 10));
+    let closed = format!("xdg_toplevel@{}.destroy()", lib.1);
+    let start = Instant::now();
+    while !text().contains(&closed) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        text().contains(&closed),
+        "Schließen schließt das Fenster nicht"
+    );
+    drop(procs);
+}

@@ -3680,7 +3680,30 @@ pub fn acs5_layout_switch_m5() -> Vec<u8> {
     layout_switch_skin(true, true)
 }
 
+/// BUG-146: Lage der Steuerelemente der Bibliothek in [`acs5_layout_switch_lib_controls`]
+/// (im Fenster der abgedockten Bibliothek; Rahmen 9 px): Menüknopf (`PopupMenu` =
+/// `pmMainMenu`) links im Kopf.
+pub const LIBC_MENU: (i32, i32, i32, i32) = (9 + 2, 9 + 2, 16, 16);
+/// BUG-146: Schließen (`Lib.Visible` → `Action`) rechts im Kopf (Abstand von rechts 9 + 2).
+pub const LIBC_CLOSE_RIGHT: i32 = 9 + 2 + 16;
+/// BUG-146: freie Fläche im Kopf (zum Ziehen), Lage im Fenster.
+pub const LIBC_HEAD_FREE: (i32, i32) = (9 + 100, 9 + 10);
+/// BUG-146: `SearchEdit` (Tabelle) in der Fußleiste; Lage von unten (9 + 20 Fußleiste).
+pub const LIBC_SEARCH: (i32, i32, i32) = (9 + 2, 120, 16);
+/// BUG-146: Farben der Knöpfe bzw. des Kopfs (zum Wiederfinden im Bild).
+pub const LIBC_HEAD_COLOR: [u8; 4] = px(90, 40, 40);
+
+/// BUG-146: wie [`acs5_layout_switch`], die Bibliothek hat aber wie in Charm/M5 Kopf (Menüknopf,
+/// Schließen, freie Fläche zum Ziehen) und Fußleiste (`SearchEdit` der Tabelle) um die Tabelle.
+pub fn acs5_layout_switch_lib_controls() -> Vec<u8> {
+    layout_switch_skin_with(false, true, true)
+}
+
 fn layout_switch_skin(switches: bool, resize: bool) -> Vec<u8> {
+    layout_switch_skin_with(switches, resize, false)
+}
+
+fn layout_switch_skin_with(switches: bool, resize: bool, lib_controls: bool) -> Vec<u8> {
     let initial = if resize { "500,400" } else { "320,240" };
     let schema = r#"<skin>
   <providers>
@@ -3721,11 +3744,52 @@ fn layout_switch_skin(switches: bool, resize: bool) -> Vec<u8> {
         vis("Value = 2")
     );
     // Bibliothek mit 9 px Rahmen um den Inhalt (angedockt durch ContentExtends verdeckt)
-    let lib = r#"<layout><items>
+    let lib_plain = r#"<layout><items>
   <item class="LayoutContainer" name="LibFrame"><properties><property name="Alignment" value="laClient"/><property name="AlignmentMargins" value="9,9,9,9"/></properties>
     <items><item class="LayoutContainer" name="LibBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="300,200"/></properties>
       <controls><control link="MLTable" name="LibTable"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="10,10"/></properties></control></controls></item></items></item>
 </items></layout>"#;
+    let c = |p: [u8; 4]| {
+        let v = 0xFF00_0000u32 | u32::from(p[2]) << 16 | u32::from(p[1]) << 8 | u32::from(p[0]);
+        (v as i32).to_string()
+    };
+    let (mx, my, mw, mh) = LIBC_MENU;
+    let (sx, sw, sh) = LIBC_SEARCH;
+    let lib_controls_xml = format!(
+        r#"<layout><items>
+  <item class="LayoutContainer" name="LibFrame"><properties><property name="Alignment" value="laClient"/><property name="AlignmentMargins" value="9,9,9,9"/></properties>
+    <items>
+    <item class="LayoutContainer" name="LibHead"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="0,20"/><property name="SizeMaximal" value="0,20"/>
+      <property name="Color"><property name="Value" value="{head}"/></property></properties>
+      <controls>
+        <control class="Button" name="LibMenu"><properties><property name="PlaceInfo" anchors="1,1,0,0" margins="{m0},{m1},0,0" Size="{mw},{mh}"/>
+          <property name="Color"><property name="Value" value="{menu}"/></property><property name="PopupMenu" value="pmMainMenu"/></properties></control>
+        <control class="Button" name="LibClose"><properties><property name="PlaceInfo" anchors="0,1,1,0" margins="0,2,2,0" Size="16,16"/>
+          <property name="Color"><property name="Value" value="{close}"/></property>
+          <property name="Bindings"><link Source="Lib" SourcePin="Visible" TargetPin="Action"/></property></properties></control>
+      </controls></item>
+    <item class="LayoutContainer" name="LibFoot"><properties><property name="Alignment" value="laBottom"/><property name="SizeMinimal" value="0,20"/><property name="SizeMaximal" value="0,20"/>
+      <property name="Color"><property name="Value" value="{head}"/></property></properties>
+      <controls>
+        <control class="SearchEdit" name="LibSearch"><properties><property name="PlaceInfo" anchors="1,1,0,0" margins="{s0},2,0,0" Size="{sw},{sh}"/>
+          <property name="Font"><property name="Name" value="Tahoma"/><property name="Height" value="-9"/><property name="Color" value="-1"/></property></properties></control>
+      </controls></item>
+    <item class="LayoutContainer" name="LibBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="300,200"/></properties>
+      <controls><control link="MLTable" name="LibTable"><properties><property name="PlaceInfo" anchors="1,1,1,1" margins="0,0,0,0" Size="10,10"/></properties></control></controls></item>
+    </items></item>
+</items></layout>"#,
+        head = c(LIBC_HEAD_COLOR),
+        menu = c(px(200, 200, 0)),
+        close = c(px(220, 0, 0)),
+        m0 = mx - 9,
+        m1 = my - 9,
+        s0 = sx - 9,
+    );
+    let lib: &str = if lib_controls {
+        &lib_controls_xml
+    } else {
+        lib_plain
+    };
     let button = |k: i32| {
         let (class, binds) = if switches {
             (

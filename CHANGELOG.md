@@ -9,6 +9,9 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Bibliotheksfenster in Classic (BUG-146):** Das in M5 und Charm per Layout „Classic“
+  abgedockte Bibliotheksfenster lässt sich ganz bedienen: Titelleiste (Verschieben, Maximieren,
+  Schließen), Größe am Rand, Schnellsuche und Menüknöpfe in der Fußzeile.
 - **Startgröße mit eingebetteter Playlist (BUG-145):** Skins wie der Editor-V3-Standardskin
   starten wieder in ihrer richtigen Größe (353×475 statt 353×501); die Vorgabegröße des
   Dock-Bereichs zählt nicht, nur die Mindestgröße der eingebetteten Playlist.
