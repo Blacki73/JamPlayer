@@ -585,10 +585,14 @@ impl FormWindow {
                 .mark(Mark::Check, self.close_to_tray()),
             MenuItem::separator(),
         ];
+        // BUG-121: ein entsprechendes eigenes Fenster des Skins ersetzt die festen Einträge
         v.push(
-            MenuItem::new("eq.window", tr("menu.eq.window"))
-                .mark(Mark::Check, self.equalizer_open())
-                .enabled(self.has_equalizer_window()),
+            self.replace_fixed_entry(
+                "eq.window",
+                MenuItem::new("eq.window", tr("menu.eq.window"))
+                    .mark(Mark::Check, self.equalizer_open())
+                    .enabled(self.has_equalizer_window()),
+            ),
         );
         // V3: weitere Formulare des Skins; ohne Formular ausgegraut (Schnellinfo unter Wayland
         // als Popup, V6)
@@ -596,20 +600,26 @@ impl FormWindow {
         // `MusicLibraryFrame` (Haken = sichtbar)
         let docked_lib = self.form.docked_shown(&self.ml_docked_name());
         v.push(
-            with_key(
-                MenuItem::new("library", tr("menu.library")),
-                self.bindings.label("library"),
-            )
-            .mark(
-                Mark::Check,
-                docked_lib.unwrap_or_else(|| self.library_open()),
-            )
-            .enabled(docked_lib.is_some() || self.has_library_window()),
+            self.replace_fixed_entry(
+                "library",
+                with_key(
+                    MenuItem::new("library", tr("menu.library")),
+                    self.bindings.label("library"),
+                )
+                .mark(
+                    Mark::Check,
+                    docked_lib.unwrap_or_else(|| self.library_open()),
+                )
+                .enabled(docked_lib.is_some() || self.has_library_window()),
+            ),
         );
         v.push(
-            MenuItem::new("infobox", tr("menu.infobox"))
-                .mark(Mark::Check, self.infobox_open())
-                .enabled(self.has_infobox()),
+            self.replace_fixed_entry(
+                "infobox",
+                MenuItem::new("infobox", tr("menu.infobox"))
+                    .mark(Mark::Check, self.infobox_open())
+                    .enabled(self.has_infobox()),
+            ),
         );
         // BUG-115: eigene Fenster des Skins mit `RegisterInMenu`
         v.extend(self.skin_window_menu_items());

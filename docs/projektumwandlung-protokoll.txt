@@ -6513,4 +6513,29 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-31 Spec-Team: N8 übernommen, mit echtem M5 bestätigt (Radioknöpfe in Skin Settings wirken). Antwort 554. Prüfliste 0.14.3 dritte Runde, Pakete neu gebaut.
 
 2026-12-31 Spec-Team: Prüfliste 0.14.3 (3. Runde): Filter ok. BUG-119 getrennte Schnellsuchen (Referenz beobachtet), BUG-120 Selawik als Ersatz für Segoe UI (OFL, in assets/fonts/selawik). skin-library.md v0.5 §3e, skin-text.md v0.26.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N9 (t143-n9 ab 8a89227, Spec-Commits d896c67,
+            b36f11b, a64f6b9 und testversion-0.14.3 bis aa9604f eingeholt). BUG-119:
+            Suchzustand je Liste (SearchTarget aus <Liste>.QuickSearch), Fokus, Esc und Cancel
+            je Feld, Baumsuche im Player, Hinweis „No results“ in der Playlist (übersetzbar).
+            BUG-120: Selawik ins Programm gebunden (include_bytes, fünf Gewichte) als Ersatz
+            für Segoe UI; Lizenztext in .deb und AppImage beider Programme, check-dist.
+            BUG-121: entsprechendes eigenes Fenster ersetzt den festen Hauptmenü-Eintrag.
+            BUG-122: feste Formulare und Formulare ohne master keine eigenen Fenster, Master-
+            Sichtbarkeit, Fenster-Eigenschaften auch aus dem Layout, Rechtsklick über
+            <Form>.Visible → ContextMenu. BUG-123: BlendingModeOpacity nur mit BlendingMode ≠
+            bmNormal. BUG-124: ScrollView-Regel aus BUG-116 nur in eigenen Fenstern
+            (set_scroll_content_free). Rückfragen 555–557. Version bleibt 0.14.3, keine neuen
+            Systempakete.
+            Angepasste Tests: mlwin.rs quick_search_filters und
+            embedded_library_found_by_controls (Zustand der Tabelle), text.rs
+            case5_font_lookup und search_edit_ignores_embedded_fonts (Selawik statt Liberation
+            Sans), text.rs blending_mode_opacity (nur mit Modus), skinwin_b116.rs
+            scroll_view_content_not_in_initial_size (Regel eingeschaltet), jam-skin-engine
+            skinwin_b116.rs (skin_window_forms mit master); neu: mlwin.rs
+            three_quick_searches_are_separate, skinforms.rs only_proper_skin_windows_at_start,
+            right_click_on_cover_toggles_visualization_frame,
+            skin_equalizer_replaces_fixed_menu_entry, wayland.rs
+            wayland_start_opens_only_proper_skin_windows.
+
 2026-12-31 Spec-Team: Kompatibilitätsprüfung Runde 1 mit den Standard-Skins der Editoren V3/V4/V5 (nur Analyse, spec-ref/skinanalyse). Neue Spec skin-kompatibilitaet.md (Formatgrenzen, Befunde K1–K6), BUG-125–128.

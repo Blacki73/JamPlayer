@@ -127,6 +127,7 @@ pub fn engine_texts(l: Lang) -> jam_skin_engine::uitext::UiTexts {
     jam_skin_engine::uitext::UiTexts {
         columns: KEYS.map(|k| tr_in(l, k).to_owned()),
         search_hint: tr_in(l, "skin.search_hint").to_owned(),
+        no_results: tr_in(l, "skin.no_results").to_owned(),
     }
 }
 

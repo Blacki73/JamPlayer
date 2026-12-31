@@ -92,6 +92,16 @@ if [[ "$package" == jamplayer ]]; then
   } >> "$doc/copyright"
   install -m644 "$root/themes/jamdark/fonts/OFL.txt" "$doc/OFL-1.1-NotoSans"
 fi
+# BUG-120: Selawik (Ersatz für Segoe UI, SIL OFL 1.1) ist in beide Programme gebunden
+{
+  echo
+  echo "Files: usr/bin/${bins[0]} (eingebundene Schrift Selawik)"
+  echo "Copyright: 2015 Microsoft Corporation (Selawik)"
+  echo "License: OFL-1.1"
+  echo "Comment: Schrift Selawik (Ersatz für Segoe UI) unter der SIL Open Font License 1.1,"
+  echo " Lizenztext in /usr/share/doc/$package/OFL-1.1-Selawik."
+} >> "$doc/copyright"
+install -m644 "$root/assets/fonts/selawik/OFL.txt" "$doc/OFL-1.1-Selawik"
 # F7: Urhebervermerke und Lizenztexte aller hineingebundenen Crates (MIT, BSD, Apache-2.0,
 # ISC, Zlib, MPL-2.0 …), erzeugt mit tools/third-party.py, geprüft von check-dist
 {

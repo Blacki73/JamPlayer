@@ -1376,6 +1376,94 @@ pub fn acs5_forms_embedded_ml_as(form: &str) -> Vec<u8> {
     write_acs5(&s, &[7u8; 16]).unwrap().data
 }
 
+/// BUG-119: Suchfeld des Baums (`MLGroupingTree.QuickSearch`) in der Fußleiste der
+/// Bibliothek in [`acs5_three_searches`].
+pub const ML_TREE_SEARCH: (i32, i32, i32, i32) = (162, 182, 58, 16);
+/// BUG-119: Suchfeld der Playlist (`Playlist.QuickSearch`) in der Fußleiste der Bibliothek.
+pub const ML_PL_SEARCH: (i32, i32, i32, i32) = (222, 182, 58, 16);
+/// BUG-119: Knopf zum Leeren der Tabellensuche (`MLSearch.Cancel`, sichtbar nach
+/// `MLSearch.Text`).
+pub const ML_SEARCH_CANCEL: (i32, i32, i32, i32) = (282, 182, 14, 16);
+
+/// BUG-119 (`skin-library.md` §3e, M5-Bauart): wie [`acs5_forms_embedded_ml_as`]`("ml")`,
+/// in der Fußleiste der Bibliothek drei Suchfelder: [`ML_SEARCH`] (Tabelle, ohne Bindung wie
+/// ältere Skins), [`ML_TREE_SEARCH`] (`MLGroupingTree.QuickSearch`) und [`ML_PL_SEARCH`]
+/// (`Playlist.QuickSearch`), dazu [`ML_SEARCH_CANCEL`] (`MLSearch.Cancel`, Sichtbarkeit
+/// `MLSearch.Text`).
+pub fn acs5_three_searches() -> Vec<u8> {
+    let data = acs5_forms_embedded_ml_as("ml");
+    let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
+    let foot_y = ML_SIZE.1 as i32 - 20;
+    let in_bar = |r: (i32, i32, i32, i32)| (r.0, r.1 - foot_y, r.2, r.3);
+    let font = || {
+        Element::new("property")
+            .attr("name", "Font")
+            .child(prop("Name", "Tahoma"))
+            .child(prop("Height", "-9"))
+            .child(prop("Color", "-1"))
+    };
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "ml" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let fields = [
+                control_at(
+                    "SearchEdit",
+                    "MLTreeSearch",
+                    in_bar(ML_TREE_SEARCH),
+                    vec![font()],
+                    Some(("MLGroupingTree", "QuickSearch")),
+                ),
+                control_at(
+                    "SearchEdit",
+                    "MLPlSearch",
+                    in_bar(ML_PL_SEARCH),
+                    vec![font()],
+                    Some(("Playlist", "QuickSearch")),
+                ),
+            ];
+            for f in fields {
+                assert!(add_control(&mut root, "MLFoot", f));
+            }
+            let (cx, cy, cw, ch) = in_bar(ML_SEARCH_CANCEL);
+            let cancel = Element::new("control")
+                .attr("class", "Button")
+                .attr("name", "MLSearchX")
+                .child(
+                    Element::new("properties")
+                        .child(
+                            Element::new("property")
+                                .attr("name", "PlaceInfo")
+                                .attr("anchors", "1,1,0,0")
+                                .attr("margins", format!("{cx},{cy},0,0"))
+                                .attr("Size", format!("{cw},{ch}")),
+                        )
+                        .child(prop("Skin", "Play"))
+                        .child(prop("FramesPerState", "4"))
+                        .child(
+                            Element::new("property")
+                                .attr("name", "Bindings")
+                                .child(
+                                    Element::new("link")
+                                        .attr("Source", "MLSearch")
+                                        .attr("SourcePin", "Cancel")
+                                        .attr("TargetPin", "Action"),
+                                )
+                                .child(
+                                    Element::new("link")
+                                        .attr("Source", "MLSearch")
+                                        .attr("SourcePin", "Text")
+                                        .attr("TargetPin", "Visibility"),
+                                ),
+                        ),
+                );
+            assert!(add_control(&mut root, "MLFoot", cancel));
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
 /// BUG-086 (echtes M5): wie [`acs5_forms_embedded_ml_as`]`("ml")`, der Dock-Bereich der
 /// Bibliothek steht aber vor dem der Playlist (`PlaylistFrame` mit `link="Playlist"`): `ml` ist
 /// das erste eingebettete Formular.
@@ -1701,7 +1789,8 @@ pub const SKINWIN_CLOSE: (i32, i32, i32, i32) = (100, 4, 16, 16);
 
 /// BUG-117: Fläche des Symbols (Zeichen des privaten Bereichs, Schrift fehlt) im Fenster `opt`.
 pub const SKINWIN_ICON: (i32, i32, i32, i32) = (4, 24, 40, 40);
-/// BUG-117: schwarze Fläche mit `BlendingModeOpacity` = 10 im Fenster `opt`.
+/// BUG-117: schwarze Fläche mit `BlendingModeOpacity` = 10 (und `BlendingMode` `bmScreen`,
+/// BUG-123) im Fenster `opt`.
 pub const SKINWIN_FAINT: (i32, i32, i32, i32) = (60, 30, 30, 30);
 
 /// BUG-115/116/117 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“ v0.8,
@@ -1778,7 +1867,9 @@ pub fn acs5_skin_window() -> Vec<u8> {
                                 .attr("name", "Color")
                                 .child(prop("Value", "4278190080")),
                         )
-                        .child(prop("BlendingModeOpacity", "10")),
+                        .child(prop("BlendingModeOpacity", "10"))
+                        // BUG-123: Deckkraft nur mit Mischmodus ≠ `bmNormal`
+                        .child(prop("BlendingMode", "bmScreen")),
                 ),
             mark_panel("OptMark1", SKINWIN_MARKS[0], "Value = 1"),
             mark_panel("OptMark2", SKINWIN_MARKS[1], "Value = 2"),
@@ -2039,6 +2130,150 @@ fn theme_providers() -> Element {
                 .child(Element::new("properties"))
                 .child(items),
         )
+}
+
+/// BUG-122: Größe des Inhalts von `VisualizationFrame` (wie M5 `VisualDisplay` 260 × 260) in
+/// [`acs5_skin_forms_more`]; dazu ringsum 13 Pixel Rand.
+pub const VISFRAME_CONTENT: (u32, u32) = (260, 260);
+
+/// BUG-121/122 (`skin-data-providers.md` v0.9/v0.10): wie [`acs5_skin_window`], dazu weitere
+/// Formulare mit eigener Layoutdatei:
+/// - `DropWheel` (`master` Hauptfenster; festes Formular, nie als eigenes Fenster),
+/// - `NoMaster` (ohne `master`; nie),
+/// - `LyricsTRY` (`master="TrayControl"`; nur bei sichtbarer Tray-Steuerung, nicht beim Start),
+/// - `VisualizationFrame` (`master` Hauptfenster, `InitialVisible` False, `RegisterInMenu`
+///   False, Rand 13 um einen Inhalt [`VISFRAME_CONTENT`]); das Cover des Hauptfensters
+///   (`MainCover`) schaltet es per Rechtsklick (`VisualizationFrame.Visible` → `ContextMenu`),
+/// - `EQ1` (`master` Hauptfenster, `DisplayName` `@Lng:16;`, `RegisterInMenu` True,
+///   `InitialVisible` False): ersetzt den Equalizer-Eintrag des Hauptmenüs.
+pub fn acs5_skin_forms_more() -> Vec<u8> {
+    let data = acs5_skin_window();
+    let mut s = jam_skin_format::read_skin(&data).unwrap().skin;
+    let (vw, vh) = VISFRAME_CONTENT;
+    let plain = |name: &str, color: [u8; 4]| {
+        let bg = format!("{name}Bg");
+        let r = simple_form(name, &bg, vec![]);
+        (r, image(&bg, 40, 30, 1, move |_, _, _| color))
+    };
+    for (name, color) in [
+        ("DropWheel", px(10, 10, 10)),
+        ("NoMaster", px(20, 20, 20)),
+        ("LyricsTRY", px(30, 30, 30)),
+        ("EQ1", px(40, 40, 40)),
+    ] {
+        let (r, img) = plain(name, color);
+        s.resources.push(r);
+        s.resources.push(img);
+    }
+    // VisualizationFrame: laClient mit Rand 13, darin der Inhalt mit SizeMinimal 260,260
+    let mut outer = item(
+        "LayoutContainer",
+        "VisClient",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("AlignmentMargins", "13,13,13,13"),
+        ],
+    );
+    outer.children.push(Element::new("items").child(item(
+        "LayoutContainer",
+        "VisualDisplay1",
+        vec![
+            prop("Alignment", "laClient"),
+            prop("SizeMinimal", &format!("{vw},{vh}")),
+        ],
+    )));
+    s.resources.push(Resource {
+        kind: ResourceKind::Layout,
+        name: "VisualizationFrame".into(),
+        data: write_sxml(&layout(vec![outer])).unwrap(),
+    });
+    for r in &mut s.resources {
+        if r.kind == ResourceKind::Layout && r.name == "Schema" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            let forms = root
+                .children
+                .iter_mut()
+                .find(|c| c.name == "forms")
+                .expect("forms im Schema");
+            let form = |name: &str, master: Option<&str>, props: Vec<Element>| {
+                let mut f = Element::new("form").attr("name", name);
+                if let Some(m) = master {
+                    f = f.attr("master", m);
+                }
+                let mut p = Element::new("properties");
+                p.children = props;
+                f.child(p)
+            };
+            forms.children.extend([
+                form("DropWheel", Some("AIMPMainForm"), vec![]),
+                form("NoMaster", None, vec![]),
+                form("LyricsTRY", Some("TrayControl"), vec![]),
+                form(
+                    "VisualizationFrame",
+                    Some("AIMPMainForm"),
+                    vec![
+                        prop("InitialVisible", "False"),
+                        prop("RegisterInMenu", "False"),
+                    ],
+                ),
+                form(
+                    "EQ1",
+                    Some("AIMPMainForm"),
+                    vec![
+                        prop("DisplayName", "@Lng:16;"),
+                        prop("RegisterInMenu", "True"),
+                        prop("InitialVisible", "False"),
+                    ],
+                ),
+            ]);
+            r.data = write_sxml(&root).unwrap();
+        }
+        if r.kind == ResourceKind::Layout && r.name == "AIMPMainForm" {
+            let mut doc = jam_skin_format::xml::read_sxml(&r.data).unwrap();
+            let mut root = doc.roots.remove(0);
+            assert!(add_binding(
+                &mut root,
+                "MainCover",
+                Element::new("link")
+                    .attr("Source", "VisualizationFrame")
+                    .attr("SourcePin", "Visible")
+                    .attr("TargetPin", "ContextMenu"),
+            ));
+            r.data = write_sxml(&root).unwrap();
+        }
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// Verknüpfung `link` an die `Bindings` des Steuerelements `name` anhängen; `true`, wenn es
+/// gefunden wurde.
+fn add_binding(e: &mut Element, name: &str, link: Element) -> bool {
+    if e.name == "control" && e.get_attr("name") == Some(name) {
+        let props = match e.children.iter_mut().find(|c| c.name == "properties") {
+            Some(p) => p,
+            None => {
+                e.children.push(Element::new("properties"));
+                e.children.last_mut().unwrap()
+            }
+        };
+        match props
+            .children
+            .iter_mut()
+            .find(|c| c.get_attr("name") == Some("Bindings"))
+        {
+            Some(b) => b.children.push(link),
+            None => props.children.push(
+                Element::new("property")
+                    .attr("name", "Bindings")
+                    .child(link),
+            ),
+        }
+        return true;
+    }
+    e.children
+        .iter_mut()
+        .any(|c| add_binding(c, name, link.clone()))
 }
 
 /// [`skin_with_forms_qfi`] mit `prvPlayingFileInfo` als ACS5-Datei (R2c).

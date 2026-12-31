@@ -578,6 +578,10 @@ Prüfung mit M5: BUG-116 (Anfangsgröße ohne ScrollView-Inhalt, Lage im Bildsch
 BUG-118 (Knöpfe im ScrollView von „Skin Settings“, gebundene Zähler nehmen geschriebene
 Positionen an) (Auftrag 0.14.3/N7, t143-n7); Ursache mit echtem M5: `HitTestMode` 2 des
 Rahmen-Panels (Auftrag 0.14.3/N8, t143-n8).
+Prüfliste 0.14.3, dritte Runde: BUG-119 (getrennte Schnellsuchen), BUG-120 (Selawik für Segoe
+UI), BUG-121 (keine Doppeleinträge im Menü), BUG-122 (feste Formulare keine Fenster,
+Rechtsklick auf das Cover), BUG-123 (`BlendingModeOpacity` nur mit Modus), BUG-124 (ScrollView-
+Regel nur in eigenen Fenstern) (Auftrag 0.14.3/N9, t143-n9).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

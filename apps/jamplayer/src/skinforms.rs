@@ -23,6 +23,15 @@ use jam_skin_engine::menu::{Mark, MenuItem};
 use super::formwins::{centered, clamp_into, SkinPane};
 use super::FormWindow;
 
+/// BUG-122: Formular für das Ablegen gezogener Dateien (fest, nie als eigenes Fenster).
+pub const DROP_WHEEL_FORM: &str = "DropWheel";
+
+/// Ist `master` das Hauptformular (`main`, auch `AIMPMainForm`)?
+pub fn is_main_master(master: &str, main: &str) -> bool {
+    let stem = |s: &str| jam_skin_format::strip_extension(s.trim()).to_ascii_lowercase();
+    stem(master) == stem(main) || stem(master) == stem(super::MAIN_FORM)
+}
+
 /// Fensterschlüssel des ersten eigenen Fensters (weitere fortlaufend).
 pub const SKIN_WINDOW_KEY0: u64 = 100;
 /// Präfix der Menübefehle (`skinwin:<Formular>`).
@@ -40,6 +49,42 @@ pub fn key_of(k: usize) -> u64 {
 pub fn index_of(key: u64) -> Option<usize> {
     key.checked_sub(SKIN_WINDOW_KEY0).map(|k| k as usize)
 }
+
+/// BUG-121 (`skin-data-providers.md` v0.9 „Keine Doppeleinträge“): fester Eintrag des
+/// Hauptmenüs, dem das eigene Fenster nach seinem `DisplayName` entspricht (`@Lng:16;`
+/// Equalizer, `@Lng:2;` Musikbibliothek, `@Lng:3;` Playlist, `@Lng:8;` Visualisierung,
+/// `@Lng:43;` Liedtext, Klartext „Information Box“ Infobox); nur mit `RegisterInMenu` = True.
+/// Menü-IDs: `eq.window`, `library`, `infobox`; `playlist`, `visual`, `lyrics` haben im
+/// Hauptmenü keinen festen Fenstereintrag.
+pub fn fixed_entry_of(p: &SkinPane) -> Option<&'static str> {
+    let registered = p
+        .form
+        .form_property("RegisterInMenu")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+    if !registered {
+        return None;
+    }
+    let d = p.form.form_property("DisplayName")?.trim();
+    let lng = |n: u32| d.eq_ignore_ascii_case(&format!("@Lng:{n};"));
+    if lng(16) {
+        Some("eq.window")
+    } else if lng(2) {
+        Some("library")
+    } else if lng(3) {
+        Some("playlist")
+    } else if lng(8) {
+        Some("visual")
+    } else if lng(43) {
+        Some("lyrics")
+    } else if d.eq_ignore_ascii_case("Information Box") {
+        Some("infobox")
+    } else {
+        None
+    }
+}
+
+/// Feste Fenstereinträge des Hauptmenüs, die ein eigenes Fenster ersetzen kann (BUG-121).
+pub const FIXED_WINDOW_ENTRIES: [&str; 3] = ["eq.window", "library", "infobox"];
 
 /// Titel eines eigenen Fensters: `DisplayName` (übersetzt), sonst der Formularname.
 pub fn display_name(p: &SkinPane) -> String {
@@ -121,7 +166,68 @@ impl FormWindow {
         self.forms.custom.get(k).is_some_and(|p| p.open)
     }
 
-    /// Einträge der eigenen Fenster mit `RegisterInMenu` = True für das Hauptmenü.
+    /// BUG-122 (v0.10): Ist das eigene Fenster `k` offen und sein Master sichtbar?
+    /// Hauptformular immer; Equalizer, Bibliothek, Infobox, Tray-Steuerung nach ihrem Fenster;
+    /// ein anderes eigenes Fenster nach seiner Sichtbarkeit (eine Stufe); sonst nie.
+    pub(super) fn skin_window_shown(&self, k: usize) -> bool {
+        self.skin_window_open(k)
+            && self
+                .forms
+                .custom_masters
+                .get(k)
+                .is_some_and(|m| self.master_visible(m, true))
+    }
+
+    fn master_visible(&self, master: &str, deeper: bool) -> bool {
+        let stem = |s: &str| jam_skin_format::strip_extension(s.trim()).to_ascii_lowercase();
+        let m = stem(master);
+        let is = |n: &str| m == stem(n);
+        if is_main_master(master, self.form.name()) {
+            true
+        } else if is(super::eqwin::EQ_FORM) {
+            self.equalizer_open()
+        } else if is(super::mlwin::ML_FORM) {
+            self.library_open()
+        } else if is(super::formwins::INFOBOX_FORM) {
+            self.infobox_open()
+        } else if super::formwins::TRAY_FORMS.iter().any(|t| is(t)) {
+            self.tray_control_open()
+        } else if let (true, Some(j)) = (deeper, self.skin_window_index(master)) {
+            self.skin_window_open(j)
+                && self
+                    .forms
+                    .custom_masters
+                    .get(j)
+                    .is_some_and(|mm| self.master_visible(mm, false))
+        } else {
+            false
+        }
+    }
+
+    /// BUG-121: eigenes Fenster, das den festen Hauptmenü-Eintrag `id` ersetzt.
+    pub(super) fn skin_window_replacing(&self, id: &str) -> Option<usize> {
+        self.forms
+            .custom
+            .iter()
+            .position(|p| fixed_entry_of(p) == Some(id))
+    }
+
+    /// Fester Eintrag `item` des Hauptmenüs, ersetzt durch ein entsprechendes eigenes Fenster
+    /// (gleicher Text und Platz, Haken = Fenster sichtbar, Befehl schaltet das Skin-Fenster);
+    /// ohne solches Fenster unverändert (BUG-121).
+    pub(super) fn replace_fixed_entry(&self, id: &str, item: MenuItem) -> MenuItem {
+        match self.skin_window_replacing(id) {
+            Some(k) => {
+                let p = &self.forms.custom[k];
+                MenuItem::new(&format!("{MENU_PREFIX}{}", p.name), &item.text)
+                    .mark(Mark::Check, self.skin_window_shown(k))
+            }
+            None => item,
+        }
+    }
+
+    /// Einträge der eigenen Fenster mit `RegisterInMenu` = True für das Hauptmenü (ohne die,
+    /// die einen festen Eintrag ersetzen, BUG-121).
     pub(super) fn skin_window_menu_items(&self) -> Vec<MenuItem> {
         self.forms
             .custom
@@ -130,6 +236,7 @@ impl FormWindow {
                 p.form
                     .form_property("RegisterInMenu")
                     .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+                    && !fixed_entry_of(p).is_some_and(|id| FIXED_WINDOW_ENTRIES.contains(&id))
             })
             .map(|p| {
                 MenuItem::new(&format!("{MENU_PREFIX}{}", p.name), &display_name(p))
@@ -187,6 +294,14 @@ impl FormWindow {
             p.pos = s.pos;
             p.generation += 1;
         }
+        // BUG-122: nicht beim Start, wenn der Master nicht das Hauptfenster ist
+        let main = self.form.name().to_owned();
+        let masters = self.forms.custom_masters.clone();
+        for (p, m) in self.forms.custom.iter_mut().zip(masters) {
+            if saved.is_empty() && !is_main_master(&m, &main) {
+                p.open = false;
+            }
+        }
     }
 }
 
@@ -195,6 +310,7 @@ mod tests {
     use super::*;
     use crate::testskin;
     use jam_render::window::{PointerButton, PointerEvent, PopupEnv, WindowContent};
+    use jam_skin_engine::menu::Mark;
 
     const ENV: PopupEnv = PopupEnv {
         origin: (100, 100),
@@ -352,5 +468,123 @@ mod tests {
         // die alte Lage des ersten Knopfs trifft ihn nicht mehr
         click(&mut w, radio(0, 0));
         assert_eq!(pos(&w), Some(jam_skin_engine::ExprValue::Int(2)));
+    }
+
+    fn more_forms() -> FormWindow {
+        let (skin, _) = super::super::load_skin(&testskin::acs5_skin_forms_more()).unwrap();
+        let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+        w.render(w.size);
+        w.moved((300, 200));
+        w.update();
+        w
+    }
+
+    fn shown_keys(w: &mut FormWindow) -> Vec<String> {
+        let specs = w.extra_windows(&ENV);
+        specs
+            .iter()
+            .filter_map(|e| index_of(e.key).and_then(|k| w.forms.custom.get(k)))
+            .map(|p| p.name.clone())
+            .collect()
+    }
+
+    /// BUG-122 (`skin-data-providers.md` v0.10): Feste Formulare (`DropWheel`) und Formulare
+    /// ohne `master` sind keine eigenen Fenster; `LyricsTRY` (`master="TrayControl"`) ist beim
+    /// Start zu und erscheint nur bei sichtbarer Tray-Steuerung; `VisualizationFrame` mit
+    /// `InitialVisible` False ist beim Start zu. Beim Start offen: nur `opt`.
+    #[test]
+    fn only_proper_skin_windows_at_start() {
+        let mut w = more_forms();
+        let names: Vec<&str> = w.forms.custom.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["opt", "LyricsTRY", "VisualizationFrame", "EQ1"]);
+        assert_eq!(shown_keys(&mut w), ["opt"], "beim Start nur opt");
+        // LyricsTRY: eingeschaltet, aber ohne sichtbaren Master nicht zu sehen
+        let k = w.skin_window_index("LyricsTRY").unwrap();
+        w.set_skin_window_open(k, true);
+        assert_eq!(shown_keys(&mut w), ["opt"]);
+        assert!(w.show_tray_control());
+        assert!(
+            shown_keys(&mut w).contains(&"LyricsTRY".to_owned()),
+            "mit Tray-Steuerung"
+        );
+        assert!(
+            w.commands.unknown().is_empty(),
+            "{:?}",
+            w.commands.unknown()
+        );
+    }
+
+    /// BUG-122 (M5): Rechtsklick auf das Cover (`VisualizationFrame.Visible` → `ContextMenu`)
+    /// schaltet das Fenster um, ohne Menü; es ist so groß wie seine Mindestgröße (13 + 260 +
+    /// 13), der Inhalt liegt bei (13, 13).
+    #[test]
+    fn right_click_on_cover_toggles_visualization_frame() {
+        let mut w = more_forms();
+        let (x, y, cw, ch) = testskin::MAIN_COVER;
+        let (cx, cy) = (x + cw / 2, y + ch / 2);
+        let right = |w: &mut FormWindow| {
+            w.pointer(PointerEvent::Moved(cx, cy));
+            w.pointer(PointerEvent::Pressed(cx, cy, PointerButton::Right));
+            w.pointer(PointerEvent::Released(cx, cy, PointerButton::Right));
+            w.update();
+        };
+        assert!(!shown_keys(&mut w).contains(&"VisualizationFrame".to_owned()));
+        right(&mut w);
+        assert!(w.menu_request.is_none() && w.menu.is_none(), "kein Menü");
+        let specs = w.extra_windows(&ENV);
+        let k = w.skin_window_index("VisualizationFrame").unwrap();
+        let e = specs
+            .iter()
+            .find(|e| e.key == key_of(k))
+            .expect("Fenster offen");
+        let (vw, vh) = testskin::VISFRAME_CONTENT;
+        assert_eq!(e.size, (vw + 26, vh + 26));
+        w.render_extra(key_of(k), e.size);
+        let r = w.forms.custom[k].form.find("VisualDisplay1").unwrap().rect;
+        assert_eq!((r.x, r.y, r.w, r.h), (13, 13, vw as i32, vh as i32));
+        right(&mut w);
+        assert!(
+            !shown_keys(&mut w).contains(&"VisualizationFrame".to_owned()),
+            "wieder zu"
+        );
+    }
+
+    /// BUG-121 (`skin-data-providers.md` v0.9): `EQ1` (`@Lng:16;`, `RegisterInMenu`) ersetzt
+    /// den Equalizer-Eintrag des Hauptmenüs – genau einer, er schaltet das Skin-Formular. Ohne
+    /// solches Formular bleibt der feste Eintrag.
+    #[test]
+    fn skin_equalizer_replaces_fixed_menu_entry() {
+        let mut w = more_forms();
+        let label = crate::i18n::tr("menu.eq.window");
+        let eq: Vec<_> = w
+            .main_menu()
+            .into_iter()
+            .filter(|i| i.text == label)
+            .collect();
+        assert_eq!(eq.len(), 1, "genau ein Equalizer-Eintrag");
+        assert_eq!(eq[0].id, format!("{MENU_PREFIX}EQ1"));
+        assert!(eq[0].mark == Mark::None);
+        w.run_menu_command(&eq[0].id);
+        assert!(
+            shown_keys(&mut w).contains(&"EQ1".to_owned()),
+            "Skin-Formular offen"
+        );
+        assert!(!w.equalizer_open(), "nicht der eigene Equalizer");
+        let eq: Vec<_> = w
+            .main_menu()
+            .into_iter()
+            .filter(|i| i.text == label)
+            .collect();
+        assert!(eq[0].mark == Mark::Check);
+        // ohne solches Formular: fester Eintrag
+        let (skin, _) = super::super::load_skin(&testskin::acs5_skin_window()).unwrap();
+        let w2 = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+        let eq: Vec<_> = w2
+            .main_menu()
+            .into_iter()
+            .filter(|i| i.text == label)
+            .collect();
+        assert_eq!(eq.len(), 1);
+        assert_eq!(eq[0].id, "eq.window");
     }
 }

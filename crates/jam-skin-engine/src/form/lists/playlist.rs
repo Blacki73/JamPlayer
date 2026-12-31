@@ -432,6 +432,55 @@ impl Form {
         }
     }
 
+    /// BUG-119 (`skin-library.md` §3e): Hinweis „No results matching search query“
+    /// (übersetzbar) mittig oben in der Playlist, wenn die Schnellsuche nichts findet (Schrift
+    /// der Einträge).
+    pub fn playlist_no_results(&self, i: usize) -> bool {
+        !self.quick_search().text.is_empty()
+            && self
+                .pin_source
+                .playlist()
+                .is_some_and(|d| !d.entries.is_empty())
+            && self.playlist_rows(i).0.is_empty()
+    }
+
+    /// Erste Playlist dieses bzw. eines eingebetteten Formulars: (gezeigte Einträge, Hinweis
+    /// „No results“ sichtbar); `None` ohne Playlist (BUG-119, für Prüfungen).
+    pub fn first_playlist_shown(&self) -> Option<(usize, bool)> {
+        if let Some(i) = (0..self.nodes.len()).find(|&i| self.is_playlist(i)) {
+            let items = self
+                .playlist_rows(i)
+                .0
+                .iter()
+                .filter(|r| matches!(r.kind, PlRowKind::Item(_)))
+                .count();
+            return Some((items, self.playlist_no_results(i)));
+        }
+        self.docked
+            .iter()
+            .find_map(|d| d.form.first_playlist_shown())
+    }
+
+    pub(in crate::form) fn render_playlist_no_results(
+        &self,
+        i: usize,
+        s: &mut jam_render::Surface,
+        clip: &Rect,
+    ) {
+        if !self.text_enabled || !self.playlist_no_results(i) {
+            return;
+        }
+        let r = self.nodes[i].rect;
+        let st = self.pl_style(i, "ItemLine1Fonts", &[], HAlign::Center);
+        let h = self.line_h(&st).max(1) + 6;
+        let b = Rect::new(r.x, r.y + 4, r.w, h);
+        let txt = crate::uitext::ui_texts().no_results.clone();
+        let c = clip.intersect(&r);
+        if let Some(l) = text::layout_text_in(&self.fonts, &st, &txt, b, c.intersect(&b), c) {
+            text::draw_mask(s, &l.mask, l.color, &c);
+        }
+    }
+
     /// Schriftfarbe des laufenden Eintrags (`ItemLine1Fonts`, Zustand `Playing`) der ersten
     /// Playlist dieses Formulars bzw. seiner angedockten Formulare (z. B. `PlaylistFrame`),
     /// falls der Skin sie setzt (X5: aktuelle Liedtextzeile).
@@ -591,7 +640,7 @@ impl Form {
         let r = self.nodes[i].rect;
         let key = RowsKey {
             node: i,
-            needle: self.quick_search.needle(),
+            needle: self.quick_search().needle(),
             collapsed: ui.collapsed,
             header_h: m.header_h,
             item_h: m.item_h,

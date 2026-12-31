@@ -192,6 +192,8 @@ pub struct Panes {
     pub ml: super::mlwin::MlState,
     /// BUG-115: eigene Fenster des Skins (Formulare mit `master`, [`super::skinforms`])
     pub custom: Vec<SkinPane>,
+    /// BUG-122: `master` je eigenem Fenster (gleiche Reihenfolge wie `custom`)
+    pub custom_masters: Vec<String>,
 }
 
 impl Panes {
@@ -206,8 +208,9 @@ impl Panes {
         if let Some(p) = qfi.as_mut() {
             p.form.rebind_source("prvPlayingFileInfo", "prvQFI");
         }
-        // BUG-115: übrige Formulare mit `master` als eigene Fenster des Skins (nicht die
-        // bekannten, nicht eingebettete)
+        // BUG-115: übrige Formulare mit `master` als eigene Fenster des Skins (nicht
+        // eingebettete). BUG-122 (v0.10): die festen Formulare (`skin-forms.md` §1) nie, auch
+        // `DropWheel` nicht (erscheint nur beim Ziehen, noch nicht umgesetzt)
         let known = [
             INFOBOX_FORM,
             QFI_FORM,
@@ -217,25 +220,35 @@ impl Panes {
             super::eqwin::EQ_FORM,
             "PlaylistFrame",
             super::MAIN_FORM,
+            super::skinforms::DROP_WHEEL_FORM,
         ];
         let stem = |s: &str| jam_skin_format::strip_extension(s).to_ascii_lowercase();
-        let custom = jam_skin_engine::skin_window_forms(loader.skin())
-            .into_iter()
-            .filter(|n| !known.iter().any(|k| stem(k) == stem(n)))
-            .filter(|n| stem(n) != stem(main.name()))
-            .filter_map(|n| SkinPane::load(loader, main, &[n.as_str()], &handler))
-            .map(|mut p| {
-                // BUG-116: ohne gemerkten Stand nach `InitialVisible` (fehlt = sichtbar)
-                p.open = super::skinforms::initially_visible(&p);
-                p
-            })
-            .collect();
+        let main_stem = stem(main.name());
+        let mut custom = Vec::new();
+        let mut custom_masters = Vec::new();
+        for (n, master) in jam_skin_engine::skin_window_forms(loader.skin()) {
+            if known.iter().any(|k| stem(k) == stem(&n)) || stem(&n) == main_stem {
+                continue;
+            }
+            let Some(mut p) = SkinPane::load(loader, main, &[n.as_str()], &handler) else {
+                continue;
+            };
+            // BUG-116/124: ScrollView-Inhalt nur hier ohne Einfluss auf die Größe
+            p.form.set_scroll_content_free(true);
+            // BUG-116: ohne gemerkten Stand nach `InitialVisible` (fehlt = sichtbar); BUG-122:
+            // nur mit dem Hauptfenster als Master beim Start
+            p.open = super::skinforms::initially_visible(&p)
+                && super::skinforms::is_main_master(&master, main.name());
+            custom.push(p);
+            custom_masters.push(master);
+        }
         Panes {
             infobox: SkinPane::load(loader, main, &[INFOBOX_FORM], &handler),
             qfi,
             tray: SkinPane::load(loader, main, &TRAY_FORMS, &handler),
             library: SkinPane::load(loader, main, &[super::mlwin::ML_FORM], &handler),
             custom,
+            custom_masters,
             ..Panes::empty()
         }
     }
@@ -262,6 +275,7 @@ impl Panes {
             library: None,
             ml: Default::default(),
             custom: Vec::new(),
+            custom_masters: Vec::new(),
         }
     }
 
@@ -567,8 +581,7 @@ impl FormWindow {
         self.forms.tray.is_some()
     }
 
-    /// Ist die Tray-Steuerung offen? (Tests)
-    #[cfg(test)]
+    /// Ist die Tray-Steuerung offen? (Tests; BUG-122: Master eigener Fenster)
     pub fn tray_control_open(&self) -> bool {
         self.forms.tray.as_ref().is_some_and(|p| p.open)
     }
@@ -641,9 +654,14 @@ impl FormWindow {
                 st.open_forms.push(p.name.clone());
             }
         }
-        // BUG-115: eigene Fenster – `.Visible`/`.Active` nach Sichtbarkeit
-        for p in &f.custom {
-            if p.open {
+        // BUG-115: eigene Fenster – `.Visible`/`.Active` nach Sichtbarkeit (BUG-122: nur mit
+        // sichtbarem Master)
+        let shown: Vec<bool> = (0..self.forms.custom.len())
+            .map(|k| self.skin_window_shown(k))
+            .collect();
+        let f = &mut self.forms;
+        for (p, shown) in f.custom.iter().zip(shown) {
+            if shown {
                 st.open_forms.push(p.name.clone());
             } else {
                 st.closed_forms.push(p.name.clone());
@@ -851,7 +869,8 @@ impl FormWindow {
         // BUG-115: eigene Fenster des Skins; erste Lage mittig über dem Hauptfenster, im
         // Bildschirm (BUG-116), unter Wayland mit dem Hauptfenster als Elternfenster
         for k in 0..self.forms.custom.len() {
-            if !self.forms.custom[k].open {
+            // BUG-122: nur solange der Master sichtbar ist
+            if !self.skin_window_shown(k) {
                 continue;
             }
             if self.forms.custom[k].pos.is_none() {

@@ -117,8 +117,19 @@ fn opt_skin() -> Skin {
 #[test]
 fn scroll_view_content_not_in_initial_size() {
     let skin = opt_skin();
-    assert_eq!(jam_skin_engine::skin_window_forms(&skin), ["opt"]);
+    assert_eq!(
+        jam_skin_engine::skin_window_forms(&skin),
+        [("opt".to_owned(), "Main".to_owned())]
+    );
     let mut f = Form::load(&skin, "opt").unwrap();
+    // BUG-124: die Regel gilt nur für eigene Fenster (der Player schaltet sie dort ein)
+    let mut plain = f.clone();
+    plain.layout((314, 526));
+    assert_eq!(
+        plain.min_size(),
+        (314, 13 + 30 + 46 + (399 + 414 + 287) + 30 + 13)
+    );
+    f.set_scroll_content_free(true);
     assert_eq!(f.min_size(), (314, 526));
     assert_eq!(f.initial_size(), (314, 526));
     f.layout((314, 526));
