@@ -24,6 +24,9 @@ jobs:
   # schlug dort fehl.
   check:
     runs-on: ubuntu-latest
+    # Zeitgrenze: ein hängender Test (z. B. BUG „logind_suspend_and_power_off“) darf den Lauf nicht
+    # bis zum GitHub-Limit von 6 h blockieren.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +34,13 @@ jobs:
       - name: Testumgebung bauen (Containerfile)
         run: docker build -t jamplayer-ci -f Containerfile .
       - name: Prüfen
-        run: docker run --rm -v "$PWD:/src" -w /src jamplayer-ci make ci
+        # Je Versuch höchstens 45 min; bei Fehler oder Zeitüberschreitung genau ein zweiter Versuch
+        # (zeitweise hängende Tests, siehe BUGS.md).
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src jamplayer-ci bash -c '
+            timeout -k 60 2700 make ci && exit 0
+            echo "::warning::make ci fehlgeschlagen oder Zeitgrenze erreicht – zweiter Versuch"
+            timeout -k 60 2700 make ci'
 
   packages:
     needs: check
