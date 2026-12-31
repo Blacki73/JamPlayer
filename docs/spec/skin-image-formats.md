@@ -5,7 +5,7 @@
 optional mehreren Einzelbildern (Zustände/Animation), Rändern für skalierbares Zeichnen (9-Slice)
 und Zeicheneinstellungen.
 
-**Stand:** 2026-12-16 · Spec-Team · Version 1.10 (v1.10: §4.1 überzählige Pixelbytes; v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern; v1.8: §3 zu breite Ränder; v1.9: §3 gleiche Zeilen/Spalten, ersetzt v1.7)
+**Stand:** 2026-12-16 · Spec-Team · Version 1.11 (v1.11: §3 gleiche Zeilen nur mit Rändern A; v1.10: §4.1 überzählige Pixelbytes; v1.1: §5; v1.2: §4.7, §7; v1.3: §4.2/4.3/4.7 durch Beobachtung bestätigt; v1.4: §5 Byte 44, §6 `draw` aus AIMP-Umwandlung; v1.5: §4.5 einfarbige Einzelbilder; v1.6: §4.2 D ohne Bit 2; v1.7: §3 Center mit Rändern; v1.8: §3 zu breite Ränder; v1.9: §3 gleiche Zeilen/Spalten, ersetzt v1.7)
 
 ## Quellen
 - Analyse der Bildressourcen aus 21 Katalog-Skins als Daten (Statistik über alle Felder,
@@ -85,6 +85,14 @@ Rändern A, wie §4.5 v1.5 für einfarbige Einzelbilder, nur in einer Richtung. 
 Richtung gelten Streckmodus und Ränder wie sonst.
 - Beobachtet: WMP11Beta, `PlaylistScrollBar.Skin` (16×12, alle Zeilen gleich, Streckmodus 2,
   A = 0,2,0,2) füllt in AIMP die ganze 16×300 große Leiste, jede Zeile gleich der Bildzeile.
+- **Einschränkung v1.11 (2026-12-31, BUG-130):** Die Regel gilt nur, wenn Ränder A gesetzt sind
+  (mindestens einer ≠ 0) oder der Streckmodus nicht Center ist. Bei Streckmodus 2 (Center) **ohne**
+  Ränder wird das Einzelbild unverändert mittig gezeichnet, auch wenn alle Zeilen gleich sind.
+  Beobachtet: Charm (ACS5, Editor-V5-Standardskin), `Skin.Button.Delete.AccentResource` 13×12,
+  4 Einzelbilder untereinander (je 13×3, alle Zeilen gleich), Center, keine Ränder → in der
+  Referenz ein kleines „−“ mittig im 34×34-Knopf; JamPlayer zeichnete einen 13×34-Balken
+  („weiße Rechtecke“ in der unteren Leiste). Die Beobachtung aus WMP11Beta (A = 0,2,0,2) bleibt
+  gültig.
 - **v1.7 war falsch:** „Streckmodus 2 mit Rändern A wird gestreckt“ widerspricht Bliss 4K.
   Dort haben 73 Bilder Streckmodus 2 mit A = 1,1,1,1, etwa die Symbole der Knöpfe. AIMP zeichnet
   sie unverändert mittig, z. B. den Stern von `pwbBookmarks`. Mit v1.7 stieg die Abweichung von
