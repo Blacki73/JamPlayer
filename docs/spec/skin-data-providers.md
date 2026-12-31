@@ -117,7 +117,19 @@ Aus den Beispielen der Hilfe:
     die A-B-Wiederholung (0 = aus, 1 = A gesetzt, 2 = B gesetzt).
   - Gruppen mit 3 Bildern: n = 6 für an/aus. Die Hilfe nennt diese Form ausdrücklich, ohne zu
     sagen, welcher Zustand entfällt [UNBESTÄTIGT: vermutlich „nicht verfügbar“].
-  - Regel für andere n: Gruppengröße 4, wenn n durch 4 teilbar ist, sonst 3 [UNBESTÄTIGT].
+  - Regel für andere n (v0.11, 2026-12-31, ersetzt „sonst 3“): Gruppengröße 3 nur, wenn n durch 3,
+    aber nicht durch 4 teilbar ist (z. B. 6); sonst 4. Eine Gruppe `State` = k gilt nur, wenn sie
+    vollständig vorhanden ist ((k+1)·Gruppengröße ≤ n), sonst gilt Gruppe 0.
+    - Beobachtet (Referenz, M5 „Skin Settings“, `Skin.TextureEx.Skinopt`, **7 Einzelbilder**:
+      0–2 leerer Kreis normal/hot/gedrückt, 3 oranger Kreis, 4–5 orange, 6 leer): Es zählen nur
+      Einzelbild 0–3 (normal, hot, gedrückt, **nicht verfügbar**); `State` wirkt nicht. Belege:
+      „Playlist tabs“ – Horizontal-Knopf (`Accessibility` = `Value = 1`, `State` = Wert) zeigt bei
+      Wert 0 den orangen Kreis (nicht verfügbar), bei Wert 1 (State 1, verfügbar) den leeren Kreis;
+      Vertical-Knopf (`State` fest 0) zeigt bei Wert 1 (nicht verfügbar) den orangen Kreis. Die
+      gewählte Option ist in M5 also immer der **gesperrte** Knopf. JamPlayer zeigte mit Gruppen zu
+      3 das Gegenteil (Meldung Projektinhaber, BUG-144).
+    - Die Beschriftungen neben den Kreisen (`Button` ohne Aktion) sind in der Referenz **nicht
+      klickbar** (Klick auf „Horizontal“ ändert nichts).
 - **Blinken:** Ist `Flashing` an `State` gebunden, wechselt der Button zwischen Gruppe 0 und 1.
 - **Registerkarten-Button:** `State` = Index der sichtbaren Seite (Z-Order), eine Gruppe je Seite.
 
