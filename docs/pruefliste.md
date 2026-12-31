@@ -7,6 +7,16 @@ im README. Installation und Bedienung: [README.de.md](README.de.md) (Deutsch) bz
 > **Hinweis:** JAM|Player ist eine frühe Alpha-Version. Bitte nur mit einer **Kopie** der
 > Musiksammlung testen, nicht mit den Originaldateien (siehe README).
 
+## Prüfliste 0.14.3 (dritte Runde)
+
+Rückmeldungen zur zweiten Runde und neue Skin-Fenster. Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).
+
+- [ ] **Spaltenfilter als Aufklappfeld** (BUG-113): Filterknopf am Spaltenkopf öffnet das Feld direkt darunter; schließt bei erneutem Klick auf den Knopf, Klick woanders (auch anderes Fenster) und Esc. Text- (Titel/Album/Interpret), Bereichs- (Jahr, Zuletzt gespielt mit Kalender) und Auswahlfilter (Genre usw.).
+- [ ] **Farbschema-Menü M5** (BUG-114): Rechtsklick auf die Palette: lesbar, 5 Einträge mit Trennlinie, „Show more button“ mit Häkchen; Hell/Dunkel wechselt alle Fenster.
+- [ ] **M5 „Skin Settings“** (BUG-115–118): Linksklick auf die Palette öffnet/schließt das Fenster, 314×526 mittig über dem Hauptfenster, keine schwarzen Symbole; Knöpfe Theme und Playback buttons wirken, Rollen im Fenster.
+- [ ] **Auto-Farbschema:** Desktop hell/dunkel umstellen, M5 („Use app settings“) und Messa folgen.
+- [ ] **Bekannt offen:** „Layout“ (Modern/Classic) in Skin Settings stellt nur den Knopf um, das Hauptfenster wechselt noch nicht (Skript mit Docking). Überschriften teils abgeschnitten (fehlende Schrift Segoe UI). Andere eigene M5-Fenster (Equalizer, Lyrics, Info) bitte nur kurz ansehen und Auffälliges notieren.
+
 ## Prüfliste 0.14.3 (zweite Runde)
 
 Rückmeldungen zur ersten Prüfliste 0.14.3. Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut).

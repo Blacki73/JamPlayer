@@ -6510,3 +6510,4 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: skinforms.rs radio_buttons_in_scroll_view_react und gui.rs
             skin_window_radio_buttons_x11 (zusätzlich Klick auf den deckenden Rahmen); neu:
             hittest_b118.rs (vier Tests: HitTestMode 2, 1, 0/fehlend, Verzeichniseintrag).
+2026-12-31 Spec-Team: N8 übernommen, mit echtem M5 bestätigt (Radioknöpfe in Skin Settings wirken). Antwort 554. Prüfliste 0.14.3 dritte Runde, Pakete neu gebaut.
