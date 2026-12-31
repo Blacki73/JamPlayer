@@ -3,7 +3,7 @@
 **Zweck:** Befunde aus dem Vergleich JamPlayer ↔ Referenz mit den Standard-Skins der Skin-Editoren
 V3, V4 und V5 sowie Regeln, damit Eigenheiten der Formate sich nicht vermischen.
 
-**Stand:** 2026-12-31 · Spec-Team · Version 0.4 (v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
+**Stand:** 2026-12-31 · Spec-Team · Version 0.5 (v0.5: §3 Layout-Umschaltung per Skript; v0.4: K9–K11; v0.3: Anhang A; v0.2: K2 Ursache, K7, K8)
 
 ## Quellen
 - Standard-Skins der Editoren V3 (`NewSkin`, `NewSkinAllInOne`, ACS3), V4 (`BlissLite`,
@@ -120,3 +120,29 @@ item LayoutContainer mwCaption [Visibility<-ThemeSettingLayout.Position Value <>
 | K9 | Titel/Interpret/Album fehlen in JamPlayer; Referenz zeigt drei Zeilen über der Technikzeile (`mwiTrackTitle` über `Notificator1` mit `TextFormat="%UserTemplate1"`, `mwtTrackArtist` `%UserTemplate2`, `mwtTrackAlbum` `%UserTemplate3`). Vorgaben in skin-templates.md (Nachtrag). | BUG-132 |
 | K10 | Fortschrittsleiste: Referenz zeigt beim Abspielen die Wellenform-Leiste (graue Fläche 35 hoch, orange Fortschritt, `mwSeekBarWaveform`, `WaveformEnabled` = 1); JamPlayer zeigt eine dünne Linie. | BUG-133 |
 | K11 | Skriptfehler bleiben bei `FindObject('mlTreeToolbar'/'pwToolbar'/'pwbSeparator')` (Zeilen 32–36): Ziele sind **Layout-Elemente** (`LayoutContainer`) bzw. Steuerelemente anderer Formulare; `Set('Color.ID', …)`. | BUG-129 (Rest) |
+
+## 3. Layout-Umschaltung per Skript (Charm, M5; Referenz beobachtet 2026-12-31)
+Charm und M5 bieten in „Skin Settings“ die Layouts Standard (0), Modern (1), Classic (2). Ablauf in
+den Skin-Daten (Charm, Skriptquelle aus dem Editor-Export; M5 gleichartig):
+1. Knöpfe der Layout-Wahl haben einen `Tag` (0/1/2) und als Handler `ThemeClickHandler`:
+   `ALayout := Sender.Get('Tag')`; ist es ≠ `FindObject('ThemeSettingLayout').Get('Position')`, dann
+   `Set('Position', ALayout)`, und wenn `FindObject('AIMPMainForm').Get('WindowState') = 'wsNormal'`:
+   `Set('Height', 1)`, `Set('Width', 1)`.
+2. `ThemeSettingLayout` ist ein `ScriptableOperatorCounter` (Module 3) mit Skript
+   `procedure Execute(var ALayout: Integer)`; es läuft, wenn sich `Position` ändert (und beim Laden mit
+   dem gespeicherten Wert [UNBESTÄTIGT]) und ruft:
+   - `FindObject('<DockBereich>').Set('Restriction', 'NoUndocking' | 'None')` (Modern: kein Abdocken).
+   - `FindObject('MusicLibraryWindow')` bzw. `('PlaylistWindow')` (M5: `ml`, `playlistframe`) liefert das
+     **Formular** als Objekt; daran `Set('RegisterInMenu', Bool)`, `Set('Visible', True)` und die
+     Methoden **`Dock`** / **`Undock`** (Classic: Bibliothek abgedockt, Playlist angedockt; Standard
+     und Modern: beide angedockt).
+   - `FindObject('mlTabsArea').Set('Color.ID', ID)` (Leer-ID = keine Farbe).
+3. Die Sichtbarkeit der Layout-Teile hängt an `ThemeSettingLayout.Position` (z. B. Charm `mwCaption`
+   `Value <> 1`, `mwModernNavPane`/`mwModernBottomBar` `Value = 1`).
+4. **`Width`/`Height` = 1** am Hauptformular heißt: auf die Mindestgröße des neuen Layouts
+   verkleinern (die Anordnung lässt nicht kleiner zu) [aus dem Ergebnis abgeleitet].
+- **Beobachtet (Referenz, Charm, Fenster vorher 920×640):** Modern → Hauptfenster **1018×626**
+  (linke Leiste mit großem Cover, Bibliothek und Playlist angedockt, orange untere Leiste mit
+  Transport/Lautstärke); Classic → Hauptfenster **416×506** (Kopf, Transport, Playlist angedockt),
+  Bibliothek als eigenes Fenster **496×542** (`r-charm-modern.png`, `r-charm-classic.png`).
+- JamPlayer: In M5 ändert die Layout-Wahl bisher nur den Radioknopf (BUG-137).
