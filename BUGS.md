@@ -1689,3 +1689,4 @@ Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit 
 
 **Status:** behoben. `Placement` value 2: x = x(Haupt) + Breite − `margins` rechts (gemessen + 339 bei 353 Breite), y = y(Haupt) + `margins` oben (+ 11); vorher − (links + rechts) = + 325.
 
+- **BUG-146 – Classic: per Skript abgedocktes Bibliotheksfenster nur im Listenbereich bedienbar** (Prüfliste 0.14.3, 6. Runde, Projektinhaber; M5/Charm): Titelleiste lässt sich nicht anklicken, nicht verschieben, nicht maximieren/vergrößern, nicht schließen; Fußzeile (Schnellsuche, Menüknöpfe) reagiert nicht. Liste/Baum funktionieren (N19). Vermutung: Maus/Tasten des eigenen Fensters gehen nur an den Listen-Controller, nicht an die Steuerelemente des abgedockten Formulars (Knöpfe, SearchEdit, Ziehbereich `CaptionAreaHeight`, Rahmen zum Vergrößern).
