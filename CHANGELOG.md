@@ -9,6 +9,14 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Bliss-Skins und Startzustand (BUG-125):** Ob eine eingebettete Playlist bzw. Bibliothek
+  beim ersten Start sichtbar ist, richtet sich nach dem Skin (`InitialVisible`), nicht mehr nach
+  dem Dateiformat; Bliss startet mit Playlist in der vorgesehenen Größe, die Bibliothek als
+  eigenes Fenster. JAM Dark startet wie bisher kompakt.
+- **Charm-Skripte (BUG-129):** Skripte finden Elemente in allen Fenstern des Skins.
+- **M5-Titelzeilen (BUG-131):** Titel, Interpret/Album und Technikzeile erscheinen im
+  Infobereich; zu lange Zeilen laufen durch.
+
 - **M5: Fortschrittsleiste und Symbole (BUG-123):** Die Fortschrittsleiste im Hauptfenster
   erscheint beim Abspielen; die Deckkraft von Elementen gilt wieder immer (die Symbole in
   „Skin Settings“ bleiben fast unsichtbar).

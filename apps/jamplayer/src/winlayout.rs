@@ -737,6 +737,17 @@ impl FormWindow {
         if let Some(s) = self.apply_frame_state() {
             self.saved_size = Some(s);
         }
+        // BUG-125 (Antwort 560): erster Start – die Bibliothek ohne Dock-Bereich als eigenes
+        // Fenster nach `InitialVisible` ihres Formulars (fehlt = sichtbar)
+        if l.is_empty() && !self.ml_embedded() && self.has_library_window() {
+            let hidden = self
+                .forms
+                .library
+                .as_ref()
+                .and_then(|p| p.form.form_property("InitialVisible"))
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"));
+            self.set_library_open(!hidden);
+        }
         self.update();
     }
 }

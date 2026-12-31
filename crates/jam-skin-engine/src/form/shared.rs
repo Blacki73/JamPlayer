@@ -14,12 +14,15 @@ pub struct SharedChanges {
     pub counters: Vec<(String, i64)>,
     /// Von Skripten geänderte Verzeichniseinträge (neuester Stand je ID).
     pub resources: Vec<ResourceEntry>,
+    /// BUG-129: Eigenschaften von Elementen eines anderen Fensters, die ein Skript gesetzt hat
+    /// (Element, Eigenschaft, Wert als Text).
+    pub elements: Vec<(String, String, String)>,
 }
 
 impl SharedChanges {
     /// Nichts geändert?
     pub fn is_empty(&self) -> bool {
-        self.counters.is_empty() && self.resources.is_empty()
+        self.counters.is_empty() && self.resources.is_empty() && self.elements.is_empty()
     }
 
     /// `other` anhängen (spätere Werte gelten).
@@ -30,6 +33,16 @@ impl SharedChanges {
         for e in other.resources {
             self.note_resource(e);
         }
+        for (n, p, v) in other.elements {
+            self.note_element(&n, &p, &v);
+        }
+    }
+
+    pub(super) fn note_element(&mut self, name: &str, prop: &str, value: &str) {
+        self.elements
+            .retain(|(n, p, _)| !(n.eq_ignore_ascii_case(name) && p.eq_ignore_ascii_case(prop)));
+        self.elements
+            .push((name.to_owned(), prop.to_owned(), value.to_owned()));
     }
 
     pub(super) fn note_counter(&mut self, name: &str, v: i64) {
@@ -77,6 +90,10 @@ impl Form {
                 });
                 changed = true;
             }
+        }
+        // BUG-129: Element-Eigenschaften aus Skripten anderer Fenster
+        for (name, prop, value) in &c.elements {
+            changed |= self.apply_element_write(name, prop, value);
         }
         if !c.resources.is_empty() {
             self.resources.begin_update();

@@ -1411,3 +1411,25 @@ Nach Containerformat bzw. Dialekt verzweigen außerhalb der Umwandlung (`jam-ski
 - **BUG-129 – Charm: `FindObject` findet Elemente anderer Formulare nicht** (K7).
 - **BUG-130 – Charm: weiße Rechtecke statt Symbolen in der unteren Leiste** (K8).
 - **BUG-131 – M5: Titelzeilen im Infobereich fehlen** (Antwort 561: `TextFormat` an Bindungen, `StringOperatorConcatenatorNotificator`, `%UserTemplate4/5`).
+
+## BUG-125 – Bliss-Skins starten kompakt ohne eingebettete Playlist
+
+**Status:** behoben in 0.14.3 (t143-n11) [UNBESTÄTIGT mit echtem BlissLite].
+**Befund:** (1) Skins aus ACS4 (und `.jamps`) klappten beim ersten Start alle Dock-Bereiche ein – formatabhängig (R2c/BUG-058). (2) Für einen Dock-Bereich mit eingebettetem Formular zählte nur dessen Mindestgröße, nicht `SizeMinimal` des Bereichs (§7.12 v0.12/v0.13): BlissLite 450×207 statt 450×607.
+**Lösung (Antworten 559/560, `skin-kompatibilitaet.md` v0.2):** Startsichtbarkeit eingebetteter Formulare nach `InitialVisible` (fehlt = sichtbar), unabhängig vom Format (`docked_initially_hidden`); kompakt starten Skins, die es an `PlaylistFrame`/`MusicLibraryFrame` auf False setzen (Messa, Deep Dark). Die Bibliothek ohne Dock-Bereich öffnet beim ersten Start als eigenes Fenster, außer ihr `InitialVisible` ist False. Das `SizeMinimal` des Dock-Bereichs zählt zur Mindestgröße (das Größere aus ihm und der Mindestgröße des Formulars); beim Anordnen bleibt es keine Untergrenze. Dass das Hauptfenster beim Ein-/Ausblenden den Dock-Bereichen folgt, bleibt an `CompatibilityMode` 4 bzw. `.jamps` gebunden (BUG-061, `jamps-format.md` §6; Rückfrage 562). JAM Dark setzt jetzt `InitialVisible` = False an der Playlist (Grundzustand kompakt, `theme-jamdark.md` §5).
+**Tests:** `winvis.rs` `bliss_structure_same_in_acs4_and_acs5` (neu: Nachbau BlissLite als ACS4 und ACS5 → 450×607, Playlist eingebettet, Bibliothek als Fenster, gleiches Bild), `acs4_frames_start_compact_and_unfold` (Muster jetzt mit `InitialVisible` = False wie Messa/Deep Dark), `jamdark_playlist_hide_and_detach` (angepasst: die ACS5-Fassung startet ebenfalls kompakt); `layout_v13.rs` `case27_dock_without_lower_bound` (angepasst: Mindestgröße mit `SizeMinimal`); Testskins: Dock-Bereich des Grund-Testskins `SizeMinimal` 120,8 (vorher 120,40, zählte nicht), Bibliotheksfenster des Formular-Testskins mit `InitialVisible` = False.
+
+## BUG-129 – Charm: `FindObject` findet Elemente anderer Formulare nicht
+
+**Status:** behoben in 0.14.3 (t143-n11).
+**Lösung (K7):** `FindObject` sucht im eigenen Formular, dann in eingebetteten/abgelösten Formularen, dann in den übrigen Formularen des Skins (Namen setzt der Player in jedes Formular, `set_foreign_elements`). Eingebettete Elemente werden direkt gelesen und gesetzt; `Set` an Elementen anderer Fenster geht über die geteilten Änderungen (`SharedChanges::elements`) an das Formular, das sie hat; `Get` dort liefert nil (außer `Name`) [Rückfrage 563].
+**Tests:** `themectl.rs` `find_object_reaches_other_forms` (neu).
+
+## BUG-131 – M5: Titelzeilen im Infobereich fehlen
+
+**Status:** behoben in 0.14.3 (t143-n11) [UNBESTÄTIGT mit echtem M5].
+**Lösung (Antwort 561):** Attribut `TextFormat` an Links: Vorlage auf den Anzeigewert der Quelle (Eingänge von Providern, `DisplayValue` von Textanzeigen und Knöpfen). `StringOperatorConcatenatorNotificator` gab es schon (wie `StringOperatorConcatenator`, ohne Benachrichtigung). `%UserTemplate4` = `%IF(%Artist,%Artist,) - %Album`, `%UserTemplate5` = `%FileFormat, %SampleRate, %BitRate, %BitDepth, %Channels` [UNBESTÄTIGT]. `Layout` Marquee: Textanzeigen, deren Text breiter ist als das Element, laufen wie die Laufschrift mit ihrem eigenen Text [UNBESTÄTIGT: Takt].
+**Tests:** `title_b131.rs` `m5_title_lines` (neu).
+
+## BUG-126, BUG-130 – offen
+Ohne Skin-Daten nicht nachstellbar; Struktur erfragt (Rückfragen 564, 565).

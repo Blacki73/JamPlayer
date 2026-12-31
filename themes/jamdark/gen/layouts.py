@@ -616,8 +616,12 @@ def schema():
         return E('form', {'name': name, 'master': 'AIMPMainForm'}, [E('properties', {}, [
             P('InitialVisible', 'False'), P('RegisterInMenu', 'True'),
             P('DisplayName', display)])])
+    # BUG-125 (Antwort 560): Startsichtbarkeit nach `InitialVisible` – der kompakte
+    # Grundzustand (theme-jamdark.md §5) braucht sie an der eingebetteten Playlist
+    playlist = E('form', {'name': 'PlaylistFrame'}, [E('properties', {}, [
+        P('InitialVisible', 'False')])])
     forms = E('forms', {}, [
-        form('AIMPMainForm'), form('PlaylistFrame'), form('EqualizerFrame', 'Equalizer'),
+        form('AIMPMainForm'), playlist, form('EqualizerFrame', 'Equalizer'),
         form('MusicLibraryFrame', 'Music Library'), form('InfoBoxWindow', 'Information Box'),
         form('QFI'), form('TrayControl')])
     root = E('skin', {}, [E('properties', {}, [res, menu]), forms])

@@ -1302,7 +1302,44 @@ impl FormWindow {
             plays: jam_library::PlayTracker::default(),
             ab: extractl::AbRepeat::default(),
             addon_pending: None,
-        })
+        }
+        .with_shared_element_names())
+    }
+
+    /// BUG-129: Elementnamen aller Formulare des Skins an jedes Formular (für `FindObject`
+    /// aus Skripten der Schema-Provider über Fenstergrenzen).
+    fn with_shared_element_names(mut self) -> Self {
+        let mut names: std::collections::HashSet<String> = self
+            .form
+            .element_names()
+            .into_iter()
+            .map(|n| n.to_ascii_lowercase())
+            .collect();
+        if let Some(e) = &self.eq {
+            names.extend(
+                e.form
+                    .element_names()
+                    .into_iter()
+                    .map(|n| n.to_ascii_lowercase()),
+            );
+        }
+        for p in self.forms.forms_mut() {
+            names.extend(
+                p.form
+                    .element_names()
+                    .into_iter()
+                    .map(|n| n.to_ascii_lowercase()),
+            );
+        }
+        let names = Arc::new(names);
+        self.form.set_foreign_elements(names.clone());
+        if let Some(e) = self.eq.as_mut() {
+            e.form.set_foreign_elements(names.clone());
+        }
+        for p in self.forms.forms_mut() {
+            p.form.set_foreign_elements(names.clone());
+        }
+        self
     }
 
     /// Schreibt den Pin `source.pin` des Elements im ersten Fenster, das es hat (Haupt-,

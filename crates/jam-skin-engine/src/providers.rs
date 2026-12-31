@@ -411,6 +411,10 @@ pub struct Binding {
     pub target_pin: String,
     /// `Expression` (übersetzt); `None` ohne Ausdruck oder bei Übersetzungsfehler.
     pub expression: Option<Expression>,
+    /// BUG-131 (Antwort 561): Attribut `TextFormat` – Vorlage (`skin-templates.md`), die auf
+    /// den Quellwert angewendet wird (z. B. `%IF(%Title,%Title,%FileName)` an
+    /// `prvPlayingFileInfo.FileInfo`).
+    pub text_format: Option<String>,
 }
 
 impl Binding {
@@ -438,11 +442,16 @@ impl Binding {
                     }
                 },
             };
+            let text_format = l
+                .get_attr("TextFormat")
+                .filter(|t| !t.trim().is_empty())
+                .map(str::to_owned);
             out.push(Binding {
                 source: attr("Source"),
                 source_pin: attr("SourcePin"),
                 target_pin,
                 expression,
+                text_format,
             });
         }
         out

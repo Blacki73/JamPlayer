@@ -411,6 +411,9 @@ pub struct Form {
     /// H5c: erstes Objekt je Name und je `link` (klein); Bindings suchen ihre Quelle sonst
     /// in allen Objekten (große ACS4-Layouts: quadratisch).
     name_index: HashMap<String, usize>,
+    /// BUG-129: Elementnamen aller Formulare des Skins (klein; vom Player gesetzt), für
+    /// `FindObject` aus Skripten von Schema-Providern
+    foreign_elements: Arc<std::collections::HashSet<String>>,
     link_index: HashMap<String, usize>,
     /// H5c: per Klick gesetzte Sichtbarkeit von Objekten (`<Element>.Visible`, `ActivePage`).
     vis_override: HashMap<usize, bool>,
@@ -856,6 +859,7 @@ impl Form {
             name: res.name.clone(),
             nodes: Vec::new(),
             name_index: HashMap::new(),
+            foreign_elements: Arc::default(),
             link_index: HashMap::new(),
             vis_override: HashMap::new(),
             undock_hidden: HashMap::new(),
@@ -1945,6 +1949,16 @@ impl Form {
             None if text_inputs => Some(ExprValue::Text(String::new())),
             None => Some(ExprValue::Int(0)),
             Some(b) => {
+                // BUG-131: `TextFormat` – Vorlage auf den Anzeigewert der Quelle
+                if let Some(fmt) = &b.text_format {
+                    if let Some(tv) = self.pin_source.display_value(
+                        &b.source,
+                        self.object_class(&b.source),
+                        &b.source_pin,
+                    ) {
+                        return Some(ExprValue::Text(crate::template::render(fmt, &tv)));
+                    }
+                }
                 let v = match self.skin_provider(&b.source) {
                     Some(q) => self
                         .provider_output(q, &b.source_pin, snapshot, depth + 1)
@@ -2319,6 +2333,25 @@ impl Form {
     /// Alle Objekte, Wurzel zuerst, in Baumreihenfolge (Vorordnung).
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
+    }
+
+    /// BUG-129: Namen aller benannten Elemente dieses und der eingebetteten Formulare.
+    pub fn element_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.nodes.iter().filter_map(|n| n.name.clone()).collect();
+        for d in self.docked.iter().chain(self.undocked.iter()) {
+            v.extend(d.form.element_names());
+        }
+        v
+    }
+
+    /// BUG-129 (`skin-kompatibilitaet.md` K7): Elementnamen aller Formulare des Skins für
+    /// `FindObject` (dieses und eingebettete Formulare); Elemente anderer Fenster werden über
+    /// die geteilten Änderungen geschrieben.
+    pub fn set_foreign_elements(&mut self, names: Arc<std::collections::HashSet<String>>) {
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            d.form.set_foreign_elements(names.clone());
+        }
+        self.foreign_elements = names;
     }
 
     /// Erstes Objekt mit diesem Namen.
@@ -2755,11 +2788,13 @@ impl Form {
         let min = bg.size_min.unwrap_or((0, 0));
         // Dock-Bereich mit eingebettetem Formular (§7.12 v0.12): dessen Mindestgröße im
         // angedockten Zustand minus ContentExtends; SizeMinimal und Textur zählen dann nicht
+        // BUG-125 (Antwort 559, BlissLite 450×607): das `SizeMinimal` des Dock-Bereichs zählt
+        // zusätzlich, maßgeblich ist das Größere [Vorschlag]
         if let Some(d) = self.docked.iter().find(|d| d.node == i) {
             let [l, t, r, b] = self.content_extends(i);
             return (
-                (d.docked_min.0 - l - r).max(0),
-                (d.docked_min.1 - t - b).max(0),
+                (d.docked_min.0 - l - r).max(min.0).max(0),
+                (d.docked_min.1 - t - b).max(min.1).max(0),
             );
         }
         let (cw, ch) = self.children_size(i);
@@ -4035,6 +4070,11 @@ impl Form {
                         &b.source_pin,
                     )?,
                 };
+                // BUG-131: `TextFormat` am Link – Vorlage auf den Quellwert, danach `Template`
+                let v = match &b.text_format {
+                    Some(fmt) => TextValue::Text(template::render(fmt, &v)),
+                    None => v,
+                };
                 let t = if template.is_empty() {
                     v.display()
                 } else {
@@ -4064,6 +4104,16 @@ impl Form {
             .rev()
             .filter(|b| b.target_pin.eq_ignore_ascii_case("DisplayValue"))
             .find_map(|b| {
+                // BUG-131: `TextFormat` – Vorlage auf den Anzeigewert der Quelle
+                if let Some(fmt) = &b.text_format {
+                    if let Some(tv) = self.pin_source.display_value(
+                        &b.source,
+                        self.object_class(&b.source),
+                        &b.source_pin,
+                    ) {
+                        return Some(crate::template::render(fmt, &tv));
+                    }
+                }
                 self.source_value(&b.source, &b.source_pin, &snapshot)
                     .map(|v| match b.apply(v) {
                         ExprValue::Text(t) => t,

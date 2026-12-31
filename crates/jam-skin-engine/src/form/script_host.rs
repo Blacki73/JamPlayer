@@ -981,6 +981,104 @@ fn get_path(list: &[Element], path: &str) -> Option<String> {
     }
 }
 
+/// BUG-129: eingebettetes bzw. abgelöstes Formular (auch tiefer), das ein Element `name` hat.
+fn docked_with_element<'f>(form: &'f mut Form, name: &str) -> Option<&'f mut Form> {
+    for d in form.docked.iter_mut().chain(form.undocked.iter_mut()) {
+        if d.form.local_index(name).is_some() {
+            return Some(&mut d.form);
+        }
+        if let Some(f) = docked_with_element(&mut d.form, name) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+impl Form {
+    /// BUG-129: Eigenschaft `prop` des Elements `name` (dieses oder ein eingebettetes Formular)
+    /// auf `value` setzen, wie `Set` aus einem Skript; `true`, wenn es das Element gab.
+    pub(super) fn apply_element_write(&mut self, name: &str, prop: &str, value: &str) -> bool {
+        let v = match value {
+            "True" => Value::Bool(true),
+            "False" => Value::Bool(false),
+            other => Value::str(other),
+        };
+        let form: &mut Form = if self.local_index(name).is_some() {
+            self
+        } else {
+            match docked_with_element(self, name) {
+                Some(f) => f,
+                None => return false,
+            }
+        };
+        let Some(k) = form.local_index(name) else {
+            return false;
+        };
+        let mut host = FormHost {
+            form,
+            dirty: false,
+            nesting: 0,
+            update_depth: 0,
+            pending: false,
+        };
+        host.set_element(k, prop, &v).is_ok()
+    }
+}
+
+impl FormHost<'_> {
+    /// BUG-129: `Set` an einem Element außerhalb dieses Formulars: eingebettet direkt, sonst
+    /// (anderes Fenster) über die geteilten Änderungen.
+    fn set_element_elsewhere(
+        &mut self,
+        name: &str,
+        prop: &str,
+        value: &Value,
+    ) -> Result<(), String> {
+        let nesting = self.nesting;
+        if let Some(f) = docked_with_element(self.form, name) {
+            let k = f.local_index(name).expect("eben gefunden");
+            let mut host = FormHost {
+                form: f,
+                dirty: false,
+                nesting,
+                update_depth: 0,
+                pending: false,
+            };
+            host.set_element(k, prop, value)?;
+            self.changed();
+            return Ok(());
+        }
+        let text = match value {
+            Value::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
+            other => other.to_text(),
+        };
+        self.form.shared.note_element(name, prop, &text);
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// BUG-129: `Get` an einem Element außerhalb dieses Formulars (eingebettet; ein anderes
+    /// Fenster liefert nil).
+    fn get_element_elsewhere(&mut self, name: &str, prop: &str) -> Result<Value, String> {
+        let nesting = self.nesting;
+        match docked_with_element(self.form, name) {
+            Some(f) => {
+                let k = f.local_index(name).expect("eben gefunden");
+                let host = FormHost {
+                    form: f,
+                    dirty: false,
+                    nesting,
+                    update_depth: 0,
+                    pending: false,
+                };
+                host.get_element(k, prop)
+            }
+            None if prop.eq_ignore_ascii_case("Name") => Ok(Value::str(name)),
+            None => Ok(Value::Nil),
+        }
+    }
+}
+
 impl script::ScriptHost for FormHost<'_> {
     fn find_object(&mut self, name: &str) -> Option<HostRef> {
         // BUG-128: `Theme:<Gruppe>` – Eigenschaftsgruppe des Schemas
@@ -994,9 +1092,11 @@ impl script::ScriptHost for FormHost<'_> {
                 name: group.trim().to_owned(),
             });
         }
+        let found_docked = docked_with_element(self.form, name).is_some();
         let f = &self.form;
-        // Element vor Provider bei gleichem Namen (runtime v0.4 §2.1)
-        let kind = if f.local_index(name).is_some() {
+        // Element vor Provider bei gleichem Namen (runtime v0.4 §2.1); BUG-129: erst das eigene
+        // Formular, dann eingebettete, dann die übrigen Formulare des Skins
+        let kind = if f.local_index(name).is_some() || found_docked {
             HostKind::Element
         } else if f.providers.get(name).is_some() {
             HostKind::Provider
@@ -1010,6 +1110,12 @@ impl script::ScriptHost for FormHost<'_> {
         {
             // Aktionen und eingebaute Quellen des Players [UNBESTÄTIGT, Rückfrage 78]
             HostKind::Action
+        } else if f
+            .foreign_elements
+            .contains(&name.trim().to_ascii_lowercase())
+        {
+            // BUG-129: Element eines anderen Fensters des Skins
+            HostKind::Element
         } else {
             return None;
         };
@@ -1028,13 +1134,10 @@ impl script::ScriptHost for FormHost<'_> {
 
     fn get(&mut self, obj: &HostRef, prop: &str) -> Result<Value, String> {
         match obj.kind {
-            HostKind::Element => {
-                let k = self
-                    .form
-                    .local_index(&obj.name)
-                    .ok_or_else(|| format!("Objekt „{}“ fehlt", obj.name))?;
-                self.get_element(k, prop)
-            }
+            HostKind::Element => match self.form.local_index(&obj.name) {
+                Some(k) => self.get_element(k, prop),
+                None => self.get_element_elsewhere(&obj.name.clone(), prop),
+            },
             HostKind::Provider => self.get_provider(&obj.name, prop),
             HostKind::Resource => self.resource_get(&obj.name, prop),
             HostKind::Form => {
@@ -1091,13 +1194,10 @@ impl script::ScriptHost for FormHost<'_> {
 
     fn set(&mut self, obj: &HostRef, prop: &str, value: &Value) -> Result<(), String> {
         match obj.kind {
-            HostKind::Element => {
-                let k = self
-                    .form
-                    .local_index(&obj.name)
-                    .ok_or_else(|| format!("Objekt „{}“ fehlt", obj.name))?;
-                self.set_element(k, prop, value)
-            }
+            HostKind::Element => match self.form.local_index(&obj.name) {
+                Some(k) => self.set_element(k, prop, value),
+                None => self.set_element_elsewhere(&obj.name.clone(), prop, value),
+            },
             HostKind::Provider => self.set_provider(&obj.name, prop, value),
             HostKind::Resource => self.resource_set(&obj.name, prop, value),
             HostKind::Form if prop.eq_ignore_ascii_case("Docked") => {
@@ -1206,6 +1306,7 @@ impl script::ScriptHost for FormHost<'_> {
                     Expression::parse(expression.trim())
                         .map_err(|e| format!("Ausdruck „{expression}“: {e}"))?,
                 ),
+                text_format: None,
             };
             b.apply(v)
         };

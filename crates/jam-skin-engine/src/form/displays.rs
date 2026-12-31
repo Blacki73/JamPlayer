@@ -126,7 +126,25 @@ impl Form {
 
     /// `RunningLine`.
     pub(super) fn is_running_line(&self, i: usize) -> bool {
-        self.is_class(i, "RunningLine")
+        self.is_class(i, "RunningLine") || self.is_marquee(i)
+    }
+
+    /// BUG-131: Textanzeige mit `Layout` Marquee, deren Text breiter ist als das Element –
+    /// läuft wie die Laufschrift (§4) mit ihrem eigenen Text [UNBESTÄTIGT: Takt und Abstand].
+    fn is_marquee(&self, i: usize) -> bool {
+        let n = &self.nodes[i];
+        if !(self.is_class(i, "TextDisplay") || self.is_class(i, "TextDisplayEx")) {
+            return false;
+        }
+        if !props::value(&n.properties, "Layout")
+            .is_some_and(|v| v.to_ascii_lowercase().contains("marquee"))
+        {
+            return false;
+        }
+        let Some(txt) = self.text_of(i).filter(|t| !t.is_empty()) else {
+            return false;
+        };
+        text::measure(&self.fonts, &self.running_style(i), &txt).is_some_and(|w| w > n.rect.w)
     }
 
     /// Zahlenwert am Pin `DisplayValue` (§2, §3): Ausdruck des Bindings angewandt; Anzeigewerte
@@ -211,6 +229,10 @@ impl Form {
     pub fn running_text(&self, i: usize) -> Option<String> {
         if !self.is_running_line(i) {
             return None;
+        }
+        if !self.is_class(i, "RunningLine") {
+            // BUG-131: Marquee mit eigenem Text
+            return self.text_of(i).filter(|t| !t.is_empty());
         }
         let v = self
             .pin_source
