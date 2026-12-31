@@ -15,6 +15,9 @@ Pakete in `dist/` mit 0.14.3 im Namen (neu gebaut). Bitte mit deiner üblichen S
 - [ ] **M5 Layout-Wahl (BUG-137/142):** In „Skin Settings“ Modern wählen → Hauptfenster wird größer (linke Leiste mit großem Cover, unten orange Leiste mit Transport/Lautstärke). Classic → kompaktes Hauptfenster mit Playlist, Bibliothek als eigenes Fenster mit Titeln. Standard → wieder wie beim Start. Nach Neustart bleibt das gewählte Layout.
 - [ ] **Charm (falls installiert):** dieselbe Probe; Modern 1018×626, Classic mit eigenem Bibliotheksfenster.
 - [ ] **Bibliotheksfenster in Classic:** schließen über ✕ und über das Hauptmenü wieder öffnen.
+- [ ] **M5 Optionsknöpfe (BUG-144):** „Playlist tabs“, „Cover art“ usw. zeigen die gewählte Option orange markiert (die andere leer); Klick auf den Kreis wechselt.
+- [ ] **ACS3-Skins mit Equalizer-Fenster (BUG-143):** beim ersten Start offen, rechts neben dem Hauptfenster (nur ohne gespeicherten Zustand).
+- [ ] **Fenstergrößen beim Start (BUG-145):** eigene ältere Skins mit angedockter Playlist – Höhe wie in AIMP.
 
 ## Prüfliste 0.14.3 (fünfte Runde)
 
