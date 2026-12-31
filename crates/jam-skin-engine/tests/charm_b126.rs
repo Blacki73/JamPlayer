@@ -69,17 +69,28 @@ fn button(name: &str, anchors: &str, margins: &str, size: &str) -> Element {
 }
 
 fn skin() -> Skin {
+    skin_with(false)
+}
+
+/// `fixed`: `mwNavigation` mit `AllowResizeByWidth`/`AllowResizeByHeight` = False wie im echten
+/// Charm (N13, `jam-theme layout`: „fest BH“).
+fn skin_with(fixed: bool) -> Skin {
+    let mut nav_props = vec![
+        prop("SizeMaximal", "310,0"),
+        prop("SizeMinimal", "310,0"),
+        prop("Alignment", "laClient"),
+        prop("AlignmentLevel", "1"),
+        prop("AutoHide", "True"),
+        prop("AutoHideParentSizeThreshold", "720"),
+    ];
+    if fixed {
+        nav_props.push(prop("AllowResizeByWidth", "False"));
+        nav_props.push(prop("AllowResizeByHeight", "False"));
+    }
     let navigation = item(
         "LayoutContainer",
         "mwNavigation",
-        vec![
-            prop("SizeMaximal", "310,0"),
-            prop("SizeMinimal", "310,0"),
-            prop("Alignment", "laClient"),
-            prop("AlignmentLevel", "1"),
-            prop("AutoHide", "True"),
-            prop("AutoHideParentSizeThreshold", "720"),
-        ],
+        nav_props,
         vec![],
         vec![
             button("mwbPrevTrack", "1,0,0,0", "15,0,276,20", "24,24"),
@@ -253,4 +264,23 @@ fn charm_navigation_inside_controls_row() {
     assert!(node(&f, "mwCompactNavigationHost").visible);
     assert!(node(&f, "mwControlPanelCompact").visible);
     assert!(!node(&f, "mwControlPanel").visible);
+}
+
+/// BUG-126 (Ursache, N13): `SizeMinimal` = `SizeMaximal` = 310,0 mit `AllowResizeBy…` = False
+/// hielt die Höhe 0 fest, `mwbPlay` lag bei y −22. Eine 0 in `SizeMaximal` heißt „keine
+/// Grenze“: 310 breit fest, Höhe frei → 117 hoch, `mwbPlay` 28 unter der Zeilenoberkante.
+#[test]
+fn charm_fixed_navigation_height_is_free() {
+    let mut f = Form::load(&skin_with(true), "Main").unwrap();
+    f.layout((920, 640));
+    let row = node(&f, "mwControls").rect;
+    let nav = node(&f, "mwNavigation").rect;
+    assert_eq!((nav.w, nav.h), (310, 117), "{nav:?}");
+    assert_eq!(nav.y, row.y);
+    let play = node(&f, "mwbPlay").rect;
+    assert_eq!(play.y - row.y, (117 - 60) / 2, "{play:?} in {row:?}");
+    for b in ["mwbPrevTrack", "mwbStop", "mwbPause", "mwbNextTrack"] {
+        let r = node(&f, b).rect;
+        assert!(r.y >= row.y && r.bottom() <= row.bottom(), "{b} {r:?}");
+    }
 }

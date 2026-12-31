@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout>
+  <items>
+    <item class="LayoutContainer" name="pnBody">
+      <properties>
+        <property name="Alignment" value="laClient"/>
+        <property name="AlignmentMargins" value="2,2,2,2"/>
+      </properties>
+      <controls>
+        <control class="Button" name="pnButton">
+          <properties>
+            <property name="PlaceInfo" anchors="0,1,1,0" margins="0,4,4,0" Size="24,24"/>
+          </properties>
+        </control>
+      </controls>
+    </item>
+  </items>
+</layout>

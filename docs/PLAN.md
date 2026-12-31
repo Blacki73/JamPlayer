@@ -590,6 +590,9 @@ BUG-129 (`FindObject` über Formulargrenzen), BUG-131 (`TextFormat`, `%UserTempl
 BUG-126/130 offen (Daten erfragt) (Auftrag 0.14.3/N11, t143-n11).
 BUG-130 (gleiche Zeilen nur mit Rändern), Nachträge 555/558, ACS3-Vergleichstest; BUG-126 mit
 Anhang A nicht nachgestellt (Rückfrage 566) (Auftrag 0.14.3/N12, t143-n12).
+Diagnosewerkzeug `jam-theme layout`/`res` für die Ist-Werte zu BUG-126/130 (mit `fram`/`ifam`),
+BUG-126 behoben (`SizeMaximal` 0 = frei auch bei `AllowResizeBy…` = False) (Auftrag 0.14.3/N13,
+t143-n13).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor
