@@ -18,7 +18,9 @@ Versionen übergehen die Felder.
 - **Charm-Fortschrittsleiste (BUG-133):** Beim Abspielen erscheint die breite Leiste mit
   Fortschritt statt einer dünnen Linie (vorläufig ohne Wellenform).
 - **Charm-Farben (BUG-129):** Skripte färben auch Werkzeugleisten anderer Fenster um, ohne
-  Skriptfehler.
+  Skriptfehler – auch beim Start und in eingebetteten Fenstern.
+- **Umgewandelte ACS3/ACS4-Skins:** einfarbige Flächen bleiben nach dem Speichern als ACS5 im
+  Skin-Editor erhalten (die Umwandlung schreibt die Farbangaben wie das Original).
 - **Verweise und Schnellsuche (Nachträge BUG-119/127):** Pfeiltasten im Suchfeld des Baums
   bewegen die Auswahl im Baum; Verweise in Skins öffnen keine Adresse, wenn der Skin das
   abfängt; Hintergrundfarben in formatiertem Text werden gezeichnet.

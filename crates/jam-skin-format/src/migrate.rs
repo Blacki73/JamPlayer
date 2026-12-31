@@ -252,11 +252,16 @@ pub fn migrate_skin(skin: &Skin) -> Result<Migrated> {
     })
 }
 
-/// ASEIMG32/MySknImg → ACLIMG32 (`skin-image-formats.md` §6); ACLIMG32 bleibt bytegleich.
+/// ASEIMG32/MySknImg → ACLIMG32 (`skin-image-formats.md` §6); ACLIMG32 bleibt bytegleich,
+/// außer es fehlt `ifam` (Antwort 569: die Umwandlung schreibt `ifam` wie die Referenz,
+/// [`SkinImage::reference_ifam`]) oder §4.8 setzt Content Offsets.
 fn convert_image(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
     match sniff(&r.data) {
         DataFormat::Aseimg32 => {}
-        DataFormat::Aclimg32 => return apply_offsets_aclimg(r, ctx),
+        DataFormat::Aclimg32 => {
+            let data = apply_offsets_aclimg(r, ctx);
+            return with_reference_ifam(data);
+        }
         // MySknImg gehört zu Stufe 1 (abgelehnt); die Abbildung in Spec §6 ist nur informativ.
         DataFormat::MySknImg => ctx.warn(
             "MySknImg in Stufe 2/4 unerwartet; Umwandlung nach der informativen Regel (Spec §6)",
@@ -267,6 +272,8 @@ fn convert_image(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
     let converted = read_image(&r.data).and_then(|img| {
         debug_assert!(img.source != ImageFormat::Aclimg32);
         let mut c = img.to_aclimg32();
+        // Antwort 569: `ifam` wie die Referenz (`fram` bleibt, §5)
+        c.ifam = Some(c.reference_ifam());
         if let (Some([left, top, right, bottom]), Some(l)) = (offsets, c.layout.as_mut()) {
             l.content_offsets = ContentOffsets {
                 left,
@@ -286,6 +293,19 @@ fn convert_image(r: &Resource, ctx: &mut Ctx<'_>) -> Vec<u8> {
             r.data.clone()
         }
     }
+}
+
+/// Antwort 569: ACLIMG32 ohne `ifam` bekommt es wie von der Referenz; mit `ifam` bleibt es
+/// unverändert (bytegleich).
+fn with_reference_ifam(data: Vec<u8>) -> Vec<u8> {
+    let Ok(mut img) = read_image(&data) else {
+        return data;
+    };
+    if img.ifam.is_some() {
+        return data;
+    }
+    img.ifam = Some(img.reference_ifam());
+    write_aclimg32(&img).unwrap_or(data)
 }
 
 /// §4.8 für ein bereits vorhandenes ACLIMG32: B nur setzen, wenn es noch 0 ist; sonst Warnung.

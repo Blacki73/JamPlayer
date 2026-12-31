@@ -1500,3 +1500,19 @@ Ohne Codebezug zu N12 je zeitweise rot, im nächsten Lauf grün: `wayland.rs` `w
 **Ursache:** Die Namen für `FindObject` über Fenstergrenzen kamen nur aus geladenen Formularen; `Set('Color.ID', …)` schrieb nur eine flache Eigenschaft, die Farbe des Elements blieb.
 **Lösung:** `skin_element_names` sammelt die Namen aller `item`/`control` aus allen Layout-Dokumenten des Skins (auch nicht geladene Formulare); `Set('Color'|'Color.Value'|'Color.ID', …)` ändert die Farbe des Elements (Verweis bzw. eigener Wert), auch über die geteilten Änderungen in anderen Fenstern.
 **Tests:** `themectl.rs` `find_object_sets_color_of_layout_elements_elsewhere` (neu; ohne die Änderung „Zugriff auf nil“).
+
+## BUG-129 Rest 2 – „Zugriff auf nil (Set)“ beim Start (t143-n15)
+
+**Status:** behoben in 0.14.3 (t143-n15).
+**Ursache:** Die Elementnamen aller Formulare bekam jedes Formular erst nach dem Laden vom Player (`with_shared_element_names`). Läuft ein Formularskript schon beim ersten Layout davor (eingebettete Formulare, Zusatzfenster wie „Skin Settings“), fand `FindObject` Elemente anderer Formulare nicht – je Ziel genau einmal (Charm `ThemeAppearanceSwitcher` 32:34, 34:30, 36:33: `mlTableToolbar`, `pwToolbar`, `mlbSeparator`).
+**Lösung:** Der Lader (`FormLoader`, auch `Form::load`) gibt jedem Formular – auch eingebetteten – die Namen aller `item`/`control` aller Layout-Dokumente des Skins schon beim Laden mit (`skin_element_names`, einmal je Ladevorgang).
+**Tests:** `findobject_b129.rs` `find_object_in_every_form_context`, `single_form_load_knows_other_documents` (neu: Schema-Skript, Zusatzfenster, eingebettete Bibliothek, nie geladenes Formular; ohne die Änderung genau „Zugriff auf nil („Set“)“).
+
+## BUG-133 Nachtrag – `Waveform.Offsets` (t143-n15)
+Antwort 568 bestätigt den Übergang (Farben `Waveform.*`, Fläche innerhalb `Waveform.Offsets`; gestoppt verborgen über den Helper). Die Ränder wirkten schon (in der Gruppe bzw. flach), jetzt mit Test und ohne Unterscheidung der Groß-/Kleinschreibung. **Tests:** `waveform_b133.rs` `waveform_offsets_inset_area_and_progress` (neu: 1,4,1,4 → 198×27).
+
+## BUG-130 Nachtrag – `ifam` aus der Umwandlung (Antwort 569, t143-n15)
+Die Umwandlung ACS3/ACS4 → ACS5 schreibt `ifam` wie die Referenz (`SkinImage::reference_ifam`: einfarbig X = Y = Farbe, sonst X = Y = Code der Deckkraft 0/1/2 [Code UNBESTÄTIGT]) für ASEIMG32 und für ACLIMG32 ohne `ifam`; `fram` bleibt. Ein vorhandenes `ifam` bleibt bytegleich. Die Ergänzung beim Entpacken in der Engine (`legacy_ifam`, N14) entfällt – Formatwissen nur in der Umwandlung (`skin-kompatibilitaet.md` §1). **Tests:** `migrate.rs` `conversion_writes_reference_ifam` (neu), `scrollbar_orientation_and_offsets` (angepasst: ACLIMG32 mit gesetztem B unverändert bis auf das ergänzte `ifam`); `layout_v12.rs` `uniform_frame_fills_target` (angepasst: Fall „umgewandelt“ über `reference_ifam` statt Stufe ohne `ifam`; `legacy_ifam_marks_uniform_frames` entfällt); `diag_golden.rs` `res_golden` (Fall ACS4 über `reference_ifam`).
+
+## Hinweis – instabile Tests, Stand t143-n15
+Bei hoher Last (Load 11–13) scheiterte `wayland_settings_folder_field_keeps_dialog_usable` in N14/N15 in 6 von 12 Läufen (je eine Sitzung, s2-auto oder s2-130: Klick auf den Dialog ohne Wirkung) und `resume_continues_at_saved_position` in 2 von 12; einmal `jam-skin-editor` `import_assign_save_reopen` („X-Server: Connection reset“). Ohne Codebezug, noch nicht behoben.

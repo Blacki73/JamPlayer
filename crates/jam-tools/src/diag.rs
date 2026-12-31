@@ -15,8 +15,8 @@ use std::fmt::Write as _;
 
 use jam_render::FillMode;
 use jam_skin_engine::{
-    draw_rule, legacy_ifam, load_schema, Alignment, DrawMethod, FillAxis, Form, FormLoader,
-    HiddenReason, LayoutDirection, NodeKind, ResourceClass, Resources, TextureRef,
+    draw_rule, load_schema, Alignment, DrawMethod, FillAxis, Form, FormLoader, HiddenReason,
+    LayoutDirection, NodeKind, ResourceClass, Resources, TextureRef,
 };
 use jam_skin_format::image::{read_image, Orientation, SkinImage, StretchMode};
 use jam_skin_format::xml::{read_any, Element, ImageSet};
@@ -457,18 +457,10 @@ fn find_refs<'a>(e: &'a Element, id: &str, stack: &mut Vec<&'a Element>, out: &m
 /// Bild `name` mit Bildsatz: (dpi, Ressourcenname, Bild) je Variante, Grundbild (96 dpi)
 /// zuerst; dazu die Zeile zum Bildsatz.
 fn image_variants(skin: &Skin, name: &str) -> (String, Vec<(u32, String, Option<SkinImage>)>) {
-    // BUG-130 (v1.12): wie die Engine – umgewandelte ACS3/ACS4-Skins ohne `ifam` bekommen es
-    // wie von der Umwandlung (X = Y bei einfarbigen Einzelbildern)
-    let legacy = skin.compatibility_mode.is_some();
+    // umgewandelte ACS3/ACS4-Skins haben `ifam` aus der Umwandlung (Antwort 569)
     let load = |n: &str| {
         skin.resolve(Some(ResourceKind::Image), n)
             .and_then(|r| read_image(&r.data).ok())
-            .map(|mut i| {
-                if legacy && i.ifam.is_none() {
-                    i.ifam = Some(legacy_ifam(&i));
-                }
-                i
-            })
     };
     if let Some(set) = skin.resolve(Some(ResourceKind::ImageSet), name) {
         let parsed = read_any(&set.data)
@@ -660,12 +652,6 @@ pub fn res_report(skin: &Skin, id: &str, dst: Option<(i32, i32)>) -> Result<Stri
         .unwrap_or_default();
     let mut out = String::new();
     let _ = writeln!(out, "# Ressource {id}");
-    if let Some(stage) = skin.compatibility_mode {
-        let _ = writeln!(
-            out,
-            "Umwandlung | Stufe {stage}: fehlendes ifam ergänzt wie von der Umwandlung (X = Y bei einfarbigen Einzelbildern, v1.12)"
-        );
-    }
     // Verweise in allen Layout-Dokumenten (Schema eingeschlossen)
     for r in skin
         .resources

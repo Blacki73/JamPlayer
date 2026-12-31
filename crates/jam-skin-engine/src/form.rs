@@ -332,50 +332,12 @@ struct LazyImage {
     /// (`ui-scaling.md` §3.2); leer ohne Bildsatz.
     alts: Arc<[(u32, LazyImage)]>,
     dpi: u32,
-    /// BUG-130 (`skin-image-formats.md` §4.5 v1.12): Bild eines umgewandelten ACS3/ACS4-Skins;
-    /// fehlt `ifam`, wird es beim Entpacken wie von der Umwandlung ergänzt ([`legacy_ifam`]).
-    legacy: bool,
-}
-
-/// BUG-130 (`skin-image-formats.md` §4.5 v1.12): `ifam`, wie die Umwandlung von ACS3/ACS4 es
-/// schreibt – je Einzelbild X = Y = Farbe, wenn alle Pixel gleich sind (Farbe als ARGB ohne
-/// Vormultiplikation), sonst die Codes 2, 1 (X ≠ Y). So bleibt für ACS3/ACS4 die Pixelprüfung.
-pub fn legacy_ifam(img: &SkinImage) -> jam_skin_format::image::FrameColors {
-    let n = img.frame_count().max(1);
-    let entries = (0..n)
-        .map(|k| {
-            let colour = img.pixels.as_ref().and_then(|px| {
-                let fr = img.frame_rect(k)?;
-                let src = Rect::new(fr.x as i32, fr.y as i32, fr.width as i32, fr.height as i32);
-                uniform_color(px.width, &px.data, src)
-            });
-            match colour {
-                Some([b, g, r, a]) => {
-                    // BGRA vormultipliziert → ARGB
-                    let un = |c: u8| {
-                        if a == 0 {
-                            0
-                        } else {
-                            ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255)
-                        }
-                    };
-                    let argb = (u32::from(a) << 24) | (un(r) << 16) | (un(g) << 8) | un(b);
-                    (argb, argb)
-                }
-                None => (2, 1),
-            }
-        })
-        .collect();
-    jam_skin_format::image::FrameColors {
-        a: 0,
-        b: n,
-        entries,
-    }
 }
 
 /// BUG-130 (`skin-image-formats.md` §4.5 v1.12): Einzelbild `k` als Farbfläche – alle Pixel
 /// gleich und `ifam` nennt für das Einzelbild X = Y. Ohne `ifam` (ACS5) oder mit X ≠ Y wird
-/// nach Streckmodus gezeichnet. Liefert die Farbe.
+/// nach Streckmodus gezeichnet. Umgewandelte ACS3/ACS4-Skins haben `ifam` aus der Umwandlung
+/// (Antwort 569, `SkinImage::reference_ifam`). Liefert die Farbe.
 fn colour_area(
     img: &SkinImage,
     k: u32,
@@ -461,7 +423,6 @@ impl LazyImage {
             late: LateWarnings::default(),
             alts: Arc::new([]),
             dpi: 96,
-            legacy: false,
         }
     }
 
@@ -470,10 +431,7 @@ impl LazyImage {
             .get_or_init(|| {
                 let data = self.data.as_ref()?;
                 match read_image(data) {
-                    Ok(mut i) => {
-                        if self.legacy && i.ifam.is_none() {
-                            i.ifam = Some(legacy_ifam(&i));
-                        }
+                    Ok(i) => {
                         let img = Arc::new(i);
                         register_variants(&img, self.dpi, &self.alts);
                         Some(img)
@@ -663,6 +621,10 @@ struct LoadCtx {
     /// gerade geladene Formular eingebettet wird (innerstes zuletzt). Sie werden selbst gerade
     /// geladen (Zyklenschutz), liefern ihre Objekte aber schon.
     parents: Vec<Vec<ForeignObject>>,
+    /// BUG-129 Rest 2: Elementnamen aller Layout-Dokumente des Skins ([`skin_element_names`]),
+    /// einmal je Ladevorgang; jedes geladene Formular (auch eingebettete) kennt sie von Anfang
+    /// an, bevor sein Formularskript beim ersten Layout läuft.
+    element_names: Option<Arc<std::collections::HashSet<String>>>,
 }
 
 /// Vorgemerkte Bilder eines Ladevorgangs mit der Warnung beim Auflösen (H5c).
@@ -987,7 +949,10 @@ impl Form {
             name: res.name.clone(),
             nodes: Vec::new(),
             name_index: HashMap::new(),
-            foreign_elements: Arc::default(),
+            foreign_elements: ctx
+                .element_names
+                .get_or_insert_with(|| Arc::new(skin_element_names(skin)))
+                .clone(),
             link_index: HashMap::new(),
             vis_override: HashMap::new(),
             undock_hidden: HashMap::new(),
@@ -2806,8 +2771,6 @@ impl Form {
                     .push(format!("Bildsatz „{reference}“ nicht lesbar")),
             }
         }
-        // BUG-130 (v1.12): umgewandelte ACS3/ACS4-Skins (Stufe gesetzt) behalten die Pixelprüfung
-        let legacy = skin.compatibility_mode.is_some();
         let lazy = |name: &str, late: &LateWarnings| {
             let r = index.resolve(skin, Some(ResourceKind::Image), name)?;
             [&b"ACLIMG32"[..], b"ASEIMG32", b"MySknImg"]
@@ -2820,7 +2783,6 @@ impl Form {
                     late: late.clone(),
                     alts: Arc::new([]),
                     dpi: 96,
-                    legacy,
                 })
         };
         let alts: Arc<[(u32, LazyImage)]> = others
@@ -2851,7 +2813,6 @@ impl Form {
                 late: self.late_warnings.clone(),
                 alts,
                 dpi: base_dpi,
-                legacy,
             },
         };
         shared.insert(key.clone(), (img.clone(), self.warnings[before..].to_vec()));
@@ -4030,7 +3991,8 @@ impl Form {
                 .is_some_and(|v| v.as_int() != 0)
     }
 
-    /// BUG-133 (K10, Übergang [UNBESTÄTIGT]): Wellenform-Leiste ohne Wellenform-Daten wie die
+    /// BUG-133 (K10, Antwort 568: Farben `Waveform.*` und `Waveform.Offsets` bestätigt):
+    /// Wellenform-Leiste ohne Wellenform-Daten wie die
     /// Referenz vor dem Einlesen – Fläche in `Waveform.Color`, Fortschritt ⌊p · W⌋ in
     /// `Waveform.ColorProgress`, innerhalb von `Waveform.Offsets` (l, o, r, u); das Bild
     /// (`Skin`/`SkinThumb`) kommt wie sonst darüber.
@@ -4042,9 +4004,10 @@ impl Form {
             .or_else(|| {
                 props::find(&self.nodes[i].properties, "Waveform")
                     .and_then(|g| {
-                        g.children
-                            .iter()
-                            .find(|c| c.get_attr("name") == Some("Offsets"))
+                        g.children.iter().find(|c| {
+                            c.get_attr("name")
+                                .is_some_and(|n| n.eq_ignore_ascii_case("Offsets"))
+                        })
                     })
                     .and_then(|e| e.get_attr("value"))
             })

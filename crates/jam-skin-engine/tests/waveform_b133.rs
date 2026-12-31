@@ -32,6 +32,11 @@ fn link(source: &str, pin: &str, target: &str) -> Element {
 /// `nested`: Farben als Gruppe `Waveform` mit Unterelementen, sonst flach
 /// (`Waveform.Color.Value`).
 fn skin(nested: bool) -> Skin {
+    skin_with(nested, None)
+}
+
+/// Wie [`skin`]; `offsets`: `Waveform.Offsets` (in der Gruppe bzw. flach).
+fn skin_with(nested: bool, offsets: Option<&str>) -> Skin {
     let mut props = Element::new("properties")
         .child(
             Element::new("property")
@@ -47,12 +52,14 @@ fn skin(nested: bool) -> Skin {
                 .child(link("prvPlayingFileInfo", "Waveform", "Waveform")),
         );
     if nested {
-        props = props.child(
-            Element::new("property")
-                .attr("name", "Waveform")
-                .child(colour("Color", 0xFF80_8080))
-                .child(colour("ColorProgress", 0xFFFF_8000)),
-        );
+        let mut g = Element::new("property")
+            .attr("name", "Waveform")
+            .child(colour("Color", 0xFF80_8080))
+            .child(colour("ColorProgress", 0xFFFF_8000));
+        if let Some(o) = offsets {
+            g = g.child(prop("Offsets", o));
+        }
+        props = props.child(g);
     } else {
         props = props
             .child(prop("Waveform.Color.Value", &0xFF80_8080u32.to_string()))
@@ -60,6 +67,9 @@ fn skin(nested: bool) -> Skin {
                 "Waveform.ColorProgress.Value",
                 &0xFFFF_8000u32.to_string(),
             ));
+        if let Some(o) = offsets {
+            props = props.child(prop("Waveform.Offsets", o));
+        }
     }
     let seek = Element::new("control")
         .attr("class", "SeekBar")
@@ -138,5 +148,29 @@ fn waveform_seekbar_area_with_progress() {
         let mut s = Surface::new(200, 35).unwrap();
         f.render(&mut s);
         assert_eq!(px(&s, 100, 17), [0, 0, 0, 0]);
+    }
+}
+
+/// BUG-133 (Antwort 568): `Waveform.Offsets` (Charm 1,4,1,4) begrenzen Fläche und Fortschritt –
+/// bei 200×35 also x 1…198, y 4…30 (27 hoch), Fortschritt ⌊0,25 · 198⌋ = 49.
+#[test]
+fn waveform_offsets_inset_area_and_progress() {
+    const GREY: [u8; 4] = [0x80, 0x80, 0x80, 0xFF];
+    const ORANGE: [u8; 4] = [0x00, 0x80, 0xFF, 0xFF];
+    const NONE: [u8; 4] = [0, 0, 0, 0];
+    for nested in [true, false] {
+        let mut f = Form::load(&skin_with(nested, Some("1,4,1,4")), "Main").unwrap();
+        f.set_pin_source(state(PlayStatus::Playing));
+        f.layout((200, 35));
+        let mut s = Surface::new(200, 35).unwrap();
+        f.render(&mut s);
+        assert_eq!(px(&s, 0, 17), NONE, "links außerhalb (nested {nested})");
+        assert_eq!(px(&s, 1, 3), NONE, "oben außerhalb");
+        assert_eq!(px(&s, 1, 4), ORANGE);
+        assert_eq!(px(&s, 49, 30), ORANGE);
+        assert_eq!(px(&s, 50, 30), GREY);
+        assert_eq!(px(&s, 198, 30), GREY);
+        assert_eq!(px(&s, 198, 31), NONE, "unten außerhalb");
+        assert_eq!(px(&s, 199, 17), NONE, "rechts außerhalb");
     }
 }
