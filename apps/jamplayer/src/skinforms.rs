@@ -894,4 +894,42 @@ mod tests {
         let s3 = lib_window(&mut w).unwrap();
         assert_eq!(s3.pos, Some((40, 50)));
     }
+
+    /// BUG-138 (`skin-kompatibilitaet.md` §4): M5 – die Layout-Wahl sind `Switch`-Elemente mit
+    /// `OnClick` = `ThemeClickHandler` (Bindungen nur `Accessibility`/`State`); ein Klick ruft den
+    /// Handler mit `Sender` = Schalter wie bei `Button`.
+    #[test]
+    fn m5_switches_run_on_click_handler() {
+        let (skin, _) = super::super::load_skin(&testskin::acs5_layout_switch_m5()).unwrap();
+        let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(std::path::Path::new("/nirgends/M5.acs5"), None);
+        w.render(w.size);
+        w.update();
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        w.render_extra(key_of(k), (120, 40));
+        let vis = |w: &FormWindow, n: &str| w.form.find(n).unwrap().visible;
+        for (b, part) in [(1, "ModernPane"), (2, "ClassicBar")] {
+            let (x, y) = (b * 40 + 20, 20);
+            w.extra_pointer(key_of(k), PointerEvent::Moved(x, y));
+            w.extra_pointer(key_of(k), PointerEvent::Pressed(x, y, PointerButton::Left));
+            w.extra_pointer(key_of(k), PointerEvent::Released(x, y, PointerButton::Left));
+            w.update();
+            let r = w.external();
+            w.render(r.resize.unwrap_or(w.size));
+            w.update();
+            w.render_extra(key_of(k), (120, 40));
+            assert!(vis(&w, part), "Schalter {b}: {part} sichtbar");
+            assert_eq!(
+                w.skin_counters_now()
+                    .get("m5.acs5")
+                    .and_then(|m| m.get("ThemeSettingLayout")),
+                Some(&i64::from(b))
+            );
+        }
+        assert!(
+            w.form.undocked_form("Lib").is_some(),
+            "Classic per Schalter"
+        );
+    }
 }

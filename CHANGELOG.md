@@ -9,6 +9,9 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Skriptmeldungen (BUG-139):** Skins, die Elemente ansprechen, die es nicht gibt (Charm,
+  M5), erzeugen keine Fehlermeldung mehr; das Skript läuft weiter wie im Original.
+
 - **Layout-Wahl in Charm und M5 (BUG-137):** Standard, Modern und Classic in „Skin Settings“
   wechseln die sichtbaren Teile des Hauptfensters, docken die Bibliothek an bzw. ab und
   verkleinern das Fenster auf die Mindestgröße des neuen Layouts. In Classic erscheint die

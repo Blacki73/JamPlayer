@@ -332,7 +332,8 @@ fn exit_and_finally() {
     begin
       try
         S := 1;
-        FindObject('fehlt').Get('Visible');
+        // BUG-139: nil-Zugriffe sind kein Fehler mehr; echter Laufzeitfehler
+        S := S div 0;
         S := 2;
       finally
         S := S + 10;
@@ -351,7 +352,7 @@ fn exit_and_finally() {
         Limits::default(),
     )
     .unwrap_err();
-    assert!(e.message.contains("nil"), "{e}");
+    assert!(e.message.contains("Division durch 0"), "{e}");
     assert_eq!(*slot.borrow(), Value::Int(11));
 }
 
@@ -370,19 +371,27 @@ fn step_limit_aborts_endless_loop() {
     assert!(e.message.contains("Aufruftiefe"), "{e}");
 }
 
+/// BUG-139 (`skin-kompatibilitaet.md` §4 [UNBESTÄTIGT], ersetzt für diesen Fall
+/// `skin-script-runtime.md` „Laufzeitfehler“): `Set`/Methoden an nil tun nichts, `Get` liefert
+/// nil, das Skript läuft weiter (Charm `pwbSeparator`, M5 `coverart` …); vermerkt nur im
+/// Protokoll (stderr mit `JAMPLAYER_DEBUG`).
 #[test]
 fn testfall2_findobject_nil() {
     let p = program(
         "procedure Execute(Sender, Arguments: TComponent);
+         var v: Variant;
          begin
            if FindObject('gibtsnicht') = nil then OutputDebugString('nil');
-           FindObject('gibtsnicht').Get('Visible');
-           OutputDebugString('nie');
+           FindObject('gibtsnicht').Set('Visible', False);
+           v := FindObject('gibtsnicht').Get('Visible');
+           FindObject('gibtsnicht').Execute;
+           if v = nil then OutputDebugString('Get nil');
+           OutputDebugString('weiter');
          end;",
     );
     let mut h = TestHost::default();
     let args = vec![EntryArg::Value(Value::Nil), EntryArg::Value(Value::Nil)];
-    let e = run(
+    run(
         &p,
         &mut h,
         Value::Nil,
@@ -391,9 +400,20 @@ fn testfall2_findobject_nil() {
         1,
         Limits::default(),
     )
-    .unwrap_err();
-    assert!(e.message.contains("nil"), "{e}");
-    assert_eq!(h.log, vec!["nil"]);
+    .expect("läuft weiter");
+    let own: Vec<&str> = h
+        .log
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.contains("übergangen"))
+        .collect();
+    assert_eq!(own, vec!["nil", "Get nil", "weiter"]);
+    assert_eq!(
+        h.log.iter().filter(|l| l.contains("übergangen")).count(),
+        3,
+        "Set, Get, Execute an nil im Protokoll: {:?}",
+        h.log
+    );
     // der nächste Aufruf läuft normal
     let p = program("procedure Execute; begin FindObject('lbl').Set('Template', 'x'); end;");
     run(

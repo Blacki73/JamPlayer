@@ -1578,3 +1578,15 @@ Nach `theme-jamdark.md` v0.7 §5 Nr. 1: `TextDisplay` `mfRecording` (13, 42, 80 
 **Tests:** `skinforms.rs` `layout_switch_by_script` (angepasst: Muster mit `Nav`/`CompactHost` wie Charm, Mindestgrößen 300×278 / 450×230 / 200×118, Classic = `jam_tools::diag::settled_form_with(…, (1, 1), ThemeSettingLayout=2)`; mit nur einer Runde 200×70), `classic_library_gets_own_window` (unverändert grün), `mlwin.rs` `script_undocked_library_shows_titles` (neu: fünf Titel, Classic per Klick – Inhalt „5 …“, Zeile per Klick gewählt; ohne die Änderung leer).
 - **BUG-138 – M5: Layout-Schalter (`Switch` mit `OnClick`) lösen den Handler nicht aus** (skin-kompatibilitaet.md §4).
 - **BUG-139 – Skriptmeldungen bei Aufrufen an nicht vorhandene Elemente** (Charm, M5): Aufrufe an `nil` still übergehen, Skript läuft weiter (§4, [UNBESTÄTIGT]).
+
+## BUG-138 – M5: Layout-Wahl per `Switch` wirkt nicht – mit dem Muster nicht nachgestellt (t143-n20)
+
+**Status:** offen (Rückfrage 571).
+**Befund:** Ein `Switch` mit `Tag`, `OnClick` = `ThemeClickHandler` und Bindungen nur für `Accessibility` (`Value <> N`) und `State` (`Value = N`) an `ThemeSettingLayout.Position` ruft beim Klick den Handler mit `Sender` = Schalter auf – Muster `testskin::acs5_layout_switch_m5`: Modern und Classic wechseln, die Position wird gemerkt. `OnClick` läuft für `Switch` über denselben Weg wie für `Button` (`press_action`). Die Ursache in M5 liegt also woanders (Treffer auf ein anderes Element, nicht verfügbar, Name doppelt o. Ä.); `jam-theme layout` zeigt jetzt dafür je Element `Ereignisse OnClick=… Tag=…`.
+**Tests:** `skinforms.rs` `m5_switches_run_on_click_handler` (neu, grün; hält das Verhalten fest).
+
+## BUG-139 – Aufrufe an nil – behoben (t143-n20)
+
+**Status:** behoben in 0.14.3 (t143-n20).
+**Lösung (`skin-kompatibilitaet.md` §4 [UNBESTÄTIGT], ersetzt für diesen Fall „Laufzeitfehler“ in `skin-script-runtime.md`):** `Set`, Methodenaufrufe (`Execute` …) und Zuweisungen an nil tun nichts, `Get` an nil liefert nil; die Argumente werden ausgewertet, das Skript läuft weiter. Vermerkt nur im Skriptprotokoll, auf stderr mit `JAMPLAYER_DEBUG`. Betrifft Charm `pwbSeparator`, M5 `coverart`/`coverart2`/`ContainerS1/2`/`pwTabsArea1`.
+**Tests:** `script_interp.rs` `testfall2_findobject_nil` (angepasst: `nil.Set`, `nil.Get`, `nil.Execute`, danach laufen die folgenden Anweisungen), `exit_and_finally` (angepasst: Laufzeitfehler jetzt Division durch 0), `script_form.rs` `runtime_error_is_logged_and_skin_continues` und `runtime_t6.rs` `runtime_error_reported_once` (angepasst: echter Laufzeitfehler – unbekannte Methode – statt nil-Zugriff).

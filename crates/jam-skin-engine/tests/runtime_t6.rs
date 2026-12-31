@@ -620,7 +620,8 @@ fn runtime_error_reported_once() {
                 "procedure Execute(Sender, Arguments: TComponent);
                  begin
                    FindObject('Lbl').Set('Template', FindObject('Lbl').Get('Template') + 'x;');
-                   FindObject('Fehlt').Get('Name');
+                   // BUG-139: nil-Zugriffe sind kein Fehler mehr; echter Laufzeitfehler
+                   FindObject('Lbl').Frobnicate(1);
                  end;",
             ),
         ],

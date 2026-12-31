@@ -36,6 +36,8 @@
         <control class="Button" name="dmWideButton">
           <properties>
             <property name="PlaceInfo" anchors="1,1,0,0" margins="4,4,0,0" Size="20,20"/>
+            <property name="Tag" value="2"/>
+            <property name="OnClick" value="dmHandler"/>
           </properties>
         </control>
       </controls>

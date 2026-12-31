@@ -381,6 +381,30 @@ fn write_nodes(f: &Form, prefix: &str, pct: u16, out: &mut String) {
         if !vis.is_empty() {
             let _ = write!(line, " | Visibility {}", vis.join(" & "));
         }
+        // BUG-138: Ereignis-Handler (`OnClick` = `ThemeClickHandler` …) und `Tag`
+        let events: Vec<String> = n
+            .properties
+            .iter()
+            .filter_map(|p| {
+                let name = p.get_attr("name")?;
+                let v = p.get_attr("value")?.trim();
+                (name.len() > 2 && name[..2].eq_ignore_ascii_case("On") && !v.is_empty())
+                    .then(|| format!("{name}={v}"))
+            })
+            .chain(
+                n.properties
+                    .iter()
+                    .find(|p| {
+                        p.get_attr("name")
+                            .is_some_and(|x| x.eq_ignore_ascii_case("Tag"))
+                    })
+                    .and_then(|p| p.get_attr("value"))
+                    .map(|v| format!("Tag={}", v.trim())),
+            )
+            .collect();
+        if !events.is_empty() {
+            let _ = write!(line, " | Ereignisse {}", events.join(" "));
+        }
         // N14: übrige Bindungen mit dem aktuellen Wert der Quelle (vor dem Ausdruck)
         let other: Vec<String> = n
             .bindings
