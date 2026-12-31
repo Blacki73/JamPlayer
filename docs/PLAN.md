@@ -613,6 +613,8 @@ BUG-137 Nachtrag: Mindestgröße bei der Zielgröße (AutoHide), abgedockte Bibl
 Bedienung (Auftrag 0.14.3/N19, t143-n19).
 BUG-139 (Zugriffe auf nil übergehen), BUG-138 nicht nachstellbar – `Switch` mit `OnClick` geht
 (Rückfrage 571), `jam-theme layout` mit Ereignis-Handlern (Auftrag 0.14.3/N20, t143-n20).
+BUG-140/141 und „erster Klick“ mit Mustern nicht nachgestellt, Tests als Absicherung, Ist-Werte
+erfragt (Rückfragen 572, 573) (Auftrag 0.14.3/N21, t143-n21).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

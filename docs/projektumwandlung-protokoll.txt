@@ -6712,3 +6712,12 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             runtime_error_reported_once (nil-Zugriff kein Fehler mehr), diag_golden.rs
             layout_golden (Golden-Datei: Ereignisse im Muster); neu: skinforms.rs
             m5_switches_run_on_click_handler.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N21 (t143-n21 ab 34071b7, dazu testversion-0.14.3 ec922ba:
+            BUG-141). BUG-141 (Skalierung, ScrollView), BUG-140 (M5 Modern, leere Playlist) und
+            „erster Klick“ mit Mustern nicht nachgestellt: Engine/Player verhalten sich richtig;
+            Tests als Absicherung, Ist-Werte erfragt (Rückfragen 572, 573). Keine Codeänderung
+            am Player, keine neuen Systempakete.
+            Angepasste Tests: keine; neu: scale_b141.rs (4 Tests), skinwin.rs
+            m5_redocked_playlist_shows_entries, skinforms.rs first_click_in_settings_window_acts
+            (Muster testskin::acs5_m5_dock_switch).

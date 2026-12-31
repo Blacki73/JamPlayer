@@ -932,4 +932,34 @@ mod tests {
             "Classic per Schalter"
         );
     }
+
+    /// N21 (erster Klick [UNBESTÄTIGT]): Direkt nach dem Start wirkt schon der erste Klick in
+    /// das noch nicht aktive Fenster „Skin Settings“ – ohne vorherige Mausbewegung (Wayland,
+    /// X11 ohne Fensterverwaltung), nicht erst der zweite.
+    #[test]
+    fn first_click_in_settings_window_acts() {
+        let (skin, _) = super::super::load_skin(&testskin::acs5_layout_switch_m5()).unwrap();
+        let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(std::path::Path::new("/nirgends/M5.acs5"), None);
+        w.render(w.size);
+        w.update();
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        w.render_extra(key_of(k), (120, 40));
+        // Fokus kommt (wie unter Wayland) mit bzw. nach dem Druck
+        let (x, y) = (60, 20);
+        w.extra_pointer(key_of(k), PointerEvent::Pressed(x, y, PointerButton::Left));
+        w.extra_focus(key_of(k), true);
+        w.extra_pointer(key_of(k), PointerEvent::Released(x, y, PointerButton::Left));
+        w.update();
+        w.render(w.size);
+        w.update();
+        assert_eq!(
+            w.skin_counters_now()
+                .get("m5.acs5")
+                .and_then(|m| m.get("ThemeSettingLayout")),
+            Some(&1),
+            "erster Klick wirkt"
+        );
+    }
 }

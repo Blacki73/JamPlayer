@@ -3806,6 +3806,76 @@ mod tests {
         (win, dir)
     }
 
+    /// BUG-140 (M5 Modern): Nach dem Wechsel per Klick in „Skin Settings“ docken die Skripte
+    /// die Playlist (vorher abgedockt) wieder an; sie zeigt die Einträge der aktiven Playlist
+    /// und zählt sie (vorher „0 / 00:00:00:00 / 0 B“).
+    #[test]
+    fn m5_redocked_playlist_shows_entries() {
+        use jam_audio::Player;
+        use jam_core::AudioSpec;
+        let dir = std::env::temp_dir().join(format!("jam-b140-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lieder")).unwrap();
+        for (n, t) in ["Eins", "Zwei", "Drei", "Vier", "Fünf"].iter().enumerate() {
+            wav(&dir.join(format!("lieder/{}.wav", n + 1)), 8000, 5, t);
+        }
+        let (skin, _) = load_skin(&testskin::acs5_m5_dock_switch()).unwrap();
+        let mut win = FormWindow::load(&skin, MAIN_FORM, "t".into()).unwrap();
+        win.set_skin(std::path::Path::new("/nirgends/M5.acs5"), None);
+        let alive = std::sync::Arc::new(());
+        let a2 = alive.clone();
+        win.set_opener(Box::new(move || {
+            let (p, pipe) = Player::offline(AudioSpec::new(8000, 1));
+            idle_output(pipe, std::sync::Arc::downgrade(&a2));
+            Ok(Session::new(p, 1))
+        }));
+        win.dropped(vec![dir.join("lieder")]);
+        win.render(win.size);
+        win.update();
+        assert!(win.playlist_detached(), "Standard: Playlist abgedockt");
+        let k = win.skin_window_index("opt").unwrap();
+        win.set_skin_window_open(k, true);
+        let key = skinforms::key_of(k);
+        win.render_extra(key, (80, 40));
+        let (x, y) = (60, 20);
+        win.extra_pointer(key, PointerEvent::Moved(x, y));
+        win.extra_pointer(key, PointerEvent::Pressed(x, y, PointerButton::Left));
+        win.extra_pointer(key, PointerEvent::Released(x, y, PointerButton::Left));
+        win.update();
+        let r = win.external();
+        win.render(r.resize.unwrap_or(win.size));
+        win.update();
+        win.render(win.size);
+        assert!(!win.playlist_detached(), "Modern: angedockt");
+        assert!(win.form.undock_restricted("playlistframe"));
+        let f = win
+            .form
+            .docked_form_named("playlistframe")
+            .expect("Playlist im Dock-Bereich");
+        let i = f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("PLList"))
+            .unwrap();
+        let (rows, _) = f.playlist_rows(i);
+        assert_eq!(
+            rows.iter()
+                .filter(|r| matches!(r.kind, jam_skin_engine::PlRowKind::Item(_)))
+                .count(),
+            5,
+            "Einträge der aktiven Playlist"
+        );
+        let info = f
+            .nodes()
+            .iter()
+            .position(|n| n.name.as_deref() == Some("PLInfo"))
+            .and_then(|k| f.text_of(k))
+            .unwrap_or_default();
+        assert!(info.starts_with('5'), "Statuszeile: {info}");
+        drop(alive);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// N4: Ausgabe ohne Gerät, die nichts abspielt, aber wie ein Gerät die nach Laden/Spulen/
     /// Weiter veralteten Samples verwirft. Ohne sie wird nach dem ersten vollen Puffer kein
     /// neuer Titel mehr hörbar (`TrackStarted`), und ob ein Sprung ankommt, hinge davon ab,

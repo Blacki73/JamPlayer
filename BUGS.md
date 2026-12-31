@@ -1593,3 +1593,18 @@ Nach `theme-jamdark.md` v0.7 §5 Nr. 1: `TextDisplay` `mfRecording` (13, 42, 80 
 - **BUG-138 erledigt (kein Fehler):** Testablauf des Spec-Teams (xdotool `click`); mit `mousedown`/`mouseup` wechselt M5 auf Modern (1001×606). Offen [UNBESTÄTIGT]: erster Klick ins nicht aktive Fenster „Skin Settings“ ohne Wirkung.
 - **BUG-140 – M5 Modern: Playlist ohne Einträge.** Nach dem Wechsel auf Modern zeigt die Playlist rechts „Default“, aber keine Einträge und „0 / 00:00:00:00 / 0 B“ (`spec-ref/shots/compat/j20-m5-modern.png`); die M5-Layout-Skripte docken `playlistframe` per `Dock` (Skript `ThemeSettingLayout`, Dock-Bereiche `LayoutDockSite`/`LayoutDockSite1`). Vermutlich wie BUG-137 (b): das umgedockte Formular hängt nicht an den Playlist-Daten.
 - **BUG-141 – Bei Skalierung ≠ 100 % fehlen Steuerelemente im LayoutScrollView (M5 „Skin Settings“):** Projektinhaber (Wayland, 130 %) sieht unter „Layout“, „Theme“, „Playback buttons“ nur graue Flächen. Nachgestellt mit `--scale 130` unter X11 (`spec-ref/shots/compat/j-m5-130.png`): Die Panels werden gezeichnet, ihre Kinder (Schalter, Beschriftungen, Symbole) nicht. `jam-theme layout … --scale=130` rechnet die Rechtecke richtig (z. B. `chModernLayout` Gerät 315,173,34,34) → Fehler beim Zeichnen/Beschneiden im ScrollView mit Skalierung. Bei 100 % korrekt.
+
+## BUG-141 – Skalierung ≠ 100 %: Steuerelemente im LayoutScrollView fehlen – nicht nachgestellt (t143-n21)
+
+**Status:** offen (Rückfrage 572).
+**Befund:** Mit synthetischen Mustern zeichnet die Engine die Kinder eines `Panel` im `LayoutScrollView` bei 100, 130 und 200 % an der skalierten Stelle: Farbflächen, ein `Button` mit Bildsatz (96/192 dpi, Variantenweg), mit und ohne `set_scroll_content_free` (wie die eigenen Fenster des Skins) und gescrollt; die Trefferprüfung bei 130 % (logische Koordinaten) trifft das Kind. Das eigene Fenster „Skin Settings“ zeichnet genauso (`layout`, `Surface::for_ui`, `render`). Die Ursache liegt also in den M5-Daten (z. B. Bilder, Sichtbarkeit, Schriften) – Ist-Werte erfragt.
+**Tests:** `scale_b141.rs` `scroll_view_children_drawn_at_every_scale`, `scroll_view_hit_test_at_130_percent`, `scrolled_scroll_view_moves_panel_children`, `image_set_button_in_scroll_view_at_scale` (neu, grün; Absicherung).
+
+## BUG-140 – M5 Modern: Playlist ohne Einträge – nicht nachgestellt (t143-n21)
+
+**Status:** offen (Rückfrage 573).
+**Befund:** Muster wie M5 (`testskin::acs5_m5_dock_switch`: `LayoutDockSite1` mit `ml`, `LayoutDockSite` mit `playlistframe`; Standard dockt die Playlist ab, Modern per Klick auf einen `Switch` in „Skin Settings“ wieder an, mit `Restriction`): Nach dem Wechsel zeigt die angedockte Playlist die 5 Einträge der aktiven Playlist, `Playlist.ContentInfo` zählt sie. Die Daten kommen für alle Formulare aus derselben Quelle (`PlaybackState`, auch eingebettet/abgedockt); der Zwischenspeicher der Zeilen erneuert sich bei geänderten Daten. Die Ursache liegt in der M5-Struktur.
+**Tests:** `skinwin.rs` `m5_redocked_playlist_shows_entries` (neu, grün; Absicherung).
+
+## Hinweis – erster Klick in „Skin Settings“ (t143-n21, [UNBESTÄTIGT])
+Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit dem Fokus erst danach (`skinforms.rs` `first_click_in_settings_window_acts`, neu); die Fensterschicht (`jam-render`) verschluckt keinen Druck in weiteren Fenstern. Bleibt es beim Projektinhaber, liegt es an der Fensterverwaltung bzw. am Testablauf (`xdotool click`, vgl. Antwort 571).
