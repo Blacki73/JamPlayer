@@ -17,12 +17,21 @@ pub struct SharedChanges {
     /// BUG-129: Eigenschaften von Elementen eines anderen Fensters, die ein Skript gesetzt hat
     /// (Element, Eigenschaft, Wert als Text).
     pub elements: Vec<(String, String, String)>,
+    /// BUG-137: Eigenschaften von Formularen, die ein Skript gesetzt hat (Formular,
+    /// Eigenschaft, Wert als Text; `Visible`, `RegisterInMenu`).
+    pub forms: Vec<(String, String, String)>,
+    /// BUG-137: Methoden `Dock`/`Undock` an Formularen (Formular, Methode); führt der Player aus.
+    pub form_calls: Vec<(String, String)>,
 }
 
 impl SharedChanges {
     /// Nichts geändert?
     pub fn is_empty(&self) -> bool {
-        self.counters.is_empty() && self.resources.is_empty() && self.elements.is_empty()
+        self.counters.is_empty()
+            && self.resources.is_empty()
+            && self.elements.is_empty()
+            && self.forms.is_empty()
+            && self.form_calls.is_empty()
     }
 
     /// `other` anhängen (spätere Werte gelten).
@@ -36,6 +45,21 @@ impl SharedChanges {
         for (n, p, v) in other.elements {
             self.note_element(&n, &p, &v);
         }
+        for (n, p, v) in other.forms {
+            self.note_form(&n, &p, &v);
+        }
+        self.form_calls.extend(other.form_calls);
+    }
+
+    pub(super) fn note_form(&mut self, form: &str, prop: &str, value: &str) {
+        self.forms
+            .retain(|(n, p, _)| !(n.eq_ignore_ascii_case(form) && p.eq_ignore_ascii_case(prop)));
+        self.forms
+            .push((form.to_owned(), prop.to_owned(), value.to_owned()));
+    }
+
+    pub(super) fn note_form_call(&mut self, form: &str, method: &str) {
+        self.form_calls.push((form.to_owned(), method.to_owned()));
     }
 
     pub(super) fn note_element(&mut self, name: &str, prop: &str, value: &str) {
@@ -94,6 +118,11 @@ impl Form {
         // BUG-129: Element-Eigenschaften aus Skripten anderer Fenster
         for (name, prop, value) in &c.elements {
             changed |= self.apply_element_write(name, prop, value);
+        }
+        // BUG-137: Formular-Eigenschaften – `RegisterInMenu` am eigenen Formular, `Visible` an
+        // einem hier eingebetteten
+        for (form, prop, value) in &c.forms {
+            changed |= self.apply_form_write(form, prop, value);
         }
         if !c.resources.is_empty() {
             self.resources.begin_update();

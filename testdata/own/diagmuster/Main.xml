@@ -63,6 +63,15 @@
         </control>
       </controls>
     </item>
+    <item class="LayoutContainer" name="dmAlt">
+      <properties>
+        <property name="Alignment" value="laBottom"/>
+        <property name="SizeMinimal" value="0,12"/>
+        <property name="Bindings">
+          <link Source="dmLayout" SourcePin="Position" TargetPin="Visibility" Expression="Value = 1"/>
+        </property>
+      </properties>
+    </item>
     <item class="LayoutDockSite" name="PanelSite">
       <properties>
         <property name="Alignment" value="laClient"/>

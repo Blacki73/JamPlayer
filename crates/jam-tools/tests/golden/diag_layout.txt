@@ -9,10 +9,12 @@ Main/dmWide/dmWideButton | Button | 4,44,20,20 | nein (Eltern) | 20,20 | PlaceIn
 Main/dmCompact | LayoutContainer | 320,40,80,160 | ja | 80,0 | laRight 0 SizeMinimal 80,0 | Visibility dmWide.Visibility [NOT Value]
 Main/dmHidden | LayoutContainer | 0,0,0,0 | nein (Eigenschaft) | 0,10 | laBottom 0 SizeMinimal 0,10
 Main/dmHidden/dmHiddenButton | Button | 0,0,0,0 | nein (Eltern) | 10,10 | PlaceInfo Anker LO Ränder 0,0,0,0
+Main/dmAlt | LayoutContainer | 0,0,0,0 | nein (Bindung) | 0,12 | laBottom 0 SizeMinimal 0,12 | Visibility dmLayout.Position [Value = 1]
 Main/PanelSite | LayoutDockSite | 0,40,320,160 | ja | 4,4 | laClient 0
 Main/PanelSite/[Panel] | layout | 0,40,320,160 | ja | 4,4 | laTop 0
 Main/PanelSite/[Panel]/pnBody | LayoutContainer | 2,42,316,156 | ja | 0,0 | laClient 0 Ränder 2,2,2,2
 Main/PanelSite/[Panel]/pnBody/pnButton | Button | 290,46,24,24 | ja | 24,24 | PlaceInfo Anker OR Ränder 0,4,4,0
+Provider dmLayout | LogicalOperatorCounter | - | Result = -
 Provider dmNotificator | StringOperatorConcatenatorNotificator | Value1 <- prvPlayingFileInfo.FileInfo TextFormat %UserTemplate1 = - | Result = -
 # Formular Main 600x200 (Mindestgröße 24x44), Skalierung 150 %, Ruhezustand, Uhr 2000 ms
 # Pfad | Klasse | x,y,B,H | sichtbar | min B,H (Steuerelemente: PlaceInfo-Größe) | Anordnung
@@ -25,10 +27,12 @@ Main/dmWide/dmWideButton | Button | 4,44,20,20 (Gerät 6,66,30,30) | ja | 20,20 
 Main/dmCompact | LayoutContainer | 0,0,0,0 (Gerät 0,0,0,0) | nein (Bindung) | 80,0 | laRight 0 SizeMinimal 80,0 | Visibility dmWide.Visibility [NOT Value]
 Main/dmHidden | LayoutContainer | 0,0,0,0 (Gerät 0,0,0,0) | nein (Eigenschaft) | 0,10 | laBottom 0 SizeMinimal 0,10
 Main/dmHidden/dmHiddenButton | Button | 0,0,0,0 (Gerät 0,0,0,0) | nein (Eltern) | 10,10 | PlaceInfo Anker LO Ränder 0,0,0,0
+Main/dmAlt | LayoutContainer | 0,0,0,0 (Gerät 0,0,0,0) | nein (Bindung) | 0,12 | laBottom 0 SizeMinimal 0,12 | Visibility dmLayout.Position [Value = 1]
 Main/PanelSite | LayoutDockSite | 300,40,300,160 (Gerät 450,60,450,240) | ja | 4,4 | laClient 0
 Main/PanelSite/[Panel] | layout | 300,40,300,160 (Gerät 450,60,450,240) | ja | 4,4 | laTop 0
 Main/PanelSite/[Panel]/pnBody | LayoutContainer | 302,42,296,156 (Gerät 453,63,444,234) | ja | 0,0 | laClient 0 Ränder 2,2,2,2
 Main/PanelSite/[Panel]/pnBody/pnButton | Button | 570,46,24,24 (Gerät 855,69,36,36) | ja | 24,24 | PlaceInfo Anker OR Ränder 0,4,4,0
+Provider dmLayout | LogicalOperatorCounter | - | Result = -
 Provider dmNotificator | StringOperatorConcatenatorNotificator | Value1 <- prvPlayingFileInfo.FileInfo TextFormat %UserTemplate1 = - | Result = -
 # Formular Main 600x200 (Mindestgröße 24x44), Skalierung 100 %, Wiedergabe (Testtitel, 1:00 von 4:00), Uhr 2000 ms
 # Pfad | Klasse | x,y,B,H | sichtbar | min B,H (Steuerelemente: PlaceInfo-Größe) | Anordnung
@@ -41,8 +45,10 @@ Main/dmWide/dmWideButton | Button | 4,44,20,20 | ja | 20,20 | PlaceInfo Anker LO
 Main/dmCompact | LayoutContainer | 0,0,0,0 | nein (Bindung) | 80,0 | laRight 0 SizeMinimal 80,0 | Visibility dmWide.Visibility [NOT Value]
 Main/dmHidden | LayoutContainer | 0,0,0,0 | nein (Eigenschaft) | 0,10 | laBottom 0 SizeMinimal 0,10
 Main/dmHidden/dmHiddenButton | Button | 0,0,0,0 | nein (Eltern) | 10,10 | PlaceInfo Anker LO Ränder 0,0,0,0
+Main/dmAlt | LayoutContainer | 0,0,0,0 | nein (Bindung) | 0,12 | laBottom 0 SizeMinimal 0,12 | Visibility dmLayout.Position [Value = 1]
 Main/PanelSite | LayoutDockSite | 300,40,300,160 | ja | 4,4 | laClient 0
 Main/PanelSite/[Panel] | layout | 300,40,300,160 | ja | 4,4 | laTop 0
 Main/PanelSite/[Panel]/pnBody | LayoutContainer | 302,42,296,156 | ja | 0,0 | laClient 0 Ränder 2,2,2,2
 Main/PanelSite/[Panel]/pnBody/pnButton | Button | 570,46,24,24 | ja | 24,24 | PlaceInfo Anker OR Ränder 0,4,4,0
+Provider dmLayout | LogicalOperatorCounter | - | Result = -
 Provider dmNotificator | StringOperatorConcatenatorNotificator | Value1 <- prvPlayingFileInfo.FileInfo TextFormat %UserTemplate1 = - | Result = „Morning Light“

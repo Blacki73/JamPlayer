@@ -85,10 +85,29 @@ pub fn settled_form(
     size: Option<(u32, u32)>,
     playing: bool,
 ) -> Result<Form, String> {
+    settled_form_with(skin, form, size, playing, &[])
+}
+
+/// Wie [`settled_form`]; `counters`: Positionen von Zählern des Skins vor dem ersten Layout
+/// (BUG-137, `--counter ThemeSettingLayout=1`), wie gespeichert – ihre Skripte laufen dann
+/// beim Layout mit diesem Wert.
+pub fn settled_form_with(
+    skin: &Skin,
+    form: &str,
+    size: Option<(u32, u32)>,
+    playing: bool,
+    counters: &[(String, i64)],
+) -> Result<Form, String> {
     let mut loader = FormLoader::new(skin);
     let mut f = loader.load(form).map_err(|e| format!("{form}: {e}"))?;
     if playing {
         f.set_pin_source(std::sync::Arc::new(playing_state().pin_source()));
+    }
+    if !counters.is_empty() {
+        f.apply_shared_changes(&jam_skin_engine::SharedChanges {
+            counters: counters.to_vec(),
+            ..jam_skin_engine::SharedChanges::default()
+        });
     }
     let size = size.unwrap_or_else(|| f.initial_size());
     f.layout(size);
@@ -124,7 +143,31 @@ pub fn layout_report_with(
     pct: u16,
     playing: bool,
 ) -> Result<String, String> {
-    let f = settled_form(skin, form, size, playing)?;
+    layout_report_counters(skin, form, size, pct, playing, &[])
+}
+
+/// Wie [`layout_report_with`]; `counters` wie bei [`settled_form_with`]. Per Skript
+/// abgedockte Formulare folgen am Ende in ihrer Anfangsgröße (`(abgedockt)/[Formular]/…`).
+pub fn layout_report_counters(
+    skin: &Skin,
+    form: &str,
+    size: Option<(u32, u32)>,
+    pct: u16,
+    playing: bool,
+    counters: &[(String, i64)],
+) -> Result<String, String> {
+    let mut f = settled_form_with(skin, form, size, playing, counters)?;
+    let undocked: Vec<String> = f
+        .undocked_form_names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    for n in &undocked {
+        if let Some(d) = f.undocked_form_mut(n) {
+            let s = d.initial_size();
+            d.layout(s);
+        }
+    }
     let size = size.unwrap_or_else(|| f.initial_size());
     let mut out = String::new();
     let min = f.min_size();
@@ -147,7 +190,15 @@ pub fn layout_report_with(
         out,
         "# Pfad | Klasse | x,y,B,H | sichtbar | min B,H (Steuerelemente: PlaceInfo-Größe) | Anordnung"
     );
+    for (n, v) in counters {
+        let _ = writeln!(out, "# Zähler {n} = {v} (vorgegeben)");
+    }
     write_nodes(&f, "", pct, &mut out);
+    for n in &undocked {
+        if let Some(d) = f.undocked_form(n) {
+            write_nodes(d, &format!("(abgedockt)/[{}]", d.name()), pct, &mut out);
+        }
+    }
     write_providers(&f, &mut out);
     Ok(out)
 }

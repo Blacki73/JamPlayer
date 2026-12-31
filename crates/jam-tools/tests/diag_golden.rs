@@ -237,3 +237,39 @@ fn cli_layout_and_res_match_library() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// BUG-137: `--counter Name=Wert` stellt einen Zähler vor dem Layout (wie gespeichert); die
+/// davon abhängigen Teile (hier `dmAlt` bei `dmLayout` = 1) erscheinen.
+#[test]
+fn layout_with_counter_position() {
+    use jam_tools::diag::layout_report_counters;
+    let skin = muster();
+    let plain = layout_report(&skin, "Main", None, 100).unwrap();
+    assert!(plain.contains("Main/dmAlt | LayoutContainer | 0,0,0,0 | nein (Bindung)"));
+    let set =
+        layout_report_counters(&skin, "Main", None, 100, false, &[("dmLayout".into(), 1)]).unwrap();
+    assert!(set.contains("# Zähler dmLayout = 1 (vorgegeben)"));
+    assert!(
+        set.contains("Main/dmAlt | LayoutContainer |")
+            && !set.contains("dmAlt | LayoutContainer | 0,0,0,0")
+    );
+    // Aufruf: fehlerhafte Angabe → Hinweis zum Aufruf (Rückgabe 2)
+    let exe = env!("CARGO_BIN_EXE_jam-theme");
+    let dir = std::env::temp_dir().join(format!("jam-diag-c-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("DiagMuster.jamps");
+    jam_tools::theme::build_to(&root().join("testdata/own/diagmuster"), &file).unwrap();
+    let f = file.to_str().unwrap();
+    let o = std::process::Command::new(exe)
+        .args(["layout", f, "Main", "--counter", "dmLayout=1"])
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    assert!(String::from_utf8_lossy(&o.stdout).contains("# Zähler dmLayout = 1"));
+    let bad = std::process::Command::new(exe)
+        .args(["layout", f, "Main", "--counter", "dmLayout"])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}

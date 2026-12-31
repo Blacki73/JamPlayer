@@ -31,6 +31,28 @@ impl FormWindow {
             return false;
         }
         self.apply_shared(&all);
+        // BUG-137 (`skin-kompatibilitaet.md` §3): Fenster zeigen, Ab-/Andocken per Skript
+        let main = jam_skin_format::strip_extension(self.form.name()).to_ascii_lowercase();
+        for (form, prop, value) in &all.forms {
+            if prop.eq_ignore_ascii_case("Visible") {
+                let on = value.eq_ignore_ascii_case("true") || value == "1";
+                self.script_form_visible(form, on);
+            } else if prop.eq_ignore_ascii_case("Width") || prop.eq_ignore_ascii_case("Height") {
+                // Größenwunsch aus einem anderen Fenster an das Hauptfenster
+                let is_main =
+                    jam_skin_format::strip_extension(form.trim()).to_ascii_lowercase() == main;
+                if let (true, Ok(v)) = (is_main, value.parse::<u32>()) {
+                    if prop.eq_ignore_ascii_case("Width") {
+                        self.form.request_size(Some(v), None);
+                    } else {
+                        self.form.request_size(None, Some(v));
+                    }
+                }
+            }
+        }
+        for (form, method) in &all.form_calls {
+            self.script_dock(form, method.eq_ignore_ascii_case("Dock"));
+        }
         if !all.resources.is_empty() {
             // Farbschema: auch die Farben des Filterdialogs (§3d)
             self.filter_set_look();
@@ -44,6 +66,86 @@ impl FormWindow {
             }
         }
         true
+    }
+
+    /// BUG-137: `FindObject('<Formular>').Set('Visible', …)` für ein Formular mit eigenem
+    /// Fenster (eigene Fenster des Skins, Bibliothek); eingebettete erledigt das Formular selbst.
+    fn script_form_visible(&mut self, form: &str, on: bool) {
+        if let Some(k) = self.skin_window_index(form) {
+            self.set_skin_window_open(k, on);
+            return;
+        }
+        let stem = |s: &str| jam_skin_format::strip_extension(s.trim()).to_ascii_lowercase();
+        if self
+            .forms
+            .library
+            .as_ref()
+            .is_some_and(|p| stem(&p.name) == stem(form))
+        {
+            self.set_library_open(on);
+        }
+    }
+
+    /// BUG-137: `Dock`/`Undock` am Formular-Objekt: die ablösbare Playlist über die Mechanik
+    /// des Ab-/Andockens per Maus (eigenes Fenster, Größe des Hauptfensters); andere
+    /// eingebettete Formulare im Hauptformular (ein eigenes Fenster für sie folgt, BUG-137
+    /// Teil 2). Die neue Größe des Hauptfensters gilt beim nächsten Takt.
+    pub(super) fn script_dock(&mut self, form: &str, dock: bool) {
+        let stem = |s: &str| jam_skin_format::strip_extension(s.trim()).to_ascii_lowercase();
+        let is_pl = self
+            .pl
+            .as_ref()
+            .is_some_and(|p| stem(&p.name) == stem(form));
+        let r = if is_pl {
+            match (dock, self.playlist_detached()) {
+                (true, true) => self.dock_playlist(),
+                (false, false) => self.detach_playlist(false),
+                _ => return,
+            }
+        } else {
+            let done = if dock {
+                self.form.dock(form)
+            } else {
+                self.form.undock(form)
+            };
+            if !done {
+                return;
+            }
+            jam_render::window::Reaction::default()
+        };
+        if let Some(s) = r.resize {
+            self.pending_resize = Some(s);
+        }
+    }
+
+    /// BUG-137: Größe des Hauptfensters nach einer Layout-Umschaltung per Skript: erst die
+    /// des Ab-/Andockens, dann der Wunsch des Skripts (`Width`/`Height` = 1 →
+    /// Mindestgröße des neuen Layouts, §3 Nr. 4), begrenzt auf Mindest- und Höchstgröße.
+    pub(super) fn take_script_resize(&mut self) -> Option<jam_render::window::Reaction> {
+        if self.form.has_size_request() {
+            // erst die Skripte des neuen Layouts (laufen beim Layout) und ihr Ab-/Andocken
+            self.form.layout(self.size);
+            self.sync_shared();
+        }
+        let mut size = self.pending_resize.take();
+        if let Some((w, h)) = self.form.take_size_request() {
+            let (cw, ch) = size.unwrap_or(self.size);
+            self.form.layout((cw, ch));
+            let min = self.form.min_size();
+            let pick = |v: Option<u32>, cur: u32, lo: u32| match v {
+                Some(1) => lo,
+                Some(v) => v,
+                None => cur,
+            };
+            let want = (pick(w, cw, min.0), pick(h, ch, min.1));
+            size = Some(super::winlayout::clamp_to(&self.form, want));
+        }
+        let s = size.filter(|&s| s != self.size)?;
+        Some(jam_render::window::Reaction {
+            resize: Some(s),
+            redraw: true,
+            ..jam_render::window::Reaction::default()
+        })
     }
 
     fn apply_shared(&mut self, c: &SharedChanges) {

@@ -3520,3 +3520,125 @@ pub fn skin_r2() -> Skin {
 pub fn acs5_r2() -> Vec<u8> {
     write_acs5(&skin_r2(), &[7u8; 16]).unwrap().data
 }
+
+/// BUG-137 (`skin-kompatibilitaet.md` §3): Muster der Layout-Umschaltung per Skript wie Charm/M5.
+/// Hauptformular: Kopf (200×30), `ModernPane` (links, 150 breit, nur Layout 1), `ClassicBar`
+/// (unten, 40 hoch, nur Layout 2), Dock-Bereich `LibSite` mit `Lib` (300×200). Eigenes Fenster
+/// `opt` mit drei Knöpfen (`Tag` 0/1/2, `OnClick` = `ThemeClickHandler`). Zähler
+/// `ThemeSettingLayout` (Module 3, ohne Binding) mit Skript `Execute(var ALayout)`: Layout 1 –
+/// kein Abdocken (`Restriction`), Layout 2 – Bibliothek abgedockt und im Menü. Der Handler
+/// setzt die Position und verkleinert das Hauptfenster auf die Mindestgröße (`Width`/`Height`
+/// = 1), wenn es nicht maximiert ist.
+pub fn acs5_layout_switch() -> Vec<u8> {
+    let schema = r#"<skin>
+  <providers>
+    <provider name="ThemeSettingLayout" class="ScriptableOperatorCounter">
+      <properties><property name="Module" value="3"/><property name="Script" value="sLayout"/></properties>
+    </provider>
+    <provider name="ThemeClickHandler" class="ScriptableEventHandler">
+      <properties><property name="Script" value="sClick"/></properties>
+    </provider>
+  </providers>
+  <forms>
+    <form name="AIMPMainForm"><properties><property name="InitialSize" value="500,400"/></properties></form>
+    <form name="Lib"/>
+    <form name="opt" master="AIMPMainForm">
+      <properties><property name="InitialSize" value="120,40"/><property name="DisplayName" value="Skin Settings"/></properties>
+    </form>
+  </forms>
+</skin>"#;
+    let vis = |expr: &str| {
+        format!(
+            r#"<property name="Bindings"><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="Visibility" Expression="{expr}"/></property>"#
+        )
+    };
+    let main = format!(
+        r#"<layout><items>
+  <item class="LayoutContainer" name="Head"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="200,30"/></properties></item>
+  <item class="LayoutContainer" name="ModernPane"><properties><property name="Alignment" value="laLeft"/><property name="SizeMinimal" value="150,0"/>{}</properties></item>
+  <item class="LayoutContainer" name="ClassicBar"><properties><property name="Alignment" value="laBottom"/><property name="SizeMinimal" value="0,40"/>{}</properties></item>
+  <item class="LayoutDockSite" name="LibSite"><properties><property name="Alignment" value="laClient"/>
+    <property name="AllowedForms" value="Lib" default="Lib"><form name="Lib"/></property></properties></item>
+</items></layout>"#,
+        vis("Value = 1"),
+        vis("Value = 2")
+    );
+    let lib = r#"<layout><items>
+  <item class="LayoutContainer" name="LibBody"><properties><property name="Alignment" value="laClient"/><property name="SizeMinimal" value="300,200"/></properties></item>
+</items></layout>"#;
+    let button = |k: i32| {
+        format!(
+            r#"<control class="Button" name="B{k}"><properties>
+  <property name="PlaceInfo" anchors="1,1,0,0" margins="{x},0,0,0" Size="40,40"/>
+  <property name="Tag" value="{k}"/><property name="OnClick" value="ThemeClickHandler"/></properties></control>"#,
+            x = k * 40
+        )
+    };
+    let opt = format!(
+        "<layout><controls>{}{}{}</controls></layout>",
+        button(0),
+        button(1),
+        button(2)
+    );
+    let click = "procedure Execute(Sender, Arguments: TComponent);
+var
+  ALayout: Integer;
+begin
+  ALayout := Sender.Get('Tag');
+  if ALayout <> FindObject('ThemeSettingLayout').Get('Position') then
+  begin
+    FindObject('ThemeSettingLayout').Set('Position', ALayout);
+    if FindObject('AIMPMainForm').Get('WindowState') = 'wsNormal' then
+    begin
+      FindObject('AIMPMainForm').Set('Height', 1);
+      FindObject('AIMPMainForm').Set('Width', 1);
+    end;
+  end;
+end;";
+    let layout = "procedure Execute(var ALayout: Integer);
+begin
+  if ALayout = 1 then
+    FindObject('LibSite').Set('Restriction', 'NoUndocking')
+  else
+    FindObject('LibSite').Set('Restriction', 'None');
+  if ALayout = 2 then
+  begin
+    FindObject('Lib').Set('RegisterInMenu', True);
+    FindObject('Lib').Undock;
+  end
+  else
+  begin
+    FindObject('Lib').Set('RegisterInMenu', False);
+    FindObject('Lib').Dock;
+  end;
+end;";
+    let mut s = Skin::new(None);
+    for (name, text) in [
+        ("Schema", schema.to_owned()),
+        ("AIMPMainForm", main),
+        ("Lib", lib.to_owned()),
+        ("opt", opt),
+    ] {
+        let doc = jam_skin_format::xml::read_text_xml(&text).unwrap();
+        s.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&doc.roots[0]).unwrap(),
+        });
+    }
+    for (name, src) in [("sClick", click), ("sLayout", layout)] {
+        s.resources.push(Resource {
+            kind: ResourceKind::Script,
+            name: name.into(),
+            data: jam_skin_format::script::write_fsxml(
+                &jam_skin_format::script::source::compile(src).unwrap(),
+            )
+            .unwrap(),
+        });
+    }
+    write_acs5(&s, &[7u8; 16]).unwrap().data
+}
+
+/// Mindestgrößen des Hauptformulars von [`acs5_layout_switch`] je Layout (Standard, Modern,
+/// Classic mit abgedockter Bibliothek).
+pub const LAYOUT_SWITCH_MIN: [(u32, u32); 3] = [(300, 230), (450, 230), (200, 70)];

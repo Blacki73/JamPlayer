@@ -521,6 +521,11 @@ pub struct Form {
     shared: shared::SharedChanges,
     /// Antwort 548: geöffnetes `CustomContextMenu` (Weg zum Formular, Providername)
     custom_menu: Option<(Vec<usize>, String)>,
+    /// BUG-137: `WindowState` des Fensters (`wsNormal`/`wsMaximized`), vom Player gesetzt.
+    window_state: &'static str,
+    /// BUG-137: von einem Skript gewünschte Größe des eigenen Fensters (`Set('Width'/'Height')`
+    /// am Formular; 1 = Mindestgröße), vom Player abgeholt.
+    size_request: Option<(Option<u32>, Option<u32>)>,
     /// Wurzel-Rechteck des letzten Layouts (Neuberechnung nach Skriptänderungen).
     last_root: Option<Rect>,
     /// Aktions-Schnittstelle des Players (`Execute` an Aktionen); `None` = nur Protokoll.
@@ -986,6 +991,8 @@ impl Form {
             undocked: Vec::new(),
             shared: Default::default(),
             custom_menu: None,
+            window_state: "wsNormal",
+            size_request: None,
             last_root: None,
             actions: None,
             input: Default::default(),
@@ -1218,6 +1225,48 @@ impl Form {
     /// kein Dock-Bereich dieses Formulars es zeigt.
     pub fn docked_shown(&self, name: &str) -> Option<bool> {
         self.docked_node(name).map(|i| self.nodes[i].visible)
+    }
+
+    /// BUG-137 (`skin-kompatibilitaet.md` §3): Zustand des Fensters für `Get('WindowState')`
+    /// (`wsMaximized` bzw. `wsNormal`); gilt auch für eingebettete Formulare.
+    pub fn set_window_state(&mut self, maximized: bool) {
+        self.window_state = if maximized { "wsMaximized" } else { "wsNormal" };
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            d.form.set_window_state(maximized);
+        }
+    }
+
+    /// BUG-137: Von einem Skript gewünschte Größe des Fensters dieses Formulars (Breite,
+    /// Höhe; je `None` = unverändert), abgeholt; auch aus eingebetteten Formularen (dann gilt
+    /// sie für ihr Fenster nicht). Der Wert 1 heißt „Mindestgröße“ (§3 Nr. 4).
+    pub fn take_size_request(&mut self) -> Option<(Option<u32>, Option<u32>)> {
+        self.size_request.take()
+    }
+
+    /// BUG-137: Größenwunsch für das Fenster dieses Formulars eintragen (aus dem Skript eines
+    /// anderen Fensters, `FindObject('AIMPMainForm').Set('Height', 1)`); 1 = Mindestgröße.
+    pub fn request_size(&mut self, w: Option<u32>, h: Option<u32>) {
+        let r = self.size_request.get_or_insert((None, None));
+        if w.is_some() {
+            r.0 = w;
+        }
+        if h.is_some() {
+            r.1 = h;
+        }
+    }
+
+    /// Liegt eine Größenanfrage vor?
+    pub fn has_size_request(&self) -> bool {
+        self.size_request.is_some()
+    }
+
+    /// BUG-137 (§3): Darf das eingebettete Formular `name` nicht abgedockt werden? Der
+    /// Dock-Bereich hat `Restriction` = `NoUndocking` (per Skript gesetzt oder im Layout).
+    pub fn undock_restricted(&self, name: &str) -> bool {
+        self.docked_node(name).is_some_and(|i| {
+            props::value(&self.nodes[i].properties, "Restriction")
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("NoUndocking"))
+        })
     }
 
     /// R2c (BUG-058): Dock-Bereich mit dem Formular `name` zeigen bzw. verbergen; liefert die

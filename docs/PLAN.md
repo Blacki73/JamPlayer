@@ -602,6 +602,10 @@ geprüft, Umwandlung schreibt `ifam` wie die Referenz (Antwort 569) (Auftrag 0.1
 BUG-134 (Kontextmenü-Umschalter an den Eltern), BUG-135 (`ApplySkin` über den Namen), BUG-136
 (gemeinsame Bildlaufleiste `jam_ui::listbar` in fünf Listen), W-8 (JAM Dark „recording“) (Auftrag
 0.14.3/N16, t143-n16).
+BUG-137 Teil 1: Layout-Umschaltung per Skript (`Tag`, Zählerskript ohne Binding, Formular-Objekte
+mit `Visible`/`RegisterInMenu`/`Dock`/`Undock`, `Restriction`, `WindowState`, `Width`/`Height` = 1),
+`jam-theme layout --counter`; Teil 2: eigenes Fenster für per Skript abgedockte Formulare außer der
+Playlist (Auftrag 0.14.3/N17, t143-n17).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

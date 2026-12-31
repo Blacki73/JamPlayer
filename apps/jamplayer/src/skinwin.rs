@@ -1213,6 +1213,8 @@ pub struct FormWindow {
     tips: tipctl::TipState,
     /// „Immer im Vordergrund“ beim nächsten Takt anwenden (Start, V5)
     pending_on_top: Option<bool>,
+    /// BUG-137: Größe des Hauptfensters nach Ab-/Andocken per Skript (beim nächsten Takt)
+    pending_resize: Option<(u32, u32)>,
     /// Musikbibliothek (W1)
     library: Option<Arc<jam_library::LibraryService>>,
     /// Zählt Wiedergaben für die Bibliothek (W1)
@@ -1304,6 +1306,7 @@ impl FormWindow {
             pc: pcctl::PcState::default(),
             tips: tipctl::TipState::default(),
             pending_on_top: None,
+            pending_resize: None,
             library: None,
             covers: Arc::default(),
             plays: jam_library::PlayTracker::default(),
@@ -2018,6 +2021,18 @@ impl WindowContent for FormWindow {
         self.restored_main_pos().or(self.main_pos)
     }
 
+    fn window_state(&mut self, maximized: bool) {
+        // BUG-137: auch die Formulare der übrigen Fenster (Skripte dort fragen das
+        // Hauptformular ab)
+        self.form.set_window_state(maximized);
+        if let Some(e) = self.eq.as_mut() {
+            e.form.set_window_state(maximized);
+        }
+        for p in self.forms.forms_mut() {
+            p.form.set_window_state(maximized);
+        }
+    }
+
     fn moved(&mut self, pos: (i32, i32)) {
         self.apply_scale_restore();
         // BUG-113: Verschieben des Hauptfensters schließt das Aufklappfeld
@@ -2074,6 +2089,9 @@ impl WindowContent for FormWindow {
         } else if self.menu.is_some()
             // BUG-083: anstehendes Wiederandocken auch ohne sonstigen Takt
             || self.redock_pending
+            // BUG-137: Größenwunsch eines Skripts bzw. Ab-/Andocken per Skript
+            || self.form.has_size_request()
+            || self.pending_resize.is_some()
             || self.chooser.is_some()
             || self.qfi_waiting()
             || self.tip_waiting()
@@ -2479,6 +2497,10 @@ impl WindowContent for FormWindow {
         }
         // BUG-083: abgelöste Playlist an ihrer Andockseite eingerastet
         if let Some(r) = self.take_redock() {
+            return r;
+        }
+        // BUG-137: Größe nach der Layout-Umschaltung per Skript
+        if let Some(r) = self.take_script_resize() {
             return r;
         }
         if let Some(r) = self.next_test_command() {
