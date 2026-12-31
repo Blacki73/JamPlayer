@@ -1337,3 +1337,11 @@ Vorlage:
 - **BUG-123 – M5: Fortschrittsleiste im Hauptfenster verschwunden (Rückschritt durch BUG-117):** `SeekBar` mit `BlendingModeOpacity` 0/10 ohne `BlendingMode` wird seit N6 durchsichtig gezeichnet. Berichtigung skin-text.md v0.27: Deckkraft nur bei `BlendingMode` ≠ `bmNormal`.
 - **BUG-124 – M5: Visualisierung im Hauptfenster zu tief:** Meldung Projektinhaber. Verdacht: Rückschritt durch BUG-116 (ScrollView zählt nicht mehr zur Mindestgröße) oder BUG-123-Ursache [UNBESTÄTIGT]; mit Stand vor N6 vergleichen.
   **Nachtrag 2 (Spec-Team, Referenz):** Im Original öffnet ein **Rechtsklick auf das Cover/die runde bzw. eckige Fläche im M5-Hauptfenster** das Visualisierungsfenster: Bindung `<link Source="VisualizationFrame" SourcePin="Visible" TargetPin="ContextMenu"/>` an `CoverArtDisplay` und den Panels `ROUNDED`/`CIRCLE`. Referenzfoto: Quadrat 286×286 mit Logo (keine Wiedergabe), mittig über dem Hauptfenster. Regel: `<Formular>.Visible` → `ContextMenu` = Rechtsklick schaltet das Fenster um (statt eines Menüs). In JamPlayer bewirkt der Rechtsklick aufs Cover nichts; dafür war das Fenster beim Projektinhaber offen. Das Fenster selbst ist also gewollt, nur Öffnen/Startzustand prüfen.
+
+## Kompatibilitätsprüfung Runde 1 (Standard-Skins der Editoren V3/V4/V5, 2026-12-31)
+Spec: `docs/spec/skin-kompatibilitaet.md`.
+- **BUG-125 – Bliss-Skins starten kompakt ohne eingebettete Playlist/Bibliothek** (ACS4 und ACS5; schon in 0.14.2). K2.
+- **BUG-126 – Charm: Navigationsknöpfe oberhalb des Hauptfensters.** K3.
+- **BUG-127 – BB-Codes/Verweise in `TextDisplayEx` als Rohtext** (`[url=]…[/url]`, `OnHyperlinkClick`, `FontColorForHyperlinks`, MultiLine). K4.
+- **BUG-128 – Skript: `FindObject('Theme:ContextMenu')` liefert nil.** K5.
+- **Formatgrenzen prüfen:** formatabhängige Verzweigungen außerhalb der Umwandlung auflisten und begründen oder verlegen (§1).

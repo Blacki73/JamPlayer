@@ -6513,3 +6513,4 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
 2026-12-31 Spec-Team: N8 übernommen, mit echtem M5 bestätigt (Radioknöpfe in Skin Settings wirken). Antwort 554. Prüfliste 0.14.3 dritte Runde, Pakete neu gebaut.
 
 2026-12-31 Spec-Team: Prüfliste 0.14.3 (3. Runde): Filter ok. BUG-119 getrennte Schnellsuchen (Referenz beobachtet), BUG-120 Selawik als Ersatz für Segoe UI (OFL, in assets/fonts/selawik). skin-library.md v0.5 §3e, skin-text.md v0.26.
+2026-12-31 Spec-Team: Kompatibilitätsprüfung Runde 1 mit den Standard-Skins der Editoren V3/V4/V5 (nur Analyse, spec-ref/skinanalyse). Neue Spec skin-kompatibilitaet.md (Formatgrenzen, Befunde K1–K6), BUG-125–128.
