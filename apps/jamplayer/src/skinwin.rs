@@ -1217,6 +1217,9 @@ pub struct FormWindow {
     pending_on_top: Option<bool>,
     /// BUG-137: Größe des Hauptfensters nach Ab-/Andocken per Skript (beim nächsten Takt)
     pending_resize: Option<(u32, u32)>,
+    /// BUG-142: Layout per Skript geändert (Zähler, Ab-/Andocken) – beim nächsten Takt prüfen,
+    /// ob das Fenster kleiner als die neue Mindestgröße ist
+    min_check: bool,
     /// BUG-137 Teil 2: Fenster der per Skript abgedockten Formulare (außer der Playlist)
     undock_wins: Vec<undockwin::UndockWin>,
     /// Musikbibliothek (W1)
@@ -1311,6 +1314,7 @@ impl FormWindow {
             tips: tipctl::TipState::default(),
             pending_on_top: None,
             pending_resize: None,
+            min_check: false,
             undock_wins: Vec::new(),
             library: None,
             covers: Arc::default(),
@@ -2098,6 +2102,7 @@ impl WindowContent for FormWindow {
             // BUG-137: Größenwunsch eines Skripts bzw. Ab-/Andocken per Skript
             || self.form.has_size_request()
             || self.pending_resize.is_some()
+            || self.min_check
             || self.chooser.is_some()
             || self.qfi_waiting()
             || self.tip_waiting()

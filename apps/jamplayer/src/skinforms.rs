@@ -703,6 +703,92 @@ mod tests {
         assert_eq!(find("Messa"), None);
     }
 
+    /// BUG-142: Die Layout-Wahl ist die allererste Aktion nach dem Start (kein Zeichnen, kein
+    /// Größenereignis des Hauptfensters vorher). `WindowState` gilt schon (`wsNormal`), also
+    /// läuft `Width`/`Height` = 1 des Handlers: danach hat das Hauptfenster die Mindestgröße
+    /// des neuen Layouts.
+    #[test]
+    fn layout_switch_as_first_action_sets_min_size() {
+        let path = std::path::Path::new("/nirgends/Wechsel.acs5");
+        for skin in [
+            testskin::acs5_layout_switch(),
+            testskin::acs5_layout_switch_m5(),
+        ] {
+            let (skin, _) = super::super::load_skin(&skin).unwrap();
+            let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+            w.set_skin(path, None);
+            let start = w.size;
+            let k = w.skin_window_index("opt").unwrap();
+            w.set_skin_window_open(k, true);
+            w.render_extra(key_of(k), (120, 40));
+            // Klick auf „Modern“ (Tag 1) als erstes Ereignis überhaupt
+            w.extra_pointer(
+                key_of(k),
+                PointerEvent::Pressed(60, 20, PointerButton::Left),
+            );
+            w.extra_pointer(
+                key_of(k),
+                PointerEvent::Released(60, 20, PointerButton::Left),
+            );
+            w.update();
+            let r = w.external();
+            let size = r.resize.expect("Größenänderung nach dem ersten Klick");
+            w.render(size);
+            w.update();
+            assert_ne!(size, start);
+            assert_eq!(
+                w.size,
+                testskin::LAYOUT_SWITCH_MIN[1],
+                "Modern: Mindestgröße"
+            );
+            assert!(w.form.find("ModernPane").unwrap().visible);
+        }
+    }
+
+    /// BUG-142 (`skin-layout.md` §2.2): Setzt das Skript keine Größe, wird das Fenster trotzdem
+    /// auf die Mindestgröße des neuen Layouts vergrößert, nie verkleinert: 320×240 → Modern
+    /// 450×278 (bei 320 Breite ist `Nav` ausgeblendet und die 48 hohe Ersatzzeile da, das
+    /// zählt beim ersten Schritt mit) → Classic (200×118) bleibt 450×278; maximiert bleibt es.
+    #[test]
+    fn layout_switch_grows_window_to_min_without_script_size() {
+        let path = std::path::Path::new("/nirgends/Wechsel.acs5");
+        let (skin, _) = super::super::load_skin(&testskin::acs5_layout_switch_no_resize()).unwrap();
+        let mut w = FormWindow::load(&skin, super::super::MAIN_FORM, "t".into()).unwrap();
+        w.set_skin(path, None);
+        assert_eq!(w.size, (320, 240));
+        let k = w.skin_window_index("opt").unwrap();
+        w.set_skin_window_open(k, true);
+        w.render_extra(key_of(k), (120, 40));
+        let choose = |w: &mut FormWindow, b: i32| {
+            let (x, y) = (b * 40 + 20, 20);
+            w.extra_pointer(key_of(k), PointerEvent::Pressed(x, y, PointerButton::Left));
+            w.extra_pointer(key_of(k), PointerEvent::Released(x, y, PointerButton::Left));
+            w.update();
+            let r = w.external();
+            w.render(r.resize.unwrap_or(w.size));
+            w.update();
+        };
+        choose(&mut w, 1);
+        assert_eq!(
+            w.size,
+            (450, 278),
+            "Modern: auf die Mindestgröße vergrößert"
+        );
+        assert!(w.form.find("ModernPane").unwrap().visible);
+        choose(&mut w, 2);
+        assert_eq!(w.size, (450, 278), "Classic: nicht verkleinert");
+        assert!(
+            w.take_script_resize().is_none(),
+            "danach nichts mehr zu tun"
+        );
+        // maximiert (kleines Testfenster): keine Größenänderung durch die Untergrenze
+        choose(&mut w, 0);
+        w.render((200, 150));
+        w.window_state(true);
+        choose(&mut w, 1);
+        assert_eq!(w.size, (200, 150), "maximiert: Fensterverwaltung bestimmt");
+    }
+
     /// BUG-137 (`skin-kompatibilitaet.md` §3): Layout-Umschaltung per Skript wie Charm/M5 –
     /// Klick im Fenster „Skin Settings“ (`Tag`, `ThemeClickHandler`) stellt
     /// `ThemeSettingLayout`, dessen Skript (`Execute(var ALayout)`) läuft im Hauptformular:

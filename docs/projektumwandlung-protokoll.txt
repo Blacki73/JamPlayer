@@ -6743,3 +6743,16 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: keine; neu: scaled.rs reused_buffer_is_not_served_from_cache,
             scale_b141.rs two_tinted_images_keep_their_own_pixels_at_scale,
             hiding_one_block_keeps_the_other_filled_at_scale, tinted_image_uses_dpi_variant.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N24 (t143-n24 ab c11115f, Antworten 576/577).
+            BUG-142: WindowState gilt vom Start an (wsNormal), auch vor dem ersten
+            Größenereignis; im Muster setzt die Layout-Wahl als erste Aktion die Mindestgröße.
+            Zusätzlich vergrößert der Player das Hauptfenster nach jeder Layout-Umschaltung
+            per Skript auf die Mindestgröße des neuen Layouts (skin-layout.md §2.2), auch ohne
+            Width/Height des Skripts; nicht bei maximiertem Fenster. JAMPLAYER_DEBUG-Zeile zur
+            Größenentscheidung. Rückfrage 578. Keine neuen Systempakete.
+            Angepasste Tests: keine; neu: skinforms.rs
+            layout_switch_as_first_action_sets_min_size,
+            layout_switch_grows_window_to_min_without_script_size (Muster
+            testskin::acs5_layout_switch_no_resize).
+

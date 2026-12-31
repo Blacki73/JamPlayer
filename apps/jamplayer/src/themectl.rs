@@ -56,6 +56,10 @@ impl FormWindow {
         for (form, method) in &all.form_calls {
             self.script_dock(form, method.eq_ignore_ascii_case("Dock"));
         }
+        // BUG-142: neues Layout → Mindestgröße prüfen, auch ohne Größenwunsch des Skripts
+        if !all.counters.is_empty() || !all.form_calls.is_empty() {
+            self.min_check = true;
+        }
         if !all.resources.is_empty() {
             // Farbschema: auch die Farben des Filterdialogs (§3d)
             self.filter_set_look();
@@ -134,7 +138,14 @@ impl FormWindow {
     /// BUG-137: Größe des Hauptfensters nach einer Layout-Umschaltung per Skript: erst die
     /// des Ab-/Andockens, dann der Wunsch des Skripts (`Width`/`Height` = 1 →
     /// Mindestgröße des neuen Layouts, §3 Nr. 4), begrenzt auf Mindest- und Höchstgröße.
+    ///
+    /// BUG-142 (`skin-layout.md` §2.2, Mindestgröße als Untergrenze): Nach jeder
+    /// Layout-Umschaltung wird das Fenster mindestens auf die Mindestgröße des neuen Layouts
+    /// vergrößert, auch wenn das Skript keine Größe setzt (z. B. weil es `WindowState` anders
+    /// liest); verkleinert wird nur auf Wunsch des Skripts, maximierte Fenster bleiben.
     pub(super) fn take_script_resize(&mut self) -> Option<jam_render::window::Reaction> {
+        // maximiert: Größe bestimmt die Fensterverwaltung
+        let check = std::mem::take(&mut self.min_check) && !self.form.is_maximized();
         if self.form.has_size_request() {
             // erst die Skripte des neuen Layouts (laufen beim Layout) und ihr Ab-/Andocken
             self.form.layout(self.size);
@@ -167,12 +178,42 @@ impl FormWindow {
             self.form.layout(want);
             size = Some(want);
         }
+        if check || size.is_some() {
+            size = Some(self.grown_to_min(size.unwrap_or(self.size)));
+            // BUG-142: Entscheidung nachvollziehbar (Rückfrage 578)
+            if super::debug_enabled() {
+                eprintln!(
+                    "JamPlayer: Layout-Größe: Fenster {:?}, Mindestgröße {:?}, neu {:?} ({})",
+                    self.size,
+                    self.form.min_size(),
+                    size,
+                    self.form.window_state_name()
+                );
+            }
+        }
         let s = size.filter(|&s| s != self.size)?;
         Some(jam_render::window::Reaction {
             resize: Some(s),
             redraw: true,
             ..jam_render::window::Reaction::default()
         })
+    }
+
+    /// BUG-142: `size`, vergrößert auf die Mindestgröße des Formulars bei dieser Größe (neu
+    /// angeordnet, bis sie sich nicht mehr ändert; `AutoHide` hängt an der Größe); ordnet das
+    /// Formular für das Ergebnis an.
+    fn grown_to_min(&mut self, size: (u32, u32)) -> (u32, u32) {
+        let mut want = size;
+        for _ in 0..MIN_SIZE_ROUNDS {
+            self.form.layout(want);
+            let next = super::winlayout::clamp_to(&self.form, want);
+            if next == want {
+                break;
+            }
+            want = next;
+        }
+        self.form.layout(want);
+        want
     }
 
     fn apply_shared(&mut self, c: &SharedChanges) {

@@ -621,6 +621,8 @@ t143-n22).
 BUG-141 behoben: Zwischenspeicher skalierter Bildteile prüft den Inhalt (kurzlebige eingefärbte
 Kopien bekamen sonst fremde Teile), eingefärbte Bilder mit dpi-Variante (Auftrag 0.14.3/N23,
 t143-n23).
+BUG-142: nach der Layout-Umschaltung per Skript mindestens die Mindestgröße des neuen Layouts,
+auch ohne Größenwunsch des Skripts (Auftrag 0.14.3/N24, t143-n24).
 
 ## Meilenstein Testversion v0.15.0 „Skin-Editor“ (geplant, festgelegt 2026-12-25 mit dem Projektinhaber)
 Ausbau des Skin-Editors nach dem Funktionsumfang, den der öffentliche Blogbeitrag zum Skin-Editor

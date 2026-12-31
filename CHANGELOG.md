@@ -9,6 +9,9 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Fenstergröße nach der Layout-Wahl (BUG-142):** Nach dem Wechsel auf ein Layout mit
+  größerer Mindestgröße (M5 Modern) wird das Hauptfenster immer mindestens so groß, auch wenn
+  die Layout-Wahl der erste Klick nach dem Start ist; der Inhalt wird nicht mehr abgeschnitten.
 - **Skalierung mit eingefärbten Bildern (BUG-141):** Bei 110 %, 125 %, 130 % usw. bleiben in
   M5 „Skin Settings“ die Schalter unter „Layout“, „Theme“ und „Playback buttons“ sichtbar;
   gleich große, verschieden eingefärbte Bilder vertauschen nicht mehr ihren Inhalt.
