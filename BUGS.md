@@ -1433,3 +1433,25 @@ Nach Containerformat bzw. Dialekt verzweigen außerhalb der Umwandlung (`jam-ski
 
 ## BUG-126, BUG-130 – offen
 Ohne Skin-Daten nicht nachstellbar; Struktur erfragt (Rückfragen 564, 565).
+
+## BUG-126 – Charm: Navigationsknöpfe über dem Fenster (Stand t143-n12)
+
+**Status:** offen – mit der Struktur aus Anhang A nicht nachgestellt (Rückfrage 566).
+**Befund:** Nachbau von `skin-kompatibilitaet.md` Anhang A (`charm_b126.rs`): Bei 920×640 ist `mwControls` 117 hoch, `mwNavigation` 310×117 (`SizeMaximal`/`SizeMinimal` 310,0 – die 0 gilt bereits als „keine Grenze“, `place_clients`), `mwbPlay` bei y = (117 − 60)/2 = 28 über der Oberkante der Zeile, alle Navigationsknöpfe innerhalb der Zeile. Das Selbstausblenden wirkt: unter 720 Pixeln verschwindet `mwNavigation`, `mwCompactNavigationHost` und `mwControlPanelCompact` erscheinen, `mwControlPanel` verschwindet. Die Ursache liegt also außerhalb der gelieferten Struktur (Texturen/Content Offsets von `mwFrame`/`mwContent`, Bilder der Knöpfe, tatsächliche Fenstergröße o. Ä.).
+**Tests:** `charm_b126.rs` `charm_navigation_inside_controls_row` (neu, hält die Anordnung fest).
+
+## BUG-130 – Charm: weiße Rechtecke statt Symbolen
+
+**Status:** behoben in 0.14.3 (t143-n12).
+**Lösung (`skin-image-formats.md` v1.11):** Die Regel „lauter gleiche Zeilen (Spalten) füllen die Höhe (Breite)“ gilt nur mit Rändern A ≠ 0 oder ohne Streckmodus Center; Center ohne Ränder zeichnet das Einzelbild unverändert mittig.
+**Tests:** `image_v16.rs` `center_without_margins_keeps_equal_rows_small` (neu: 13×3 in 34×34 → Strich in der Mitte; mit A = 0,2,0,2 wie WMP11Beta weiter gefüllt), `equal_rows_other_direction_keeps_mode` (angepasst: jetzt mit Rändern A 0,2,0,2, ohne Ränder füllt Center nicht mehr).
+
+## Nachträge zu BUG-119/127 (Antworten 555, 558), t143-n12
+- Im Suchfeld des Baums bewegen ↑/↓ (Bild ↑/↓: zehn) die Baumauswahl, nicht die Tabelle. Test: `mlwin.rs` `tree_search_arrows_move_tree_selection` (neu).
+- `OnHyperlinkClick`: `Arguments` ist veränderbar (`Arguments.Set(…)`); `Handled` = True unterdrückt das Öffnen der Adresse, sonst wird sie nach dem Handler geöffnet. `HitTestByText` = False: das ganze Rechteck nimmt den Klick für den ersten Verweis an. `[backcolor=…]` wird als Fläche hinter dem Abschnitt gezeichnet. Test: `runtime_t6.rs` `hyperlink_handled_hit_area_and_backcolor` (neu).
+
+## Formatgrenzen – Vergleichstest ACS3 (t143-n12)
+Der BlissLite-Nachbau (`testskin::bliss_like`) gibt es jetzt auch als ACS3 Variante B (BXML-Layouts, Bilder ASEIMG32, Dock-Bereich mit `ControlName`, `skin-migration.md` §1/§4.6). Nach der Umwandlung ergibt er denselben Objektbaum: gleiche Anfangsgröße 450×607, eingebettete Playlist, Bibliothek als Fenster, pixelgleiches Bild wie ACS4 und ACS5. Test: `winvis.rs` `bliss_structure_same_in_acs4_and_acs5` (erweitert um ACS3).
+
+## Hinweis – instabile Tests in `make ci` (t143-n12)
+Ohne Codebezug zu N12 je zeitweise rot, im nächsten Lauf grün: `wayland.rs` `wayland_settings_folder_field_keeps_dialog_usable` (3 von 6 Läufen; mal Sitzung s2-auto, mal s2-130 – Klick trifft vor dem Umskalieren des Dialogs, Zeitverhalten unter weston) und `jam-session` `state.rs` `resume_continues_at_saved_position` (1 von 6; Position 0 statt 5024). Noch nicht behoben.

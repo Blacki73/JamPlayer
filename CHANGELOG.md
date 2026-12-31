@@ -9,6 +9,12 @@ Versionen übergehen die Felder.
 
 ### Behoben
 
+- **Charm-Symbole (BUG-130):** Die Symbole der unteren Leiste erscheinen als kleine Zeichen
+  statt als weiße Balken.
+- **Verweise und Schnellsuche (Nachträge BUG-119/127):** Pfeiltasten im Suchfeld des Baums
+  bewegen die Auswahl im Baum; Verweise in Skins öffnen keine Adresse, wenn der Skin das
+  abfängt; Hintergrundfarben in formatiertem Text werden gezeichnet.
+
 - **Bliss-Skins und Startzustand (BUG-125):** Ob eine eingebettete Playlist bzw. Bibliothek
   beim ersten Start sichtbar ist, richtet sich nach dem Skin (`InitialVisible`), nicht mehr nach
   dem Dateiformat; Bliss startet mit Playlist in der vorgesehenen Größe, die Bibliothek als

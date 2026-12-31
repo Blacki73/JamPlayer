@@ -705,10 +705,21 @@ impl<'p, 'h> Interp<'p, 'h> {
                     ("get", [k]) => {
                         let k = k.to_text();
                         Ok(list
+                            .borrow()
                             .iter()
                             .find(|(n, _)| n.eq_ignore_ascii_case(&k))
                             .map(|(_, v)| v.clone())
                             .unwrap_or_default())
+                    }
+                    // BUG-127 (Antwort 558): `Arguments.Set('Handled', True)`
+                    ("set", [k, v]) => {
+                        let k = k.to_text();
+                        let mut l = list.borrow_mut();
+                        match l.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&k)) {
+                            Some(e) => e.1 = v.clone(),
+                            None => l.push((k, v.clone())),
+                        }
+                        Ok(Value::Nil)
                     }
                     _ => fail(format!("Argumente: unbekannt „{}“", p.name), pos),
                 }

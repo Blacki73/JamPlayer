@@ -867,7 +867,7 @@ pub(crate) fn link_set(
 
 /// Argumente eines Ereignisses als Objekt.
 pub fn args_object(list: Vec<(String, Value)>) -> Value {
-    Value::Obj(Obj::Args(Rc::new(list)))
+    Value::Obj(Obj::Args(Rc::new(std::cell::RefCell::new(list))))
 }
 
 // ------------------------------------------------------------------------- Farben

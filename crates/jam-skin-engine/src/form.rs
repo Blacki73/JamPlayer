@@ -3599,6 +3599,12 @@ impl Form {
                 self.render_playlist_no_results(i, s, clip);
             }
         }
+        // BUG-127 (Antwort 558): Flächen von `[backcolor]` unter dem Text
+        if self.text_enabled && n.kind == NodeKind::Control {
+            for (r, c) in self.rich_backgrounds(i) {
+                s.fill_rect(r, Pargb::from_argb(c), &clip.intersect(&n.rect));
+            }
+        }
         // Text (`skin-text.md` §6): Schatten unter dem Text
         let layouts = if self.text_enabled {
             self.text_layouts(i)
@@ -4659,8 +4665,9 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
     let m = img.margins();
     let mut margins = [m.left, m.top, m.right, m.bottom].map(|v| v.min(i32::MAX as u32) as i32);
     let tile_areas = img.uses_tile_areas();
-    // `skin-image-formats.md` §3 v1.9: lauter gleiche Zeilen (Spalten) → das Einzelbild füllt
-    // die ganze Höhe (Breite), unabhängig von Streckmodus und Rändern; in der anderen Richtung
+    // `skin-image-formats.md` §3 v1.9/v1.11: lauter gleiche Zeilen (Spalten) → das Einzelbild
+    // füllt die ganze Höhe (Breite), wenn Ränder A gesetzt sind oder der Streckmodus nicht
+    // Center ist; in der anderen Richtung
     // gelten sie wie sonst. Umgesetzt über ein Zwischenbild in Zielhöhe (-breite).
     let (w, h) = (src.w as usize, src.h as usize);
     let stride = px.width as usize * 4;
@@ -4668,8 +4675,11 @@ pub fn draw_skin_image(s: &mut Surface, img: &SkinImage, frame: u32, dst: Rect, 
         let i = (src.y as usize + y) * stride + (src.x as usize + x) * 4;
         &px.data[i..i + 4]
     };
-    let rows_equal = (1..h).all(|y| (0..w).all(|x| at(x, y) == at(x, 0)));
-    let cols_equal = (1..w).all(|x| (0..h).all(|y| at(x, y) == at(0, y)));
+    // BUG-130 (v1.11): nur mit Rändern A (mindestens einer ≠ 0) oder ohne Streckmodus
+    // Center; Center ohne Ränder zeichnet das Einzelbild unverändert mittig
+    let applies = margins.iter().any(|&m| m != 0) || mode != FillMode::Center;
+    let rows_equal = applies && (1..h).all(|y| (0..w).all(|x| at(x, y) == at(x, 0)));
+    let cols_equal = applies && (1..w).all(|x| (0..h).all(|y| at(x, y) == at(0, y)));
     let fill_h = rows_equal && dst.h > 0 && dst.h as usize != h;
     let fill_w = !fill_h && cols_equal && dst.w > 0 && dst.w as usize != w;
     if fill_h || fill_w {

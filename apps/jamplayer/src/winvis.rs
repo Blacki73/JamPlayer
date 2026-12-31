@@ -1058,13 +1058,15 @@ mod tests {
     }
 
     /// BUG-125 (`skin-kompatibilitaet.md` §1/K2, Antworten 559/560): Dieselbe Struktur wie
-    /// BlissLite als ACS4 und als ACS5 startet gleich – 450×607 mit eingebetteter Playlist
+    /// BlissLite als ACS3 (Variante B), ACS4 und ACS5 startet gleich – 450×607 mit eingebetteter Playlist
     /// (`SizeMinimal` des Dock-Bereichs zählt), die Bibliothek als eigenes Fenster, gleiches
     /// Bild; der Start hängt nicht am Format.
     #[test]
     fn bliss_structure_same_in_acs4_and_acs5() {
         let mut frames = Vec::new();
         for (fmt, file) in [
+            // N12: auch ACS3 Variante B (nach der Umwandlung derselbe Objektbaum)
+            (testskin::BlissFormat::Acs3B, "BlissNachbau.acs3"),
             (testskin::BlissFormat::Acs4, "BlissNachbau.acs4"),
             (testskin::BlissFormat::Acs5, "BlissNachbau.acs5"),
         ] {
@@ -1086,6 +1088,7 @@ mod tests {
             let s = win.render(size).unwrap();
             frames.push(s.data().to_vec());
         }
-        assert!(frames[0] == frames[1], "gleiches Bild in ACS4 und ACS5");
+        assert!(frames[0] == frames[1], "gleiches Bild in ACS3 und ACS4");
+        assert!(frames[1] == frames[2], "gleiches Bild in ACS4 und ACS5");
     }
 }
