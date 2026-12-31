@@ -1516,3 +1516,4 @@ Die Umwandlung ACS3/ACS4 → ACS5 schreibt `ifam` wie die Referenz (`SkinImage::
 
 ## Hinweis – instabile Tests, Stand t143-n15
 Bei hoher Last (Load 11–13) scheiterte `wayland_settings_folder_field_keeps_dialog_usable` in N14/N15 in 6 von 12 Läufen (je eine Sitzung, s2-auto oder s2-130: Klick auf den Dialog ohne Wirkung) und `resume_continues_at_saved_position` in 2 von 12; einmal `jam-skin-editor` `import_assign_save_reopen` („X-Server: Connection reset“). Ohne Codebezug, noch nicht behoben.
+- **BUG-129 Abschluss (Spec-Team, echtes Charm nach N15):** Es bleibt eine Meldung bei `ThemeAppearanceSwitcher` 36:33: `FindObject('pwbSeparator')` – dieses Element gibt es in Charm **nicht** (in keinem Layout-Dokument). `nil` ist hier also richtig; ob die Referenz bei `Set` an `nil` abbricht oder es übergeht, ist offen [UNBESTÄTIGT]. Kein sichtbarer Unterschied, weil die folgenden Zeilen nur Vorgaben setzen, die schon gelten.
