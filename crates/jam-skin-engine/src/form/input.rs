@@ -613,6 +613,15 @@ impl Form {
             r.window_drag_started = true;
             return r;
         };
+        // BUG-127: Verweis in einer Textanzeige mit BB-Codes (`HitTestByText`)
+        if let Some(f) = self.target_form_mut(&t.forms) {
+            if let Some(link) = f.hyperlink_at(t.node, x, y) {
+                r.acted = f.hyperlink_click(t.node, &link);
+                r.redraw = true;
+                self.input.press = Press::Ignored;
+                return r;
+            }
+        }
         let Some(n) = self.target_node(&t) else {
             return r;
         };

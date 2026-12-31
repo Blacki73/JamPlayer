@@ -880,6 +880,9 @@ impl PlaybackState {
                 r.remove_action_prefix_unavailable("acPlayableFile");
                 // H5c: A-B-Wiederholung braucht einen Titel (Ruhezustand: nicht verfügbar, v0.9)
                 r.set_builtin("acPlayerRepeatPartAB", "Action", ExprValue::Int(1));
+                // BUG-123 (M5 `SeekBar3`, Visibility `acPlayerStopAtEnd.Action`): „Stopp
+                // nach dem Titel“ ist mit geladenem Titel verfügbar (Ruhezustand: 0)
+                r.set_builtin("acPlayerStopAtEnd", "Action", ExprValue::Int(1));
             }
             None => r.remove_display("prvPlayingFileInfo", "FileInfo"),
         }

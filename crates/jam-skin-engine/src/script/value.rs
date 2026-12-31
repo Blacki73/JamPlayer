@@ -25,6 +25,9 @@ pub enum HostKind {
     Resource,
     /// Aktion bzw. eingebaute Quelle des Players (`ac…`, `prv…`).
     Action,
+    /// BUG-128: Eigenschaftsgruppe des Schemas (`FindObject('Theme:<Gruppe>')`, z. B.
+    /// `Theme:ContextMenu` = Abschnitt `menu`).
+    Theme,
 }
 
 /// Visualisierungsdaten (`skin-script-runtime.md` §3.4).

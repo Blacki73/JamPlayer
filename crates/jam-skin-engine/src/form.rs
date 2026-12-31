@@ -29,6 +29,7 @@ mod lists;
 mod menu_skin;
 mod meter;
 mod pinwrite;
+mod richtext;
 mod runtime;
 mod script_config;
 mod script_host;
@@ -3233,7 +3234,15 @@ impl Form {
                 p.size.0 = 5 * fw;
             }
             let rel = p.place((parent.w, parent.h));
-            let rect = Rect::new(parent.x + rel.x, parent.y + rel.y, rel.w, rel.h);
+            let mut rect = Rect::new(parent.x + rel.x, parent.y + rel.y, rel.w, rel.h);
+            // BUG-127: `AutoSize` csHeight mit MultiLine – Höhe nach den Zeilen (oben
+            // verankert bleibt die Oberkante, nur unten verankert die Unterkante)
+            if let Some(h) = self.rich_height(c, rect.w) {
+                if !p.anchors[1] && p.anchors[3] {
+                    rect.y = rect.bottom() - h;
+                }
+                rect.h = h;
+            }
             self.nodes[c].rect = rect;
             self.layout_controls(c);
         }
@@ -3471,16 +3480,11 @@ impl Form {
     }
 
     /// Zeichnet Objekt `i` selbst (ohne Kinder) mit seiner Deckkraft `BlendingModeOpacity`
-    /// (BUG-117, `skin-text.md` v0.25: 0–255, Vorgabe 255). BUG-123 (v0.27): nur zusammen mit
-    /// einem `BlendingMode` ≠ `bmNormal`, dann vorerst als Deckkraft bei normaler Mischung
-    /// [UNBESTÄTIGT: Mischung je Modus]; ohne `BlendingMode` bzw. mit `bmNormal` ignoriert.
+    /// (BUG-117, `skin-text.md` v0.25/v0.28: 0–255, Vorgabe 255, gilt immer; `BlendingMode` ≠
+    /// `bmNormal` wie `bmNormal` [UNBESTÄTIGT]). Die Berichtigung v0.27 (nur mit Modus,
+    /// BUG-123) ist zurückgenommen.
     fn paint_node(&self, i: usize, s: &mut Surface, clip: &Rect) {
-        let props = &self.nodes[i].properties;
-        let mode = props::value(props, "BlendingMode")
-            .map(str::trim)
-            .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("bmNormal"));
-        let alpha = mode
-            .and_then(|_| props::value(props, "BlendingModeOpacity"))
+        let alpha = props::value(&self.nodes[i].properties, "BlendingModeOpacity")
             .and_then(props::parse_int)
             .map_or(255, |v| v.clamp(0, 255) as u8);
         match alpha {
@@ -4135,6 +4139,10 @@ impl Form {
         let Some(txt) = self.text_of(i) else {
             return Vec::new();
         };
+        // BUG-127: BB-Codes (Farbe, Verweise, MultiLine)
+        if let Some(p) = self.rich_pieces(i, &txt, self.text_rect(i)) {
+            return p.into_iter().map(|p| (p.text, p.layout)).collect();
+        }
         if let Some(lines) = self.scroll_text_layouts(i, &txt) {
             return lines;
         }

@@ -107,6 +107,8 @@ impl FormWindow {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default(),
+                    // Formatgrenze (`skin-kompatibilitaet.md` §1): nur der Hinweis beim
+                    // Installieren (ACS2/ACS3 mit eingeschränkter Darstellung), keine Regel
                     limited: matches!(
                         l.skin.format,
                         jam_skin_format::ContainerFormat::Acs3A

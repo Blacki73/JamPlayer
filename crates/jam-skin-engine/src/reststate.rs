@@ -210,6 +210,11 @@ pub trait ActionHandler: Debug + Send + Sync {
     fn unavailable_pressed(&self, _name: &str) {}
     /// Ein Knopf ohne Aktion, Menü und Skript-Ereignis wurde gedrückt (F6b). Vorgabe: nichts.
     fn no_effect(&self, _element: &str) {}
+    /// BUG-127: Verweis `[url=Adresse]` in einer Textanzeige ohne `OnHyperlinkClick` angeklickt:
+    /// Adresse öffnen. Liefert, ob es geschah. Vorgabe: nein.
+    fn open_url(&self, _url: &str) -> bool {
+        false
+    }
     /// Ein Knopf hat ein `PopupMenu`, das der Player nicht anbietet (F6a). Vorgabe: nichts.
     fn unknown_menu(&self, _name: &str) {}
     /// Registerkarte `from` per Ziehen auf die Stelle `to` verschieben (X2, Playlist-Karten

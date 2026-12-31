@@ -900,6 +900,15 @@ impl ActionHandler for Handler {
         }
     }
 
+    fn open_url(&self, url: &str) -> bool {
+        // BUG-127: Verweis `[url=…]` in einer Textanzeige des Skins
+        if url.starts_with("http://") || url.starts_with("https://") {
+            menus::open_url(url);
+            return true;
+        }
+        false
+    }
+
     fn unknown_menu(&self, name: &str) {
         self.0.report_unknown(format!("Menü „{name}“"));
     }
@@ -1259,6 +1268,9 @@ impl FormWindow {
             redock_pending: false,
             insets: jam_render::dock::Insets::default(),
             saved_size: None,
+            // Formatgrenze (`skin-kompatibilitaet.md` §1): bewusst nach Format – R2c (BUG-058,
+            // Rückfragen 499–501) für Skins aus ACS4 (`compatibility_mode` 4, gesetzt von der
+            // Umwandlung) und `jamps-format.md` §6; widerspricht K2 (BlissLite, Rückfrage 560)
             fold_docks: skin.compatibility_mode == Some(4)
                 || matches!(skin.format, jam_skin_format::ContainerFormat::Jamps { .. }),
             skin_frames: Default::default(),

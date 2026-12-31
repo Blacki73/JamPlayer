@@ -907,8 +907,93 @@ impl FormHost<'_> {
     }
 }
 
+/// BUG-128 (`skin-kompatibilitaet.md` K5): Gruppe hinter `Theme:<Name>` – `ContextMenu`
+/// (bzw. `Menu`) ist der Abschnitt `menu` des Schemas; `None` für andere Gruppen.
+fn theme_is_menu(group: &str) -> bool {
+    ["ContextMenu", "Menu", "PopupMenu"]
+        .iter()
+        .any(|g| g.eq_ignore_ascii_case(group.trim()))
+}
+
+/// Eigenschaft `path` (`Name`, `Name.Value`, `Name.All`, `Name.Unter`) in der Liste `list`
+/// setzen [UNBESTÄTIGT, Rückfrage 558]: `.Value` bzw. ohne Punkt der Wert selbst, `.All` die
+/// vier Ränder `Left`/`Top`/`Right`/`Bottom` (und der Wert), sonst die Untereigenschaft.
+fn set_path(list: &mut Vec<Element>, path: &str, value: &str) {
+    let (name, sub) = match path.split_once('.') {
+        Some((n, s)) => (n.trim(), Some(s.trim())),
+        None => (path.trim(), None),
+    };
+    match sub {
+        None => set_prop(list, name, value),
+        Some(s) if s.eq_ignore_ascii_case("Value") => set_prop(list, name, value),
+        Some(s) => {
+            if !list.iter().any(|p| {
+                p.get_attr("name")
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            }) {
+                list.push(Element::new("property").attr("name", name));
+            }
+            let p = list
+                .iter_mut()
+                .find(|p| {
+                    p.get_attr("name")
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+                .expect("eben angelegt");
+            if s.eq_ignore_ascii_case("All") {
+                for side in ["Left", "Top", "Right", "Bottom"] {
+                    set_prop(&mut p.children, side, value);
+                }
+                p.attributes.retain(|(k, _)| k != "value");
+                p.attributes.push(("value".into(), value.to_owned()));
+            } else {
+                set_prop(&mut p.children, s, value);
+            }
+        }
+    }
+}
+
+/// Wert der Eigenschaft `path` (wie [`set_path`]) in `list`.
+fn get_path(list: &[Element], path: &str) -> Option<String> {
+    let (name, sub) = match path.split_once('.') {
+        Some((n, s)) => (n.trim(), Some(s.trim())),
+        None => (path.trim(), None),
+    };
+    let p = list.iter().find(|p| {
+        p.get_attr("name")
+            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+    })?;
+    match sub {
+        None => p.get_attr("value").map(str::to_owned),
+        Some(s) if s.eq_ignore_ascii_case("Value") || s.eq_ignore_ascii_case("All") => {
+            p.get_attr("value").map(str::to_owned).or_else(|| {
+                p.children
+                    .iter()
+                    .find(|c| {
+                        c.get_attr("name")
+                            .is_some_and(|n| n.eq_ignore_ascii_case("Left"))
+                    })
+                    .and_then(|c| c.get_attr("value"))
+                    .map(str::to_owned)
+            })
+        }
+        Some(s) => props::value(&p.children, s).map(str::to_owned),
+    }
+}
+
 impl script::ScriptHost for FormHost<'_> {
     fn find_object(&mut self, name: &str) -> Option<HostRef> {
+        // BUG-128: `Theme:<Gruppe>` – Eigenschaftsgruppe des Schemas
+        if let Some(group) = name
+            .get(..6)
+            .filter(|p| p.eq_ignore_ascii_case("Theme:"))
+            .map(|_| &name[6..])
+        {
+            return Some(HostRef {
+                kind: HostKind::Theme,
+                name: group.trim().to_owned(),
+            });
+        }
         let f = &self.form;
         // Element vor Provider bei gleichem Namen (runtime v0.4 §2.1)
         let kind = if f.local_index(name).is_some() {
@@ -984,6 +1069,23 @@ impl script::ScriptHost for FormHost<'_> {
                     .map(expr_to_value)
                     .unwrap_or_default())
             }
+            HostKind::Theme => {
+                if prop.eq_ignore_ascii_case("Name") {
+                    return Ok(Value::str(&obj.name));
+                }
+                let v = theme_is_menu(&obj.name)
+                    .then(|| {
+                        self.form
+                            .menu_props
+                            .as_deref()
+                            .and_then(|l| get_path(l, prop))
+                    })
+                    .flatten();
+                Ok(v.map_or(Value::Nil, |v| match v.trim().parse::<i64>() {
+                    Ok(n) => Value::Int(n),
+                    Err(_) => Value::Str(v),
+                }))
+            }
         }
     }
 
@@ -1002,7 +1104,16 @@ impl script::ScriptHost for FormHost<'_> {
                 let m = if value.to_bool()? { "Dock" } else { "Undock" };
                 self.call(obj, m, &[]).map(|_| ())
             }
-            HostKind::Form | HostKind::Action => {
+            HostKind::Theme if theme_is_menu(&obj.name) => {
+                // BUG-128: Menüstil (`CornerRadius.Value`, `Borders.All` …); wirkt beim
+                // nächsten Öffnen eines Menüs (Stil wird je Öffnen aufgelöst)
+                let text = value.to_text();
+                let list = self.form.menu_props.get_or_insert_with(Vec::new);
+                set_path(list, prop, &text);
+                self.note(format!("Theme:{}.Set('{prop}', {text})", obj.name));
+                Ok(())
+            }
+            HostKind::Form | HostKind::Action | HostKind::Theme => {
                 // übrige Formulareigenschaften (`Restriction`, `RegisterInMenu` …):
                 // protokollieren und ignorieren
                 self.note(format!(

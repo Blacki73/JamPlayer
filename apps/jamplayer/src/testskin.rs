@@ -1789,8 +1789,8 @@ pub const SKINWIN_CLOSE: (i32, i32, i32, i32) = (100, 4, 16, 16);
 
 /// BUG-117: Fläche des Symbols (Zeichen des privaten Bereichs, Schrift fehlt) im Fenster `opt`.
 pub const SKINWIN_ICON: (i32, i32, i32, i32) = (4, 24, 40, 40);
-/// BUG-117: schwarze Fläche mit `BlendingModeOpacity` = 10 (und `BlendingMode` `bmScreen`,
-/// BUG-123) im Fenster `opt`.
+/// BUG-117: schwarze Fläche mit `BlendingModeOpacity` = 10 (ohne `BlendingMode`, v0.28) im
+/// Fenster `opt`.
 pub const SKINWIN_FAINT: (i32, i32, i32, i32) = (60, 30, 30, 30);
 
 /// BUG-115/116/117 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“ v0.8,
@@ -1867,9 +1867,7 @@ pub fn acs5_skin_window() -> Vec<u8> {
                                 .attr("name", "Color")
                                 .child(prop("Value", "4278190080")),
                         )
-                        .child(prop("BlendingModeOpacity", "10"))
-                        // BUG-123: Deckkraft nur mit Mischmodus ≠ `bmNormal`
-                        .child(prop("BlendingMode", "bmScreen")),
+                        .child(prop("BlendingModeOpacity", "10")),
                 ),
             mark_panel("OptMark1", SKINWIN_MARKS[0], "Value = 1"),
             mark_panel("OptMark2", SKINWIN_MARKS[1], "Value = 2"),
