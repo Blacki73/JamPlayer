@@ -1699,24 +1699,82 @@ pub const SKINWIN_BG: [u8; 4] = px(140, 30, 160);
 /// BUG-115: Schließen-Knopf (`opt.Visible`) im Fenster `opt`.
 pub const SKINWIN_CLOSE: (i32, i32, i32, i32) = (100, 4, 16, 16);
 
-/// BUG-115 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“): wie
-/// [`acs5_forms`], dazu das eigene Formular `opt` (`master="AIMPMainForm"`, eigene
-/// Layoutdatei, [`SKINWIN_SIZE`], Farbe [`SKINWIN_BG`], „Skin Settings“ im Fenstermenü) mit
-/// Schließen-Knopf [`SKINWIN_CLOSE`].
+/// BUG-117: Fläche des Symbols (Zeichen des privaten Bereichs, Schrift fehlt) im Fenster `opt`.
+pub const SKINWIN_ICON: (i32, i32, i32, i32) = (4, 24, 40, 40);
+/// BUG-117: schwarze Fläche mit `BlendingModeOpacity` = 10 im Fenster `opt`.
+pub const SKINWIN_FAINT: (i32, i32, i32, i32) = (60, 30, 30, 30);
+
+/// BUG-115/116/117 (`skin-data-providers.md` „Eigene Formulare des Skins als Fenster“ v0.8,
+/// `skin-text.md` v0.25): wie [`acs5_forms`], dazu das eigene Formular `opt`
+/// (`master="AIMPMainForm"`, eigene Layoutdatei, „Skin Settings“ im Fenstermenü, ohne
+/// `InitialVisible`) mit Schließen-Knopf [`SKINWIN_CLOSE`]. Seine Größe [`SKINWIN_SIZE`] kommt
+/// nur aus der Textur [`SKINWIN_BG`]; ein `LayoutScrollView` darin hat 900 Pixel hohen Inhalt,
+/// der nicht mitzählt. Dazu ein `TextDisplay` mit einem Zeichen des privaten Bereichs in einer
+/// fehlenden Symbolschrift ([`SKINWIN_ICON`]) und eine schwarze Fläche mit Deckkraft 10
+/// ([`SKINWIN_FAINT`]).
 pub fn acs5_skin_window() -> Vec<u8> {
     let mut s = skin_with_forms();
     let (w, h) = SKINWIN_SIZE;
-    s.resources.push(simple_form(
+    let (fx, fy, fw, fh) = SKINWIN_FAINT;
+    let content = item(
+        "LayoutContainer",
+        "OptContent",
+        vec![prop("Alignment", "laTop"), prop("SizeMinimal", "0,900")],
+    );
+    let mut view = item(
+        "LayoutScrollView",
+        "OptScroll",
+        vec![prop("Alignment", "laClient")],
+    );
+    view.children.push(Element::new("items").child(content));
+    let mut opt = simple_form_items(
         "opt",
         "OptBg",
-        vec![bound_at(
-            "Button",
-            "OptClose",
-            SKINWIN_CLOSE,
-            vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
-            ("opt", "Visible", "Action"),
-        )],
-    ));
+        vec![
+            bound_at(
+                "Button",
+                "OptClose",
+                SKINWIN_CLOSE,
+                vec![prop("Skin", "Play"), prop("FramesPerState", "4")],
+                ("opt", "Visible", "Action"),
+            ),
+            bound_at(
+                "TextDisplay",
+                "OptIcon",
+                SKINWIN_ICON,
+                vec![
+                    prop("Template", "\u{E700}"),
+                    Element::new("property")
+                        .attr("name", "Font")
+                        .child(prop("Name", "FluentSystemIcons-Filled"))
+                        .child(prop("Height", "-36"))
+                        .child(prop("Color", "-16777216")),
+                ],
+                ("opt", "Visible", "Visibility"),
+            ),
+            Element::new("control")
+                .attr("class", "Panel")
+                .attr("name", "OptFaint")
+                .child(
+                    Element::new("properties")
+                        .child(
+                            Element::new("property")
+                                .attr("name", "PlaceInfo")
+                                .attr("anchors", "1,1,0,0")
+                                .attr("margins", format!("{fx},{fy},0,0"))
+                                .attr("Size", format!("{fw},{fh}")),
+                        )
+                        .child(
+                            Element::new("property")
+                                .attr("name", "Color")
+                                .child(prop("Value", "4278190080")),
+                        )
+                        .child(prop("BlendingModeOpacity", "10")),
+                ),
+        ],
+        vec![view],
+    );
+    s.resources.push(opt.remove(0));
     s.resources
         .push(image("OptBg", w, h, 1, |_, _, _| SKINWIN_BG));
     for r in &mut s.resources {
@@ -1734,8 +1792,6 @@ pub fn acs5_skin_window() -> Vec<u8> {
                     .attr("master", "AIMPMainForm")
                     .child(
                         Element::new("properties")
-                            .child(prop("InitialSize", &format!("{w},{h}")))
-                            .child(prop("SizeMinimal", &format!("{w},{h}")))
                             .child(prop("DisplayName", "Skin Settings"))
                             .child(prop("RegisterInMenu", "True")),
                     ),

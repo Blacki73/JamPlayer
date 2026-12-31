@@ -836,3 +836,33 @@ fn tooltip_hint_and_action() {
     assert!(f.tooltip_at(45, 5).is_none());
     assert!(f.tooltip_at(80, 30).is_none());
 }
+
+/// Antwort 550 (BUG-114): `ColorItem` liegt über `Texture` als Grund der Einträge,
+/// `ColorItemSelected` darüber für den Eintrag unter der Maus; `CornerRadius` macht die Ecken
+/// durchsichtig, an der Kante geglättet (Teildeckung).
+#[test]
+fn item_colors_over_texture_and_smooth_corners() {
+    let mut look = look();
+    assert!(look.texture.is_some());
+    look.item_color = Some(0xFF10_2030);
+    look.item_color_selected = Some(0xFF40_5060);
+    look.corner_radius = 6;
+    let items = vec![MenuItem::new("a", "A"), MenuItem::new("b", "B")];
+    let s = render(&items, &look, Some(1)).unwrap();
+    let w = s.width() as i32;
+    assert_eq!(
+        pixel(&s, w - 4, 12),
+        px(0x10, 0x20, 0x30),
+        "ColorItem über Texture"
+    );
+    assert_eq!(
+        pixel(&s, w - 4, 32),
+        px(0x40, 0x50, 0x60),
+        "ColorItemSelected"
+    );
+    assert_eq!(pixel(&s, 0, 0)[3], 0, "Ecke durchsichtig");
+    let partial = (0..6)
+        .flat_map(|y| (0..6).map(move |x| (x, y)))
+        .any(|(x, y)| (1..255).contains(&pixel(&s, x, y)[3]));
+    assert!(partial, "Kante geglättet");
+}

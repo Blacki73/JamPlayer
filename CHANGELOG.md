@@ -38,10 +38,18 @@ Versionen übergehen die Felder.
   der Grundfarbe der Einträge (`ColorItem`) und runden Ecken; im M5-Menü also dunkle Schrift
   auf hellem Grund bzw. umgekehrt. Trennlinien („-“) und Häkchen-Einträge („Show more button“)
   erscheinen wie vorgesehen.
+- **Größe und Lage der Skin-Fenster (BUG-116):** „Skin Settings“ in M5 öffnet in seiner
+  vorgesehenen Größe (der rollbare Inhalt zählt nicht mit), mittig über dem Hauptfenster und
+  ganz im Bildschirm, beim ersten Start sichtbar, sofern der Skin es nicht anders festlegt;
+  unter Wayland bleibt es über dem Hauptfenster.
+- **Keine schwarzen Symbole mehr (BUG-117):** Symbolzeichen aus Schriften, die nicht
+  installiert sind, werden nicht mehr durch andere Schriften ersetzt; die Deckkraft von
+  Elementen (`BlendingModeOpacity`) wirkt. Menüs zeichnen die Grundfarbe der Einträge über der
+  Textur und glätten die runden Ecken.
 - **Eigene Fenster der Skins (BUG-115):** Formulare wie „Skin Settings“ in M5 öffnen über ihren
   Knopf als eigenes Fenster (mittig über dem Hauptfenster), schließen über ihren eigenen Knopf
   und stehen, wenn der Skin es vorsieht, im Hauptmenü. Lage und Sichtbarkeit merkt sich
-  JamPlayer je Skin; beim ersten Start sind sie verborgen.
+  JamPlayer je Skin.
 
 ### Neu
 

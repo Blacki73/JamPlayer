@@ -238,13 +238,15 @@ impl Form {
         if let Some(c) = color("ColorBorder2") {
             look.border2 = c;
         }
-        // BUG-114 (`skin-library.md` §3d, M5): Grund der Einträge und des Eintrags unter der
-        // Maus ohne `Texture` [UNBESTÄTIGT: Wirkung neben `Texture`, Rückfrage 550]
+        // BUG-114 (`skin-library.md` §3d, M5), Antwort 550: Grund der Einträge und des
+        // Eintrags unter der Maus, beide über `Texture`
         if let Some(c) = color("ColorItem").filter(|c| c >> 24 != 0) {
             look.background = c;
+            look.item_color = Some(c);
         }
         if let Some(c) = color("ColorItemSelected").filter(|c| c >> 24 != 0) {
             look.highlight = c;
+            look.item_color_selected = Some(c);
         }
         if let Some(r) = props::value(list, "CornerRadius").and_then(props::parse_int) {
             look.corner_radius = r.max(0);

@@ -259,7 +259,9 @@ end;";
                                     .child(prop("SizeMinimal", "80,50"))
                                     .child(prop("DisplayName", "Skin Settings"))
                                     .child(prop("RegisterInMenu", "True"))
-                                    .child(prop("CaptionAreaHeight", "20")),
+                                    .child(prop("CaptionAreaHeight", "20"))
+                                    // BUG-116: beim ersten Start verborgen
+                                    .child(prop("InitialVisible", "False")),
                             ),
                     ),
             );
@@ -657,7 +659,7 @@ end;";
             let s = w.render((100, 60)).unwrap();
             pixel_at(&s, 80, 50)
         };
-        // erster Start: verborgen
+        // erster Start: verborgen (`InitialVisible` = False)
         assert!(w.extra_windows(&ENV).iter().all(|e| e.key != key_of(0)));
         assert_eq!(mark(&mut w), LIGHT, "opt.Active = 0");
         click(&mut w, 30, 10);

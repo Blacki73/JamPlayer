@@ -404,6 +404,45 @@ impl Surface {
         }
     }
 
+    /// BUG-117 (`skin-text.md` v0.25, `BlendingModeOpacity`): zeichnet mit `draw` und mischt
+    /// das Ergebnis im Rechteck `rect` (logisch) mit Deckkraft `alpha` (0–255) über den
+    /// vorherigen Inhalt: neu = vorher + (gezeichnet − vorher) · alpha / 255. Bei
+    /// vormultiplizierten Farben gleich „source over“ des Gezeichneten mit skalierter
+    /// Deckkraft. Was `draw` außerhalb von `rect` zeichnet, bleibt voll deckend.
+    pub fn with_opacity(&mut self, rect: Rect, alpha: u8, draw: impl FnOnce(&mut Surface)) {
+        if alpha == 255 {
+            draw(self);
+            return;
+        }
+        let r = self.to_device(rect).intersect(&self.device_bounds());
+        if r.is_empty() {
+            draw(self);
+            return;
+        }
+        let w = self.width as usize;
+        let row = |y: i32| {
+            let a = (y as usize * w + r.x as usize) * 4;
+            a..a + r.w as usize * 4
+        };
+        let before: Vec<u8> = (r.y..r.bottom())
+            .flat_map(|y| self.data[row(y)].to_vec())
+            .collect();
+        draw(self);
+        let k = u32::from(alpha);
+        let mut off = 0;
+        for y in r.y..r.bottom() {
+            for (d, &b) in self.data[row(y)].iter_mut().zip(&before[off..]) {
+                let (b, n) = (u32::from(b), u32::from(*d));
+                *d = if n >= b {
+                    (b + ((n - b) * k + 127) / 255) as u8
+                } else {
+                    (b - ((b - n) * k + 127) / 255) as u8
+                };
+            }
+            off += r.w as usize * 4;
+        }
+    }
+
     /// Aus vorhandenen Daten (Länge muss Breite·Höhe·4 sein).
     pub fn from_data(width: u32, height: u32, data: Vec<u8>) -> Option<Self> {
         let n = u64::from(width) * u64::from(height) * 4;

@@ -2680,12 +2680,11 @@ fn fallback_per_character() {
     let h = run("H");
     assert_eq!(h.font_origin, "sym.ttf");
     assert_eq!((h.advance, h.measure), (12, 18));
-    // Zeichen aus der höchsten Ebene des privaten Bereichs hat keine Schrift: Ersatzglyphe
-    let none = run("\u{10FFFD}");
+    // Ein Zeichen, das keine Schrift hat, zeichnet die Ersatzglyphe von `Sym` (BUG-117:
+    // nicht mehr am Beispiel des privaten Bereichs, der gar nicht gezeichnet wird)
+    let none = run("\u{0D7F}");
     assert_eq!(none.font_origin, "sym.ttf");
-    let ink = none.ink().expect("Ersatzglyphe gezeichnet");
-    assert_eq!((none.advance, none.measure), (10, 16));
-    assert_eq!((ink.w, ink.h), (8, 6), "{ink:?}");
+    assert!(none.ink().is_some(), "Ersatzglyphe gezeichnet");
     if !fonts_present(&[DEJAVU]) {
         return;
     }
@@ -2940,4 +2939,179 @@ fn uninstructed_font_snaps_vertically() {
         f.text_layout(node(&f, "T")).unwrap().1
     };
     assert!(graded(&t2), "ppem 21: Graustufen erwartet");
+}
+
+/// BUG-117 (`skin-text.md` v0.25): `TextDisplay` mit Symbolschrift, die es nicht gibt
+/// (`FluentSystemIcons-Filled`), und einem Zeichen des privaten Bereichs: keine Ersatzschrift,
+/// keine Ersatzglyphe – es wird nichts gezeichnet (auch nicht bei `Segoe Fluent Icons` und in
+/// der obersten Ebene). Normale Zeichen daneben bleiben.
+#[test]
+fn private_use_without_font_draws_nothing() {
+    for (font_name, text) in [
+        ("FluentSystemIcons-Filled", "\u{E700}"),
+        ("Segoe Fluent Icons", "\u{F8FF}"),
+        ("Segoe Fluent Icons", "\u{10FFFD}"),
+    ] {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 60, 60),
+            vec![
+                prop("Template", text),
+                font(
+                    "Font",
+                    &[
+                        ("Name", font_name),
+                        ("Height", "-48"),
+                        ("Color", "-16777216"),
+                    ],
+                    vec![],
+                ),
+            ],
+        )]);
+        let (f, s) = load(&skin(doc, vec![], vec![]), (60, 60));
+        assert!(
+            f.text_layout(node(&f, "T")).is_none(),
+            "{font_name}: kein Text"
+        );
+        assert!(s.data().iter().all(|&b| b == 0), "{font_name}: keine Pixel");
+    }
+    if !fonts_present(&[DEJAVU]) {
+        return;
+    }
+    // gemischt: `H` bleibt (in der Rückfallschrift), das Symbol entfällt
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 200, 40),
+        vec![
+            prop("Template", "H\u{E700}"),
+            font(
+                "Font",
+                &[("Name", "FluentSystemIcons-Filled"), ("Height", "-20")],
+                vec![],
+            ),
+        ],
+    )]);
+    let (f, _) = load(&skin(doc, vec![], vec![]), (200, 40));
+    let (_, t) = f.text_layout(node(&f, "T")).unwrap();
+    let only_h = {
+        let doc = form_doc(vec![control(
+            "TextDisplay",
+            "T",
+            (0, 0, 200, 40),
+            vec![
+                prop("Template", "H"),
+                font(
+                    "Font",
+                    &[("Name", "FluentSystemIcons-Filled"), ("Height", "-20")],
+                    vec![],
+                ),
+            ],
+        )]);
+        let (f, _) = load(&skin(doc, vec![], vec![]), (200, 40));
+        f.text_layout(node(&f, "T")).unwrap().1
+    };
+    assert_eq!(t.advance, only_h.advance, "Symbol ohne Vorschub");
+}
+
+/// BUG-117: Ist die Symbolschrift da (eingebettet, `Icons` mit U+E700), wird das Zeichen in
+/// ihr gezeichnet.
+#[test]
+fn private_use_in_own_font_drawn() {
+    let res = vec![Resource {
+        kind: ResourceKind::Font,
+        name: "icons.ttf".into(),
+        data: synthetic_ttf_chars(
+            "Icons",
+            false,
+            (800, 200),
+            Vec::new(),
+            &[RECT_H],
+            [0xE700, 0xE701],
+        ),
+    }];
+    let doc = form_doc(vec![control(
+        "TextDisplay",
+        "T",
+        (0, 0, 200, 40),
+        vec![
+            prop("Template", "\u{E700}"),
+            font(
+                "Font",
+                &[("Name", "Icons"), ("Height", "-20"), ("Color", "-1")],
+                vec![],
+            ),
+        ],
+    )]);
+    let (f, _) = load(&skin(doc, vec![], res), (200, 40));
+    let t = f.text_layout(node(&f, "T")).unwrap().1;
+    assert_eq!(t.font_origin, "icons.ttf");
+    let ink = t.ink().expect("Symbol gezeichnet");
+    assert_eq!((ink.w, ink.h), (8, 14), "{ink:?}");
+}
+
+/// BUG-117 (`skin-text.md` v0.25): `BlendingModeOpacity` = Deckkraft des ganzen Elements.
+/// Schwarze Fläche mit 10 über Weiß → 255 − 10 = 245 (fast unsichtbar); ohne Angabe bzw. 255
+/// voll, 0 unsichtbar. Gilt auch für Text (M5: großes Symbol mit 10).
+#[test]
+fn blending_mode_opacity() {
+    let panel = |name: &str, x: i32, opacity: Option<&str>| {
+        let mut props = vec![nested("Color", vec![prop("Value", "4278190080")])];
+        if let Some(o) = opacity {
+            props.push(prop("BlendingModeOpacity", o));
+        }
+        control("Panel", name, (x, 0, 20, 20), props)
+    };
+    let white = control(
+        "Panel",
+        "W",
+        (0, 0, 80, 20),
+        vec![nested("Color", vec![prop("Value", "4294967295")])],
+    );
+    let doc = form_doc(vec![
+        white,
+        panel("P10", 0, Some("10")),
+        panel("P255", 20, Some("255")),
+        panel("P0", 40, Some("0")),
+        panel("Pdef", 60, None),
+    ]);
+    let (_, s) = load(&skin(doc, vec![], vec![]), (80, 20));
+    assert_eq!(pixel(&s, 10, 10), [245, 245, 245, 255], "Deckkraft 10");
+    assert_eq!(pixel(&s, 30, 10), [0, 0, 0, 255]);
+    assert_eq!(pixel(&s, 50, 10), [255, 255, 255, 255], "Deckkraft 0");
+    assert_eq!(pixel(&s, 70, 10), [0, 0, 0, 255], "Vorgabe 255");
+    if !fonts_present(&[DEJAVU]) {
+        return;
+    }
+    // Text mit Deckkraft 10: dunkelster Pixel fast weiß
+    let doc = form_doc(vec![
+        control(
+            "Panel",
+            "W",
+            (0, 0, 80, 40),
+            vec![nested("Color", vec![prop("Value", "4294967295")])],
+        ),
+        control(
+            "TextDisplay",
+            "T",
+            (0, 0, 80, 40),
+            vec![
+                prop("Template", "HH"),
+                prop("BlendingModeOpacity", "10"),
+                font(
+                    "Font",
+                    &[
+                        ("Name", "DejaVu Sans"),
+                        ("Height", "-32"),
+                        ("Color", "-16777216"),
+                    ],
+                    vec![],
+                ),
+            ],
+        ),
+    ]);
+    let (_, s) = load(&skin(doc, vec![], vec![]), (80, 40));
+    let darkest = s.data().chunks(4).map(|p| p[0]).min().unwrap();
+    assert!((244..255).contains(&darkest), "{darkest}");
 }

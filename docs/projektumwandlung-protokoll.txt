@@ -6452,3 +6452,28 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             wayland_filter_dropdown_and_skin_window.
 
 2026-12-31 Spec-Team: N5 (12ed5e0) per cherry-pick übernommen, da testversion-0.14.3 vom Projektinhaber per `pull --rebase` neu aufgebaut wurde (nur .github/FUNDING.yml neu). M5 „Skin Settings“ mit echtem Skin geprüft: öffnet, aber zu hoch (BUG-116) und mit schwarzen Symbolen (BUG-117). Referenz: InitialVisible fehlt = sichtbar, Anfangsgröße 314×526 = Mindestgröße ohne ScrollView-Inhalt. Rückfragen 550/551 beantwortet.
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N6 (t143-n6 ab 6dbedb1, skin-data-providers.md
+            v0.8, skin-text.md v0.25, Antworten 550/551). BUG-116: LayoutScrollView ohne
+            Inhalt in der Mindestgröße (children_size/content_size), Inhalt in eigener Höhe
+            angeordnet und gerollt, Hintergrundobjekte zählen zur Inhaltshöhe; eigene Fenster
+            mittig über dem Hauptfenster und ganz im Bildschirm (skin_window_first_pos,
+            Lage aus PopupEnv::origin, falls nicht gemeldet), InitialVisible gelesen (fehlt =
+            sichtbar), Wayland mit Hauptfenster als Elternfenster (ExtraSpec::transient →
+            with_parent → xdg_toplevel.set_parent). BUG-117: Zeichen des privaten Bereichs nur
+            in der eigenen Schrift (FontDb::has_family), sonst ohne Vorschub entfallen;
+            BlendingModeOpacity als Deckkraft des Elements (Surface::with_opacity, paint_node).
+            Antwort 550: ColorItem/ColorItemSelected über Texture (MenuLook::item_color,
+            item_color_selected), geglättete runde Ecken. Muster-Skin acs5_skin_window mit
+            ScrollView (900 Pixel Inhalt), Symbol ohne Schrift und Fläche mit Deckkraft 10.
+            Rückfrage 552 (Umfang von BlendingModeOpacity). Version bleibt 0.14.3, keine neuen
+            Systempakete.
+            Angepasste Tests: text.rs fallback_per_character (Ersatzglyphe nicht mehr am
+            privaten Bereich), skinforms.rs acs5_sample_has_skin_window (beim Start sichtbar),
+            themectl.rs skin_owned_form_as_window (InitialVisible = False), gui.rs
+            skin_owned_window_x11 (beim Start sichtbar), wayland.rs
+            wayland_filter_dropdown_and_skin_window (Ablauf, set_parent, Filter mit
+            acs5_forms); neu: skinwin_b116.rs scroll_view_content_not_in_initial_size,
+            skinforms.rs first_position_inside_screen, text.rs
+            private_use_without_font_draws_nothing, private_use_in_own_font_drawn,
+            blending_mode_opacity, ui_menus.rs item_colors_over_texture_and_smooth_corners.

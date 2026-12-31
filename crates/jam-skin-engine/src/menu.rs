@@ -198,9 +198,14 @@ pub struct MenuLook {
     pub highlight: u32,
     /// Linie der Trennlinie ohne `TextureSeparator` (ARGB).
     pub separator_color: u32,
-    /// BUG-114: `CornerRadius` – runde Ecken des Menüs (Pixel außerhalb durchsichtig); 0 =
-    /// eckig.
+    /// BUG-114: `CornerRadius` – runde Ecken des Menüs (außerhalb durchsichtig, Kante
+    /// geglättet, Antwort 550); 0 = eckig.
     pub corner_radius: i32,
+    /// Antwort 550: `ColorItem` – Grund der Einträge, über `Texture` gezeichnet.
+    pub item_color: Option<u32>,
+    /// Antwort 550: `ColorItemSelected` – Grund des Eintrags unter der Maus, über `Texture`
+    /// und `ColorItem`.
+    pub item_color_selected: Option<u32>,
 }
 
 /// Schrift der Vorgabe: Tahoma 13 in `color` (§1 Vorschlag).
@@ -243,6 +248,8 @@ impl MenuLook {
             highlight: 0xFF91_C9F7,
             separator_color: 0xFFD7_D7D7,
             corner_radius: 0,
+            item_color: None,
+            item_color_selected: None,
         }
     }
 
@@ -524,10 +531,19 @@ pub fn render(items: &[MenuItem], look: &MenuLook, hover: Option<usize>) -> Opti
             continue;
         }
         let hot = hover == Some(k) && item.enabled;
-        match &look.texture {
-            Some(img) => draw_skin_image(&mut s, img, u32::from(hot), row, &content),
-            None if hot => s.fill_rect(row, Pargb::from_argb(look.highlight), &content),
-            None => {}
+        // Antwort 550: `Texture`, darüber `ColorItem`, unter der Maus `ColorItemSelected`
+        // (ohne Textur und ohne `ColorItemSelected` die Auswahlfarbe)
+        if let Some(img) = &look.texture {
+            draw_skin_image(&mut s, img, u32::from(hot), row, &content);
+        }
+        if let Some(c) = look.item_color {
+            s.fill_rect(row, Pargb::from_argb(c), &content);
+        }
+        let selected = look
+            .item_color_selected
+            .or_else(|| look.texture.is_none().then_some(look.highlight));
+        if let (true, Some(c)) = (hot, selected) {
+            s.fill_rect(row, Pargb::from_argb(c), &content);
         }
         let base = match item.mark {
             Mark::None => 0,
@@ -574,8 +590,9 @@ pub fn render(items: &[MenuItem], look: &MenuLook, hover: Option<usize>) -> Opti
     Some(s)
 }
 
-/// BUG-114 (`CornerRadius`): Pixel außerhalb eines Viertelkreises mit Radius `r` in den vier
-/// Ecken durchsichtig machen [UNBESTÄTIGT: genaue Kantenform].
+/// BUG-114 (`CornerRadius`, Antwort 550): in den vier Ecken außerhalb eines Viertelkreises
+/// mit Radius `r` durchsichtig, an der Kante geglättet (Deckung nach dem Abstand der
+/// Pixelmitte zum Kreis).
 fn round_corners(s: &mut Surface, w: i32, h: i32, r: i32) {
     let r = r.min(w / 2).min(h / 2);
     if r <= 0 {
@@ -585,7 +602,8 @@ fn round_corners(s: &mut Surface, w: i32, h: i32, r: i32) {
         for dx in 0..r {
             // Mittelpunkt des Pixels zum Kreismittelpunkt (r, r)
             let (fx, fy) = (r as f64 - dx as f64 - 0.5, r as f64 - dy as f64 - 0.5);
-            if fx * fx + fy * fy <= (r * r) as f64 {
+            let cover = (r as f64 - (fx * fx + fy * fy).sqrt() + 0.5).clamp(0.0, 1.0);
+            if cover >= 1.0 {
                 continue;
             }
             for (x, y) in [
@@ -594,7 +612,10 @@ fn round_corners(s: &mut Surface, w: i32, h: i32, r: i32) {
                 (dx, h - 1 - dy),
                 (w - 1 - dx, h - 1 - dy),
             ] {
-                s.set_pixel(x, y, [0, 0, 0, 0]);
+                // vormultipliziert: alle Kanäle mit der Deckung skalieren
+                let p = s.pixel(x, y).unwrap_or([0; 4]);
+                let k = |v: u8| (f64::from(v) * cover).round() as u8;
+                s.set_pixel(x, y, [k(p[0]), k(p[1]), k(p[2]), k(p[3])]);
             }
         }
     }

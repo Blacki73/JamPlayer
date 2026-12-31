@@ -224,6 +224,11 @@ impl Panes {
             .filter(|n| !known.iter().any(|k| stem(k) == stem(n)))
             .filter(|n| stem(n) != stem(main.name()))
             .filter_map(|n| SkinPane::load(loader, main, &[n.as_str()], &handler))
+            .map(|mut p| {
+                // BUG-116: ohne gemerkten Stand nach `InitialVisible` (fehlt = sichtbar)
+                p.open = super::skinforms::initially_visible(&p);
+                p
+            })
             .collect();
         Panes {
             infobox: SkinPane::load(loader, main, &[INFOBOX_FORM], &handler),
@@ -459,7 +464,7 @@ pub fn centered(screen: (i32, i32, u32, u32), size: (u32, u32)) -> (i32, i32) {
 }
 
 /// `v` so, dass [v, v + len) in [lo, lo + span) liegt (bei zu großem Fenster am Anfang).
-fn clamp_into(v: i32, len: u32, lo: i32, span: u32) -> i32 {
+pub fn clamp_into(v: i32, len: u32, lo: i32, span: u32) -> i32 {
     let hi = lo + span as i32 - len as i32;
     v.min(hi).max(lo)
 }
@@ -843,14 +848,25 @@ impl FormWindow {
                 )
             });
         }
-        // BUG-115: eigene Fenster des Skins
-        for (k, p) in self.forms.custom.iter().enumerate().filter(|(_, p)| p.open) {
-            let pos = p.pos.unwrap_or_else(|| centered(screen, p.size()));
-            v.push(p.spec(
-                super::skinforms::key_of(k),
-                format!("{} – {}", super::skinforms::display_name(p), self.title),
-                pos,
-            ));
+        // BUG-115: eigene Fenster des Skins; erste Lage mittig über dem Hauptfenster, im
+        // Bildschirm (BUG-116), unter Wayland mit dem Hauptfenster als Elternfenster
+        for k in 0..self.forms.custom.len() {
+            if !self.forms.custom[k].open {
+                continue;
+            }
+            if self.forms.custom[k].pos.is_none() {
+                let first = self.skin_window_first_pos(self.forms.custom[k].size());
+                self.forms.custom[k].pos = Some(first);
+            }
+            let p = &self.forms.custom[k];
+            v.push(ExtraSpec {
+                transient: true,
+                ..p.spec(
+                    super::skinforms::key_of(k),
+                    format!("{} – {}", super::skinforms::display_name(p), self.title),
+                    p.pos.unwrap_or_default(),
+                )
+            });
         }
         v
     }

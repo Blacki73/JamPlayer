@@ -216,6 +216,19 @@ impl FontDb {
         self.find_with(family, bold, italic, true)
     }
 
+    /// BUG-117: Gibt es die Schrift `family` selbst (eingebettet, installiert oder über die
+    /// Ersatztabelle), nicht nur eine Rückfallschrift?
+    pub fn has_family(&self, family: &str, embedded: bool) -> bool {
+        let fam = family.trim().to_lowercase();
+        (embedded && self.embedded.iter().any(|f| f.family == fam))
+            || system_fonts().iter().any(|f| f.family == fam)
+            || wine_substitute(&fam).is_some_and(|files| {
+                files
+                    .iter()
+                    .any(|f| Path::new(WINE_FONT_DIR).join(f).exists())
+            })
+    }
+
     /// Wie [`FontDb::find`]; mit `embedded = false` ohne Schritt 1 (eingebettete Schriften
     /// werden nicht gefunden, `skin-list-controls.md` v0.10 §2.4).
     pub fn find_with(
@@ -262,6 +275,12 @@ impl FontDb {
         let any: Vec<&FontFile> = system_fonts().iter().collect();
         pick_style(&any, bold, italic)
     }
+}
+
+/// BUG-117 (`skin-text.md` v0.25): Zeichen aus dem privaten Unicode-Bereich
+/// (U+E000–U+F8FF, U+F0000–U+10FFFF).
+pub fn is_private_use(c: char) -> bool {
+    matches!(u32::from(c), 0xE000..=0xF8FF | 0xF_0000..=0x10_FFFF)
 }
 
 /// BUG-098 (`skin-text.md` §3 v0.24): Symbolschrift – Symbol-Zeichensatz (`cmap` Windows,
@@ -1000,6 +1019,26 @@ pub fn layout_text_in(
         style.italic,
         style.embedded_fonts,
     )?;
+    // BUG-117 (v0.25): Zeichen des privaten Bereichs nur in der Schrift des Elements selbst,
+    // nie in einer Ersatz- oder Rückfallschrift; sonst wird nichts gezeichnet
+    let own;
+    let text = if text.chars().any(is_private_use) {
+        let has = db.has_family(&style.family, style.embedded_fonts);
+        let face = m.file.face();
+        own = text
+            .chars()
+            .filter(|&c| {
+                !is_private_use(c)
+                    || (has && face.as_ref().is_some_and(|f| f.glyph_index(c).is_some()))
+            })
+            .collect::<String>();
+        if own.is_empty() {
+            return None;
+        }
+        own.as_str()
+    } else {
+        text
+    };
     // BUG-098 (§3 v0.24): Zeichenfolgen ohne Glyphe in einer Ersatzschrift
     let segs = fallback_segments(&m, text, style.bold, style.italic);
     if segs.len() == 1 && segs[0].0.is_none() {
