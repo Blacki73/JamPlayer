@@ -3532,17 +3532,25 @@ pub fn acs5_r2() -> Vec<u8> {
 /// setzt die Position und verkleinert das Hauptfenster auf die Mindestgröße (`Width`/`Height`
 /// = 1), wenn es nicht maximiert ist.
 pub fn acs5_layout_switch() -> Vec<u8> {
-    layout_switch_skin(false)
+    layout_switch_skin(false, true)
+}
+
+/// BUG-142: wie [`acs5_layout_switch`], der Handler setzt aber nur die Position (kein
+/// `Width`/`Height` = 1), und das Hauptfenster beginnt mit 320×240 – kleiner als die
+/// Mindestgröße von Modern (450 breit).
+pub fn acs5_layout_switch_no_resize() -> Vec<u8> {
+    layout_switch_skin(false, false)
 }
 
 /// BUG-138 (`skin-kompatibilitaet.md` §4): wie [`acs5_layout_switch`], die Layout-Wahl aber wie
 /// M5 als `Switch` mit `Tag`, `OnClick` = `ThemeClickHandler` und Bindungen nur für
 /// `Accessibility` (`Value <> N`) und `State` (`Value = N`) an `ThemeSettingLayout.Position`.
 pub fn acs5_layout_switch_m5() -> Vec<u8> {
-    layout_switch_skin(true)
+    layout_switch_skin(true, true)
 }
 
-fn layout_switch_skin(switches: bool) -> Vec<u8> {
+fn layout_switch_skin(switches: bool, resize: bool) -> Vec<u8> {
+    let initial = if resize { "500,400" } else { "320,240" };
     let schema = r#"<skin>
   <providers>
     <provider name="ThemeSettingLayout" class="ScriptableOperatorCounter">
@@ -3553,13 +3561,14 @@ fn layout_switch_skin(switches: bool) -> Vec<u8> {
     </provider>
   </providers>
   <forms>
-    <form name="AIMPMainForm"><properties><property name="InitialSize" value="500,400"/></properties></form>
+    <form name="AIMPMainForm"><properties><property name="InitialSize" value="INITIAL"/></properties></form>
     <form name="Lib"><properties><property name="DisplayName" value="Library"/></properties></form>
     <form name="opt" master="AIMPMainForm">
       <properties><property name="InitialSize" value="120,40"/><property name="DisplayName" value="Skin Settings"/></properties>
     </form>
   </forms>
-</skin>"#;
+</skin>"#
+        .replace("INITIAL", initial);
     let vis = |expr: &str| {
         format!(
             r#"<property name="Bindings"><link Source="ThemeSettingLayout" SourcePin="Position" TargetPin="Visibility" Expression="{expr}"/></property>"#
@@ -3625,6 +3634,11 @@ begin
     end;
   end;
 end;";
+    let click_no_resize = "procedure Execute(Sender, Arguments: TComponent);
+begin
+  FindObject('ThemeSettingLayout').Set('Position', Sender.Get('Tag'));
+end;";
+    let click = if resize { click } else { click_no_resize };
     let layout = "procedure Execute(var ALayout: Integer);
 begin
   if ALayout = 1 then
@@ -3644,7 +3658,7 @@ begin
 end;";
     let mut s = Skin::new(None);
     for (name, text) in [
-        ("Schema", schema.to_owned()),
+        ("Schema", schema),
         ("AIMPMainForm", main),
         ("Lib", lib.to_owned()),
         ("opt", opt),

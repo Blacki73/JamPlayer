@@ -1638,3 +1638,11 @@ Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit 
 - **BUG-141 bestätigt behoben** (Spec-Team, echtes M5, `preview` 110/130/150 %).
 - **BUG-140 erledigt (kein Fehler):** Prüflauf des Spec-Teams ohne Dateien.
 - **BUG-142 – M5: Nach Layout-Wechsel wird das Hauptfenster nicht angepasst.** Ein Klick auf „Modern“ (einziger Klick nach dem Start, Wiedergabe läuft) schaltet den Inhalt um, das Fenster bleibt aber 751×511 (Inhalt abgeschnitten); in einem früheren Lauf (vorher ein anderer Klick) wurde es 1001×606. Vermutung: `AIMPMainForm.WindowState` ist vor dem ersten Größenereignis leer statt `wsNormal`, daher überspringt `ThemeClickHandler` `Width`/`Height` = 1 [UNBESTÄTIGT]. `WindowState` muss vom Start an gelten.
+
+## BUG-142 – M5: Hauptfenster nach Layout-Wechsel nicht angepasst – t143-n24
+
+**Status:** behoben (Bestätigung mit M5: Rückfrage 578).
+**Befund:** `WindowState` gilt schon vom Start an: Jedes Formular beginnt mit `wsNormal`, der Player meldet erst bei einem Größenereignis ggf. `wsMaximized` (X11 und Wayland gleich). Im Muster läuft `Width`/`Height` = 1 des Handlers auch, wenn die Layout-Wahl die allererste Aktion nach dem Start ist (kein Zeichnen, kein Größenereignis vorher); danach hat das Fenster die Mindestgröße. Warum M5 bei 751×511 blieb, ist damit nicht nachgestellt.
+**Behebung (`skin-layout.md` §2.2, Mindestgröße als Untergrenze):** Nach jeder Layout-Umschaltung per Skript (geänderter Zähler, `Dock`/`Undock`) prüft der Player beim nächsten Takt, ob das Fenster kleiner als die Mindestgröße des neuen Layouts ist, und vergrößert es dann – auch ohne Größenwunsch des Skripts (angeordnet bei der Zielgröße, bis sie sich nicht mehr ändert; `AutoHide`). Verkleinert wird nur auf Wunsch des Skripts; ein maximiertes Fenster bleibt, wie es ist. Mit `JAMPLAYER_DEBUG` schreibt der Player die Entscheidung („Layout-Größe: Fenster …, Mindestgröße …, neu …, WindowState“).
+**Tests:** `skinforms.rs` `layout_switch_as_first_action_sets_min_size` (neu; `Button` und `Switch` wie M5), `layout_switch_grows_window_to_min_without_script_size` (neu; Muster `testskin::acs5_layout_switch_no_resize`).
+

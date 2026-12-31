@@ -1253,6 +1253,17 @@ impl Form {
         found
     }
 
+    /// BUG-142: Ist das Fenster maximiert (`WindowState` = `wsMaximized`)? Vom Start an
+    /// `wsNormal`, bis der Player etwas anderes meldet.
+    pub fn is_maximized(&self) -> bool {
+        self.window_state == "wsMaximized"
+    }
+
+    /// `WindowState`, wie Skripte es lesen (`wsNormal`/`wsMaximized`).
+    pub fn window_state_name(&self) -> &'static str {
+        self.window_state
+    }
+
     /// BUG-137 (`skin-kompatibilitaet.md` §3): Zustand des Fensters für `Get('WindowState')`
     /// (`wsMaximized` bzw. `wsNormal`); gilt auch für eingebettete Formulare.
     pub fn set_window_state(&mut self, maximized: bool) {
