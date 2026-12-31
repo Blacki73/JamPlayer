@@ -17,13 +17,14 @@ use std::process::ExitCode;
 const HELP: &str = "\
 Aufruf:
   jam-theme build <ordner> <ziel.jamps|zielordner>
-  jam-theme preview <skin> <formular> <bild.png> [breite höhe] [--scale=<Prozent>]
+  jam-theme preview <skin> <formular> <bild.png> [breite höhe] [--scale=<Prozent>] [--hide Name …]
   jam-theme layout <skin> <formular> [breite höhe] [--scale=<Prozent>] [--playing]
                    [--counter Name=Wert …]
   jam-theme res <skin> <ID> [breite höhe]
 
 build    theme.xml im Ordner → .jamps
-preview  Formular als PNG (Anfangsgröße bzw. angegebene Größe)
+preview  Formular als PNG (Anfangsgröße bzw. angegebene Größe); --hide Name verbirgt ein
+         Element (mehrfach möglich), etwa um ein deckendes Panel zu finden
 layout   Diagnose: eine Zeile je Layout-Element und Steuerelement in Baumreihenfolge:
          Pfad | Klasse | x,y,B,H | sichtbar (ja / nein mit Grund: Bindung, AutoHide,
          Eltern, Eigenschaft, gesetzt, Seite, Bildlauf) | Mindestgröße B,H |
@@ -67,6 +68,7 @@ fn preview(
     out: &Path,
     size: Option<(u32, u32)>,
     pct: u16,
+    hide: &[String],
 ) -> Result<(), String> {
     let data = std::fs::read(skin).map_err(|e| format!("{}: {e}", skin.display()))?;
     let loaded = jam_skin_format::read_skin(&data).map_err(|e| e.to_string())?;
@@ -74,6 +76,15 @@ fn preview(
         jam_skin_engine::Form::load(&loaded.skin, form).map_err(|e| format!("{form}: {e:?}"))?;
     let size = size.unwrap_or_else(|| f.initial_size());
     f.layout(size);
+    // BUG-141: einzelne Elemente verbergen (Ursache eingrenzen, z. B. ein deckendes Panel)
+    for n in hide {
+        if !f.hide_element(n) {
+            eprintln!("Warnung: Element „{n}“ nicht gefunden");
+        }
+    }
+    if !hide.is_empty() {
+        f.layout(size);
+    }
     let mut s = jam_render::Surface::new_scaled(size.0, size.1, pct).ok_or("Größe 0")?;
     f.render(&mut s);
     for w in f.warnings() {
@@ -88,6 +99,15 @@ fn main() -> ExitCode {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         print!("{HELP}");
         return ExitCode::SUCCESS;
+    }
+    // BUG-141: `--hide Name` (mehrfach) – Element in `preview` verbergen
+    let mut hide: Vec<String> = Vec::new();
+    while let Some(k) = args.iter().position(|a| a == "--hide") {
+        if k + 1 >= args.len() {
+            return usage();
+        }
+        hide.push(args.remove(k + 1));
+        args.remove(k);
     }
     let playing = args.iter().any(|a| a == "--playing");
     args.retain(|a| a != "--playing");
@@ -160,6 +180,7 @@ fn main() -> ExitCode {
                 Path::new(&args[3]),
                 size,
                 pct,
+                &hide,
             )
         }
         Some(cmd @ ("layout" | "res")) if args.len() == 3 || args.len() == 5 => {

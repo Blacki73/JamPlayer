@@ -223,3 +223,154 @@ fn image_set_button_in_scroll_view_at_scale() {
         );
     }
 }
+
+/// Rahmenbild n×n (wie M5 `BackPanelSettLine`): Rand `a` Pixel deckend weiß, innen
+/// durchsichtig; Ränder A = a, Strecken (9-Slice), `XDPI` = dpi.
+fn frame(name: &str, n: u32, a: u32, dpi: u16) -> Resource {
+    use jam_skin_format::image::*;
+    let mut data = Vec::new();
+    for y in 0..n {
+        for x in 0..n {
+            let edge = x < a || y < a || x >= n - a || y >= n - a;
+            data.extend_from_slice(if edge {
+                &[255, 255, 255, 255]
+            } else {
+                &[0, 0, 0, 0]
+            });
+        }
+    }
+    let img = SkinImage {
+        source: ImageFormat::Aclimg32,
+        version: 1,
+        pixels: Some(Pixels {
+            format: Pixels::detect_format(&data),
+            width: n,
+            height: n,
+            data,
+            compressed: true,
+        }),
+        layout: Some(Layout {
+            orientation: Orientation::Horizontal,
+            frame_count: 1,
+            margins: Margins {
+                left: a,
+                top: a,
+                right: a,
+                bottom: a,
+            },
+            ..Layout::default()
+        }),
+        draw: Some(Draw::for_new_image(
+            Margins {
+                left: a,
+                top: a,
+                right: a,
+                bottom: a,
+            },
+            false,
+            StretchMode::Stretch,
+        )),
+        fram: None,
+        ifam: Some(FrameColors {
+            a: 0,
+            b: 1,
+            entries: vec![(1, 0)],
+        }),
+        xdpi: Some(dpi),
+        legacy: None,
+        extra_chunks: Vec::new(),
+        chunk_order: Vec::new(),
+    };
+    Resource {
+        kind: ResourceKind::Image,
+        name: name.into(),
+        data: write_aclimg32(&img).unwrap(),
+    }
+}
+
+/// BUG-141 (Antwort 572): Block (grau, mit rotem Kind) und darüber ein gleich großes
+/// Geschwister-Panel „…line“ mit eingefärbtem 9-Slice-Rahmen (`ColorMode` 0, `ColorID`,
+/// `HitTestMode` 2) und dpi-Varianten 120/144/192 wie M5.
+/// `color`: `ColorID` des Rahmens (eine unbekannte ID färbt nicht ein: dann gilt der Bildsatz
+/// mit seinen Varianten).
+fn skin_with_frame_panel_color(color: &str) -> Skin {
+    let main = format!(
+        r#"<layout><items>
+  <item class="LayoutScrollView" name="SV"><properties><property name="Alignment" value="laClient"/></properties>
+    <items><item class="LayoutContainer" name="Content"><properties><property name="Alignment" value="laTop"/><property name="SizeMinimal" value="0,300"/></properties>
+      <controls>
+        <control class="Panel" name="Block"><properties>
+          <property name="PlaceInfo" anchors="1,1,0,0" margins="20,30,0,0" Size="100,60"/>
+          <property name="Color"><property name="Value" value="{GREY}"/></property></properties>
+          <controls><control class="Panel" name="Switch"><properties>
+            <property name="PlaceInfo" anchors="1,1,0,0" margins="10,10,0,0" Size="30,30"/>
+            <property name="Color"><property name="Value" value="{RED}"/></property></properties></control></controls>
+        </control>
+        <control class="Panel" name="Blockline"><properties>
+          <property name="PlaceInfo" anchors="1,1,0,0" margins="20,30,0,0" Size="100,60"/>
+          <property name="Skin" link="T.Line" HitTestMask="0" HitTestMode="2" ColorMode="0" ColorID="{color}"/></properties></control>
+      </controls></item></items></item>
+</items></layout>"#
+    );
+    let schema = r#"<skin><properties><resources>
+  <item><property name="ID" value="C.Line"/><property name="ResourceClassName" value="TACLResourceColor"/>
+    <property name="Resource"><property name="Value" value="4290822336"/></property></item>
+  <item><property name="ID" value="T.Line"/><property name="ResourceClassName" value="TASETexture"/>
+    <property name="Resource" value="Line"/></item>
+</resources></properties><forms><form name="Main"/></forms></skin>"#;
+    let mut s = Skin::new(None);
+    for (name, text) in [("Schema", schema.to_owned()), ("Main", main)] {
+        let doc = read_text_xml(&text).unwrap();
+        s.resources.push(Resource {
+            kind: ResourceKind::Layout,
+            name: name.into(),
+            data: write_sxml(&doc.roots[0]).unwrap(),
+        });
+    }
+    for (n, size, a, dpi) in [
+        ("Line@96", 30, 8, 96),
+        ("Line@120", 38, 10, 120),
+        ("Line@144", 45, 12, 144),
+        ("Line@192", 60, 16, 192),
+    ] {
+        s.resources.push(frame(n, size, a, dpi));
+    }
+    let set = read_text_xml(
+        r#"<imageSet><image dpi="96">Line@96</image><image dpi="120">Line@120</image><image dpi="144">Line@144</image><image dpi="192">Line@192</image></imageSet>"#,
+    )
+    .unwrap();
+    s.resources.push(Resource {
+        kind: ResourceKind::ImageSet,
+        name: "Line".into(),
+        data: write_sxml(&set.roots[0]).unwrap(),
+    });
+    s
+}
+
+/// BUG-141: Das eingefärbte Rahmen-Panel über dem Block deckt bei keiner Skalierung die Kinder
+/// zu (Mitte des 9-Slice bleibt durchsichtig).
+#[test]
+fn frame_panel_keeps_children_visible_at_scale() {
+    for (pct, color) in [100u16, 110, 125, 130, 150, 200]
+        .into_iter()
+        .flat_map(|p| [(p, "C.Line"), (p, "C.Fehlt")])
+    {
+        let mut f = Form::load(&skin_with_frame_panel_color(color), "Main").unwrap();
+        f.set_scroll_content_free(true);
+        f.layout((200, 150));
+        let mut s = Surface::new_scaled(200, 150, pct).unwrap();
+        f.render(&mut s);
+        assert_eq!(
+            s.pixel(45, 55).map(argb),
+            Some(RED),
+            "{pct} % {color}: Kind sichtbar"
+        );
+        assert_eq!(
+            s.pixel(100, 70).map(argb),
+            Some(GREY),
+            "{pct} % {color}: Block sichtbar"
+        );
+        let edge = s.pixel(21, 31).map(argb).unwrap();
+        assert_ne!(edge, GREY, "{pct} % {color}: Rahmen gezeichnet");
+    }
+}

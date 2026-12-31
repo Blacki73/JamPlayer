@@ -1232,6 +1232,27 @@ impl Form {
         self.docked_node(name).map(|i| self.nodes[i].visible)
     }
 
+    /// BUG-141 (Diagnose, `jam-theme preview --hide`): das erste Element namens `name` (auch
+    /// in eingebetteten Formularen) verbergen; `false`, wenn es keines gibt.
+    pub fn hide_element(&mut self, name: &str) -> bool {
+        if let Some(k) = self.local_index(name) {
+            self.nodes[k].static_visible = false;
+            self.vis_override.remove(&k);
+            self.refresh_bindings();
+            return true;
+        }
+        let mut found = false;
+        for d in self.docked.iter_mut().chain(self.undocked.iter_mut()) {
+            if !found {
+                found = d.form.hide_element(name);
+            }
+        }
+        if found {
+            self.refresh_bindings();
+        }
+        found
+    }
+
     /// BUG-137 (`skin-kompatibilitaet.md` §3): Zustand des Fensters für `Get('WindowState')`
     /// (`wsMaximized` bzw. `wsNormal`); gilt auch für eingebettete Formulare.
     pub fn set_window_state(&mut self, maximized: bool) {

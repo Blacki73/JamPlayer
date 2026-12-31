@@ -3682,6 +3682,17 @@ pub const LAYOUT_SWITCH_MIN: [(u32, u32); 3] = [(300, 278), (450, 230), (200, 11
 /// in Standard (0) die Playlist ab (eigenes Fenster) und in Modern (1) beide wieder an, mit
 /// `Restriction` `NoUndocking`; Fenster `opt` mit den Schaltern (`Switch`, `Tag`, `OnClick`).
 pub fn acs5_m5_dock_switch() -> Vec<u8> {
+    m5_dock_switch(true)
+}
+
+/// BUG-140 (Antwort 573): wie [`acs5_m5_dock_switch`], die Playlist bleibt aber in beiden
+/// Layouts in `LayoutDockSite`; das Skript ruft für das schon angedockte Formular `Dock`,
+/// `Set('Visible', True)` und `Set('RegisterInMenu', True)` wie M5.
+pub fn acs5_m5_dock_on_docked() -> Vec<u8> {
+    m5_dock_switch(false)
+}
+
+fn m5_dock_switch(undock_in_standard: bool) -> Vec<u8> {
     let schema = r#"<skin>
   <providers>
     <provider name="ThemeSettingLayout" class="ScriptableOperatorCounter">
@@ -3738,7 +3749,8 @@ begin
   if Sender.Get('Tag') <> FindObject('ThemeSettingLayout').Get('Position') then
     FindObject('ThemeSettingLayout').Set('Position', Sender.Get('Tag'));
 end;";
-    let layout = "procedure Execute(var ALayout: Integer);
+    let layout = if undock_in_standard {
+        "procedure Execute(var ALayout: Integer);
 begin
   if ALayout = 1 then
   begin
@@ -3751,7 +3763,21 @@ begin
     FindObject('LayoutDockSite').Set('Restriction', 'None');
     FindObject('playlistframe').Undock;
   end;
-end;";
+end;"
+    } else {
+        "procedure Execute(var ALayout: Integer);
+begin
+  if ALayout = 1 then
+    FindObject('LayoutDockSite').Set('Restriction', 'NoUndocking')
+  else
+    FindObject('LayoutDockSite').Set('Restriction', 'None');
+  FindObject('playlistframe').Dock;
+  FindObject('playlistframe').Set('Visible', True);
+  FindObject('playlistframe').Set('RegisterInMenu', True);
+  FindObject('ml').Dock;
+  FindObject('ml').Set('Visible', True);
+end;"
+    };
     let mut s = Skin::new(None);
     for (name, text) in [
         ("Schema", schema.to_owned()),

@@ -6721,3 +6721,13 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             Angepasste Tests: keine; neu: scale_b141.rs (4 Tests), skinwin.rs
             m5_redocked_playlist_shows_entries, skinforms.rs first_click_in_settings_window_acts
             (Muster testskin::acs5_m5_dock_switch).
+
+2026-12-25 Implementierungs-Team: Auftrag 0.14.3/N22 (t143-n22 ab b093fad, Antworten 572/573).
+            BUG-141: Muster nach Antwort 572 (Rahmen-Panel, 9-Slice, Varianten, Einfärben)
+            ohne Fehler; jam-theme res mit Deckkraft der 9-Slice-Mitte, jam-theme preview
+            --hide (Form::hide_element). BUG-140: Dock/Visible/RegisterInMenu auf das
+            angedockte playlistframe im Muster ohne Fehler. Rückfragen 574, 575. Keine neuen
+            Systempakete.
+            Angepasste Tests: diag_golden.rs res_golden (Golden-Datei: Mitte); neu:
+            scale_b141.rs frame_panel_keeps_children_visible_at_scale, diag_golden.rs
+            preview_hides_elements, skinwin.rs m5_dock_on_docked_playlist_keeps_entries.
