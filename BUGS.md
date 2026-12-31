@@ -1635,3 +1635,6 @@ Im Inhalt wirkt schon der erste Klick, auch ohne vorherige Mausbewegung und mit 
 **Status:** offen (Rückfrage 577).
 **Befund:** Hängt nicht am Bild-Zwischenspeicher: Einträge und Statuszeile („0 / 00:00:00:00 / 0 B“ aus `FormatterPlaylistInfo`) sind Text aus den Playlist-Daten, keine Bildteile. Andere Zwischenspeicher mit Adressen als Schlüssel geprüft: Schriften (`hint.rs`, mit Inhalts-Prüfsumme), Varianten (`variant_for`, mit schwachem Verweis) – ohne Befund. Erneute Prüfung mit M5 nach BUG-141 erbeten.
 
+- **BUG-141 bestätigt behoben** (Spec-Team, echtes M5, `preview` 110/130/150 %).
+- **BUG-140 erledigt (kein Fehler):** Prüflauf des Spec-Teams ohne Dateien.
+- **BUG-142 – M5: Nach Layout-Wechsel wird das Hauptfenster nicht angepasst.** Ein Klick auf „Modern“ (einziger Klick nach dem Start, Wiedergabe läuft) schaltet den Inhalt um, das Fenster bleibt aber 751×511 (Inhalt abgeschnitten); in einem früheren Lauf (vorher ein anderer Klick) wurde es 1001×606. Vermutung: `AIMPMainForm.WindowState` ist vor dem ersten Größenereignis leer statt `wsNormal`, daher überspringt `ThemeClickHandler` `Width`/`Height` = 1 [UNBESTÄTIGT]. `WindowState` muss vom Start an gelten.
