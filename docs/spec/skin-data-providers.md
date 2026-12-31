@@ -319,10 +319,19 @@ fotos `spec-ref/shots/m5-a.png` … `m5-d.png` (nur Spec-Team).
   (`DisplayName` `@Lng:44;`) aus dem eigenen Layout, eigener Schließen-Knopf; **mittig über dem
   Master-Fenster** geöffnet (Mitte = Mitte von `AIMPMainForm`), über ihm liegend. Schließen-Knopf
   verbirgt es, erneuter Klick auf den Paletten-Knopf zeigt es an derselben Stelle.
-- `InitialVisible` (Formular-Eigenschaft): sichtbar beim Start, wenn nicht `False` [UNBESTÄTIGT:
-  Vorgabe; in der Referenz war `opt` beim Start sichtbar, möglicherweise aus gespeichertem Zustand].
-  JamPlayer: Vorgabe beim ersten Start verborgen, danach Sichtbarkeit und Lage je Skin speichern
-  [Vorschlag].
+- `InitialVisible` (Formular-Eigenschaft, v0.8 beobachtet 2026-12-31): Fehlt sie, ist das Fenster
+  beim ersten Start **sichtbar** (Referenz ohne gespeicherten Zustand: `opt` erscheint beim Start,
+  314×526, mittig über dem Hauptfenster); `False` = verborgen. Danach Sichtbarkeit und Lage je Skin
+  aus dem gespeicherten Zustand.
+- **Anfangsgröße (v0.8, beobachtet):** Mindestgröße des Layouts. Ein `LayoutScrollView` trägt
+  seinen Inhalt **nicht** zur Mindestgröße bei (sein Inhalt wird gerollt); maßgeblich ist das
+  `SizeMinimal` der umgebenden Container. M5 `opt`: Breite 288 (`LayoutContainer79`) + 2×13
+  (`AlignmentMargins` von `LayoutItem2`) = 314; Höhe 13 + 30 (`topsettings`) + 46
+  (`LayoutContainer79`) + 394 (`LayoutContainer31`, enthält den ScrollView) + 30
+  (`bottomsettings`) + 13 = 526. JamPlayer öffnete mit 314×1211 (Inhalt des ScrollViews
+  mitgerechnet) und oben außerhalb des Bildschirms.
+- Lage: mittig über dem Master-Fenster, aber vollständig im Arbeitsbereich des Bildschirms
+  (an den Rand schieben, wenn nötig).
 - `RegisterInMenu` = False: kein Eintrag im Hauptmenü/Fenstermenü; True: Eintrag mit `DisplayName`.
 - Weitere Formular-Eigenschaften: `MagnetRectOffsets` (Andocken an Fensterkanten),
   `SizingHitTestAreaWidth`, `BorderWidth`, `CaptionAreaHeight` (Ziehbereich oben), wie bei den

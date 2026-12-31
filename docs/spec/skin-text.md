@@ -497,3 +497,13 @@ Schriftdateien kommen aus den Systempaketen (`fonts-dejavu-core`, `fonts-liberat
 4. Schatten: Wirkung von `Blur`, Vorgabe von `Size` (§6).
 5. Content Offsets bei `TextDisplay` (laut Hilfe nur für `Button` genannt).
 6. DPI-Skalierung (§4).
+
+## Nachtrag v0.25 (2026-12-31): Symbolzeichen und Deckkraft
+- Zeichen aus dem privaten Unicode-Bereich (U+E000–U+F8FF, U+F0000–U+10FFFF) erhalten **keine**
+  Ersatzschrift (§3 v0.24): Fehlt die Schrift des Elements (z. B. `Segoe Fluent Icons`,
+  `FluentSystemIcons-Filled`), wird das Zeichen nicht gezeichnet. Beobachtet: Die Referenz zeigt
+  in M5 „Skin Settings“ an diesen Stellen nichts; JamPlayer zeichnete große schwarze Symbole aus
+  einer Ersatzschrift über die Beschriftungen.
+- `BlendingModeOpacity` (0–255, Vorgabe 255) an Elementen (TextDisplay, Panel, Button …):
+  Deckkraft des ganzen Elements = Wert/255 (M5: 10 bei großen Hintergrundsymbolen). Mit
+  `BlendingMode` ≠ `bmNormal` [UNBESTÄTIGT]: wie `bmNormal` mit dieser Deckkraft.

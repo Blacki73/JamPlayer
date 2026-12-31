@@ -6450,3 +6450,5 @@ Angepasste Tests: jam-store open_migrate_and_too_new (drei Schritte, TooNew(3) s
             und skin_owned_form_as_window, skinforms.rs acs5_sample_has_skin_window, gui.rs
             library_filter_is_dropdown_x11 und skin_owned_window_x11, wayland.rs
             wayland_filter_dropdown_and_skin_window.
+
+2026-12-31 Spec-Team: N5 (12ed5e0) per cherry-pick übernommen, da testversion-0.14.3 vom Projektinhaber per `pull --rebase` neu aufgebaut wurde (nur .github/FUNDING.yml neu). M5 „Skin Settings“ mit echtem Skin geprüft: öffnet, aber zu hoch (BUG-116) und mit schwarzen Symbolen (BUG-117). Referenz: InitialVisible fehlt = sichtbar, Anfangsgröße 314×526 = Mindestgröße ohne ScrollView-Inhalt. Rückfragen 550/551 beantwortet.
